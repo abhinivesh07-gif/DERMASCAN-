@@ -2,11 +2,11 @@
 .SYNOPSIS
     One-Line Universal Windows Installer for DermaScan AI.
     Usage:
-      irm https://raw.githubusercontent.com/OWNER/DERMASCAN/main/install.ps1 | iex
+      irm https://raw.githubusercontent.com/abhinivesh07-gif/DERMASCAN/main/install.ps1 | iex
 #>
 $ErrorActionPreference = 'Stop'
 
-$Repo = if ($env:DERMASCAN_GITHUB_REPO) { $env:DERMASCAN_GITHUB_REPO } else { 'OWNER/DERMASCAN' }
+$Repo = if ($env:DERMASCAN_GITHUB_REPO) { $env:DERMASCAN_GITHUB_REPO } else { 'abhinivesh07-gif/DERMASCAN' }
 $InstallDir = Join-Path $env:LOCALAPPDATA 'DermaScan-AI'
 $ZipUrl = "https://github.com/$Repo/archive/refs/heads/main.zip"
 $TmpZip = Join-Path $env:TEMP 'dermascan_main.zip'

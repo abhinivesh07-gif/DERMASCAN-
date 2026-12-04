@@ -38,7 +38,7 @@
 ### Option 2 — Windows Desktop App (1-Click Installer)
 **Fastest (1-Line PowerShell Install — creates Desktop & Start Menu App Shortcuts):**
 ```powershell
-irm https://raw.githubusercontent.com/OWNER/DERMASCAN/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/abhinivesh07-gif/DERMASCAN/main/install.ps1 | iex
 ```
 
 **Or Download ZIP / Clone and Double-Click:**
@@ -48,7 +48,7 @@ irm https://raw.githubusercontent.com/OWNER/DERMASCAN/main/install.ps1 | iex
 
 ### Option 3 — macOS / Linux / Developer Launch
 ```bash
-git clone https://github.com/OWNER/DERMASCAN.git
+git clone https://github.com/abhinivesh07-gif/DERMASCAN.git
 cd DERMASCAN
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
