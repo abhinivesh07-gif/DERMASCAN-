@@ -30,10 +30,14 @@ DATA_DIR = PROJECT_ROOT / "data" / "ham10000"
 
 
 def _sample_ham_image_bytes() -> tuple[str, bytes]:
-    splits_df = pd.read_csv(MODEL_DIR / "splits.csv")
-    test_row = splits_df[splits_df["split"] == "test"].iloc[0]
-    img_path = DATA_DIR / "images" / f"{test_row['image_id']}.jpg"
-    return img_path.name, img_path.read_bytes()
+    if (MODEL_DIR / "splits.csv").exists():
+        splits_df = pd.read_csv(MODEL_DIR / "splits.csv")
+        test_row = splits_df[splits_df["split"] == "test"].iloc[0]
+        img_path = DATA_DIR / "images" / f"{test_row['image_id']}.jpg"
+        if img_path.exists():
+            return img_path.name, img_path.read_bytes()
+    fx = PROJECT_ROOT / "tests" / "fixtures" / "sample_lesion_bkl.jpg"
+    return fx.name, fx.read_bytes()
 
 
 def test_health_model_info_and_statistics():

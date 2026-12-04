@@ -63,7 +63,7 @@ export default function OfflineIndicator({
         title={fullTitle}
         className={`inline-flex items-center justify-center gap-1.5 border text-[11px] font-bold leading-normal whitespace-nowrap ${
           headerPill
-            ? 'h-9 rounded-xl px-2.5 max-w-[144px]'
+            ? 'h-9 rounded-xl px-2.5 max-w-[144px] xl:max-w-[186px]'
             : 'max-w-full rounded-full px-3 py-1'
         } ${styles}`}
         data-hybrid-status={mode}

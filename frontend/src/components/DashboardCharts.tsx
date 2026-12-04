@@ -53,13 +53,21 @@ export default function DashboardCharts({ trends, categories, quality }: Dashboa
     { name: t('quality.unsuitable'), value: quality?.unsuitable || 0 },
   ].filter((d) => d.value > 0);
 
+  const shortTick = (code: string) => {
+    const up = code.toUpperCase();
+    if (up === 'INCONCLUSIVE') return 'INCONC';
+    if (up === 'NORMAL_SKIN') return 'NORMAL';
+    return up.length > 7 ? `${up.slice(0, 6)}…` : up;
+  };
+
   const categoryChartData = (categories || []).map((c) => {
     const loc =
       i18n.language && i18n.language !== 'en' && c.short_name
         ? { name: c.short_name }
         : getLocalizedCategory(c.code, { name: c.short_name });
     return {
-      code: c.code.toUpperCase(),
+      code: shortTick(c.code),
+      fullCode: c.code.toUpperCase(),
       name: loc.name,
       count: c.count,
     };
@@ -122,9 +130,16 @@ export default function DashboardCharts({ trends, categories, quality }: Dashboa
         <CardContent>
           <div className="h-60 w-full min-h-[240px]" dir="ltr">
             <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={categoryChartData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+              <BarChart data={categoryChartData} margin={{ top: 8, right: 8, left: -20, bottom: 16 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="code" tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }} />
+                <XAxis
+                  dataKey="code"
+                  interval={0}
+                  angle={-28}
+                  textAnchor="end"
+                  height={44}
+                  tick={{ fontSize: 10, fill: '#334155', fontWeight: 600 }}
+                />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
                 <Tooltip
                   formatter={(value: any, _name: any, props: any) => [value, props.payload.name]}

@@ -29,9 +29,13 @@ DATA_DIR = PROJECT_ROOT / "data" / "ham10000"
 
 
 def _sample_webp_bytes() -> bytes:
-    splits_df = pd.read_csv(MODEL_DIR / "splits.csv")
-    test_row = splits_df[splits_df["split"] == "test"].iloc[2]
-    img_path = DATA_DIR / "images" / f"{test_row['image_id']}.jpg"
+    img_path = PROJECT_ROOT / "tests" / "fixtures" / "sample_lesion_bkl.jpg"
+    if (MODEL_DIR / "splits.csv").exists():
+        splits_df = pd.read_csv(MODEL_DIR / "splits.csv")
+        test_row = splits_df[splits_df["split"] == "test"].iloc[2]
+        cand = DATA_DIR / "images" / f"{test_row['image_id']}.jpg"
+        if cand.exists():
+            img_path = cand
     pil_img = Image.open(img_path).convert("RGB")
     buf = io.BytesIO()
     pil_img.save(buf, format="WEBP", quality=90)
@@ -103,7 +107,7 @@ def test_ai_skincare_assistant_education_and_safety_guardrails():
             json={"message": "What are the ABCDE warning signs of melanoma?"},
         )
         assert r_abcde.status_code == 200
-        assert "Asymmetry" in r_abcde.json()["reply"]
+        assert "asymmetry" in r_abcde.json()["reply"].replace("**", "").lower()
         assert "dermatologist" in r_abcde.json()["reply"].lower()
 
         # Prescription refusal safety guardrail

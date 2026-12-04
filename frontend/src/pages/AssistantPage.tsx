@@ -64,18 +64,37 @@ function renderFormattedText(text: string) {
           </h4>
         );
       }
-      const parts = trimmed.split(/(\*\*.*?\*\*)/g);
+      const parts = trimmed.split(/(\*\*.*?\*\*|\*[^*]+\*|`[^`]+`)/g);
       return (
         <p key={`${bIdx}-${i}`} className="text-xs sm:text-sm leading-relaxed">
-          {parts.map((part, idx) =>
-            part.startsWith('**') && part.endsWith('**') ? (
-              <strong key={idx} className="font-bold text-navy-900">
-                {part.slice(2, -2)}
-              </strong>
-            ) : (
-              <span key={idx}>{part}</span>
-            )
-          )}
+          {parts.map((part, idx) => {
+            if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+              return (
+                <strong key={idx} className="font-bold text-navy-900">
+                  {part.slice(2, -2)}
+                </strong>
+              );
+            }
+            if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+              return (
+                <em key={idx} className="italic text-slate-600">
+                  {part.slice(1, -1)}
+                </em>
+              );
+            }
+            if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+              return (
+                <code
+                  key={idx}
+                  dir="ltr"
+                  className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-navy-900"
+                >
+                  {part.slice(1, -1)}
+                </code>
+              );
+            }
+            return <span key={idx}>{part}</span>;
+          })}
         </p>
       );
     });

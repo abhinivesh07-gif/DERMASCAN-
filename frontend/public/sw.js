@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dermascan-ai-offline-v6';
+const CACHE_NAME = 'dermascan-ai-offline-v7';
 const SHELL_URLS = [
   '/',
   '/index.html',

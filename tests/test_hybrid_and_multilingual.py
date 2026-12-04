@@ -71,6 +71,9 @@ def _sample_skin_image_bytes() -> bytes:
         p = ham_images / f"{test_row['image_id']}.jpg"
         if p.exists():
             return p.read_bytes()
+    fx = PROJECT_ROOT / "tests" / "fixtures" / "sample_lesion_bkl.jpg"
+    if fx.exists():
+        return fx.read_bytes()
 
     img = Image.new("RGB", (320, 320), color=(218, 174, 152))
     for y in range(110, 210):

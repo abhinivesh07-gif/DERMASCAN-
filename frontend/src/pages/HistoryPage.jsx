@@ -212,13 +212,21 @@ export default function HistoryPage() {
                     alt={loc.name}
                     className="h-full w-full object-cover"
                   />
-                  <div dir="ltr" className="bidi-isolate absolute top-2.5 start-2.5 flex items-center gap-1">
-                    <span className="rounded-lg bg-navy-900/90 px-2 py-1 text-[11px] font-bold text-white">
+                  <div dir="ltr" className="bidi-isolate absolute top-2.5 start-2.5">
+                    <span className="inline-block rounded-lg bg-navy-900/90 px-2 py-1 text-[11px] font-bold text-white shadow-sm">
                       #{item.id} • {item.predicted_category.toUpperCase()}
                     </span>
-                    {item.prediction_status && (
+                  </div>
+                  <div className="absolute top-2.5 end-2.5 max-w-[58%]">
+                    <QualityBadge
+                      status={item.image_quality_status}
+                      unsuitable={item.unsuitable_flag}
+                    />
+                  </div>
+                  {item.prediction_status && (
+                    <div className="absolute bottom-2.5 start-2.5 max-w-[calc(100%-1.25rem)]">
                       <span
-                        className={`rounded-lg px-1.5 py-1 text-[10px] font-extrabold ${
+                        className={`inline-block max-w-full truncate rounded-lg px-2 py-1 text-[10px] font-extrabold shadow-sm ${
                           item.prediction_status === 'NORMAL'
                             ? 'bg-emerald-600/95 text-white'
                             : item.prediction_status === 'INCONCLUSIVE'
@@ -232,14 +240,8 @@ export default function HistoryPage() {
                             ? t('results.statusInconclusive')
                             : t('results.statusPossibleLesion')}
                       </span>
-                    )}
-                  </div>
-                  <div className="absolute top-2.5 end-2.5">
-                    <QualityBadge
-                      status={item.image_quality_status}
-                      unsuitable={item.unsuitable_flag}
-                    />
-                  </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-4 flex-1 flex flex-col justify-between space-y-4 min-w-0">

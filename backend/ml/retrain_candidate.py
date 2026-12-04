@@ -114,10 +114,18 @@ def run_controlled_retrain(
             replay_df = base_train_df
 
         # Upweight newly verified expert samples mildly (3x) so incremental learning incorporates them
-        train_parts = [replay_df]
+        train_parts = [replay_df] if len(replay_df) > 0 else []
         if len(new_verified_df) > 0:
             train_parts.extend([new_verified_df] * 3)
+        if not train_parts:
+            raise ValueError("No valid existing image files available for offline retraining.")
         train_df = pd.concat(train_parts, ignore_index=True).sample(frac=1.0, random_state=42).reset_index(drop=True)
+        if len(train_df) == 1:
+            train_df = pd.concat([train_df, train_df], ignore_index=True)
+        if len(val_df) == 0:
+            val_df = train_df.copy()
+        if len(test_df) == 0:
+            test_df = train_df.copy()
 
         # Cap val/test size only if explicitly huge? No — evaluate on full val & test!
         train_tf = transforms.Compose([

@@ -276,6 +276,21 @@ _CONDITION_OVERRIDES: Dict[str, Dict[str, Any]] = {
             "EMERGENCY: Go to the nearest Emergency Department IMMEDIATELY for painful skin, blistering/peeling, fever, or mouth/eye/genital sores",
         ],
     },
+    "bkl": {
+        "possible_causes": [
+            "Normal skin aging and benign epidermal keratinocyte overgrowth (seborrheic keratosis)",
+            "Cumulative lifetime sun exposure causing solar lentigines (sun/age spots)",
+            "Genetic tendency to develop harmless stuck-on, waxy, or scaly surface growths",
+        ],
+        "diagnostic_methods_used_by_doctors": [
+            "Polarized dermoscopy looking for classic milia-like cysts, comedo-like openings, and sharply demarcated borders",
+            "Shave or punch skin biopsy only if pigmented features overlap with melanoma or squamous cell carcinoma",
+        ],
+        "when_to_seek_urgent_care": [
+            "Rapid change in size, dark irregular color shifts, spontaneous bleeding, or crusted non-healing ulceration",
+            "Sudden eruption of many new itchy seborrheic keratoses over weeks (warrants prompt physician evaluation)",
+        ],
+    },
     "mel": {
         "possible_causes": [
             "DNA damage to melanocytes from intense intermittent or cumulative UV exposure",
