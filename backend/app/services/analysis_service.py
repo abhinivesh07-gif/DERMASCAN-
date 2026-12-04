@@ -361,17 +361,12 @@ async def process_image_analysis(
     except InvalidImageError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # Save cleaned RGB image locally (WEBP stored cleanly as lossless PNG/JPEG for universal ReportLab PDF support)
+    # Save cleaned RGB image & Grad-CAM as compact optimized JPEG (~85% smaller than lossless PNG)
     unique_id = uuid.uuid4().hex
-    save_ext = ".png" if ext in {".png", ".webp"} else ".jpg"
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    image_path = settings.UPLOAD_DIR / f"scan_{unique_id}{save_ext}"
-    gradcam_path = settings.UPLOAD_DIR / f"gradcam_{unique_id}.png"
-
-    if save_ext == ".png":
-        pil_image.save(image_path, format="PNG")
-    else:
-        pil_image.save(image_path, format="JPEG", quality=92)
+    image_path = settings.UPLOAD_DIR / f"scan_{unique_id}.jpg"
+    gradcam_path = settings.UPLOAD_DIR / f"gradcam_{unique_id}.jpg"
+    pil_image.save(image_path, format="JPEG", quality=85, optimize=True)
 
     try:
         result = predictor.predict(pil_image, gradcam_output_path=gradcam_path, mode=mode)

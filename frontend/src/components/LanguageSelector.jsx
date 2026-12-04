@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Globe, Check, ChevronDown } from 'lucide-react';
-import { LANGUAGES, getLanguageMeta } from '../i18n';
+import { LANGUAGES, getLanguageMeta, switchLanguage } from '../i18n';
 
 export default function LanguageSelector({ compact = false }) {
   const { i18n, t } = useTranslation();
@@ -28,7 +28,7 @@ export default function LanguageSelector({ compact = false }) {
   }, []);
 
   const handleSelect = (code) => {
-    i18n.changeLanguage(code);
+    switchLanguage(code);
     setOpen(false);
   };
 

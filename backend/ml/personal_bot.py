@@ -90,23 +90,34 @@ class LocalPersonalBot:
                 dtype = torch.float16 if use_cuda else torch.float32
 
                 if self.int8_weights_path.exists():
-                    from safetensors.torch import load_file
+                    from safetensors import safe_open
 
                     cfg = AutoConfig.from_pretrained(str(self.base_dir), local_files_only=True)
-                    model = AutoModelForCausalLM.from_config(cfg, dtype=dtype)
-                    packed = load_file(str(self.int8_weights_path), device="cpu")
-                    state_dict = {}
-                    for k, v in packed.items():
-                        if k.endswith(".__scale__"):
-                            continue
-                        scale_key = f"{k}.__scale__"
-                        if scale_key in packed:
-                            state_dict[k] = v.to(dtype) * packed[scale_key].to(dtype)
-                        else:
-                            state_dict[k] = v.to(dtype)
-                    del packed
-                    model.load_state_dict(state_dict, strict=False, assign=True)
-                    del state_dict
+                    with torch.device("meta"):
+                        model = AutoModelForCausalLM.from_config(cfg, dtype=dtype)
+
+                    with safe_open(str(self.int8_weights_path), framework="pt", device="cpu") as f:
+                        keys = set(f.keys())
+                        for k in keys:
+                            if k.endswith(".__scale__"):
+                                continue
+                            tensor = f.get_tensor(k)
+                            scale_key = f"{k}.__scale__"
+                            if scale_key in keys:
+                                tensor = tensor.to(dtype) * f.get_tensor(scale_key).to(dtype)
+                            else:
+                                tensor = tensor.to(dtype)
+                            mod_path, _, param_name = k.rpartition(".")
+                            mod = model.get_submodule(mod_path) if mod_path else model
+                            if param_name in mod._parameters:
+                                mod._parameters[param_name] = torch.nn.Parameter(tensor, requires_grad=False)
+                            else:
+                                mod.register_buffer(param_name, tensor, persistent=True)
+
+                    # Materialize any non-persistent meta buffers (e.g. rotary_emb.inv_freq) on CPU
+                    if hasattr(model, "model") and hasattr(model.model, "rotary_emb"):
+                        rotary_cls = type(model.model.rotary_emb)
+                        model.model.rotary_emb = rotary_cls(config=cfg)
                     model.tie_weights()
                 else:
                     from peft import PeftModel

@@ -137,6 +137,12 @@ class OfflineMultilingualTranslator:
                     use_kernels=False,
                 )
                 model.eval()
+                try:
+                    model = torch.ao.quantization.quantize_dynamic(
+                        model, {torch.nn.Linear}, dtype=torch.qint8
+                    )
+                except Exception:
+                    pass
                 self._tokenizer = tok
                 self._model = model
                 return True

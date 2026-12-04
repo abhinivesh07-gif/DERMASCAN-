@@ -25,10 +25,7 @@ class EfficientNetGradCAM:
         self.target_layer = target_layer
         self._activations: torch.Tensor | None = None
         self._gradients: torch.Tensor | None = None
-        self._hooks = [
-            target_layer.register_forward_hook(self._save_activations),
-            target_layer.register_full_backward_hook(self._save_gradients),
-        ]
+        self._hooks: list = []
 
     def _save_activations(self, _module, _inputs, output):
         self._activations = output.detach()
@@ -40,6 +37,8 @@ class EfficientNetGradCAM:
         for h in self._hooks:
             h.remove()
         self._hooks.clear()
+        self._activations = None
+        self._gradients = None
 
     def generate(
         self,
@@ -50,35 +49,48 @@ class EfficientNetGradCAM:
         Run forward + backward pass for the predicted (or specified) class and return:
           - cam: normalized 2D float32 heatmap in [0, 1] of shape (H, W)
           - logits: detached raw output logits tensor of shape (1, num_classes)
+        Hooks are registered only for the duration of this pass and cleared immediately
+        so zero activation/gradient tensors linger in GPU VRAM.
         """
         self.model.eval()
         self.model.zero_grad(set_to_none=True)
+        self.remove_hooks()
+        self._hooks = [
+            self.target_layer.register_forward_hook(self._save_activations),
+            self.target_layer.register_full_backward_hook(self._save_gradients),
+        ]
 
-        # Enable gradients solely for the Grad-CAM pass
-        with torch.enable_grad():
-            x = input_tensor.clone().detach().requires_grad_(True)
-            logits = self.model(x)
-            if target_class is None:
-                target_class = int(torch.argmax(logits, dim=1).item())
-            score = logits[0, target_class]
-            score.backward()
+        try:
+            with torch.enable_grad():
+                x = input_tensor.clone().detach().requires_grad_(True)
+                if x.is_cuda:
+                    with torch.amp.autocast("cuda", dtype=torch.float16):
+                        logits = self.model(x)
+                else:
+                    logits = self.model(x)
+                if target_class is None:
+                    target_class = int(torch.argmax(logits, dim=1).item())
+                score = logits[0, target_class]
+                score.backward()
 
-        if self._activations is None or self._gradients is None:
-            raise RuntimeError("Grad-CAM hooks failed to capture activations/gradients.")
+            if self._activations is None or self._gradients is None:
+                raise RuntimeError("Grad-CAM hooks failed to capture activations/gradients.")
 
-        # Global average pooling of gradients over spatial dimensions -> channel weights
-        weights = self._gradients.mean(dim=(2, 3), keepdim=True)  # (1, C, 1, 1)
-        cam = (weights * self._activations).sum(dim=1, keepdim=True)  # (1, 1, h, w)
-        cam = torch.relu(cam)
-        cam_np = cam.squeeze().cpu().numpy().astype(np.float32)
+            weights = self._gradients.float().mean(dim=(2, 3), keepdim=True)  # (1, C, 1, 1)
+            cam = (weights * self._activations.float()).sum(dim=1, keepdim=True)  # (1, 1, h, w)
+            cam = torch.relu(cam)
+            cam_np = cam.squeeze().cpu().numpy().astype(np.float32)
 
-        cam_min, cam_max = float(cam_np.min()), float(cam_np.max())
-        if cam_max - cam_min > 1e-8:
-            cam_np = (cam_np - cam_min) / (cam_max - cam_min)
-        else:
-            cam_np = np.zeros_like(cam_np, dtype=np.float32)
+            cam_min, cam_max = float(cam_np.min()), float(cam_np.max())
+            if cam_max - cam_min > 1e-8:
+                cam_np = (cam_np - cam_min) / (cam_max - cam_min)
+            else:
+                cam_np = np.zeros_like(cam_np, dtype=np.float32)
 
-        return cam_np, logits.detach()
+            return cam_np, logits.detach().float()
+        finally:
+            self.remove_hooks()
+            self.model.zero_grad(set_to_none=True)
 
 
 def render_gradcam_overlay(
@@ -106,10 +118,11 @@ def render_gradcam_overlay(
 
 
 def save_gradcam_image(overlay_rgb: np.ndarray, output_path: Path) -> Path:
-    """Save RGB overlay image to disk as PNG."""
+    """Save RGB overlay image to disk (compressed JPEG quality=85 for .jpg, or PNG)."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     bgr = cv2.cvtColor(overlay_rgb, cv2.COLOR_RGB2BGR)
-    ok = cv2.imwrite(str(output_path), bgr)
+    params = [cv2.IMWRITE_JPEG_QUALITY, 85] if output_path.suffix.lower() in {".jpg", ".jpeg"} else []
+    ok = cv2.imwrite(str(output_path), bgr, params)
     if not ok:
         raise IOError(f"Failed to write Grad-CAM image to {output_path}")
     return output_path
