@@ -1,0 +1,43 @@
+# Environment & secrets
+.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Frontend (keep compiled frontend/dist/ so Python-only users run instantly)
+frontend/node_modules/
+npm-debug.log*
+
+# Flutter / Android build caches & release binaries (published on GitHub Releases)
+mobile/build/
+mobile/.dart_tool/
+mobile/android/.gradle/
+mobile/release/*.apk
+*.iml
+
+# Large model weights (>100 MB GitHub limit; hosted on GitHub Releases)
+backend/saved_model/personal_bot/merged_int8.safetensors
+backend/saved_model/personal_bot/base_model/model.safetensors
+backend/saved_model/registry/
+
+# Local runtime data, private user uploads & raw training datasets
+data/
+database/*.db
+database/*.db-journal
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/reports/*
+!backend/reports/.gitkeep
+backend/research_storage/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

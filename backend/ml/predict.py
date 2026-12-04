@@ -1,0 +1,1032 @@
+"""
+100% Offline Two-Stage Skin Condition Inference Engine for DermaScan AI.
+
+Implements three genuine, calibrated prediction outcomes (never forcing every
+image into a disease category and never treating low confidence as healthy skin):
+  1. NORMAL          — Stage-1 EfficientNet-B0 affirmatively detects unremarkable/normal
+                       skin above its validation-calibrated threshold (passing quality & OOD).
+  2. POSSIBLE LESION — Stage-1 detects a supported skin lesion AND Stage-2 produces a
+                       confident, calibrated prediction among trained categories.
+  3. INCONCLUSIVE    — Insufficient image quality (blur/dark/low-res/low-contrast),
+                       out-of-distribution (OOD) feature embedding, Stage-1 borderline
+                       uncertainty, or Stage-2 high predictive uncertainty.
+
+Local offline models (`pretrained=False`, ZERO internet calls at startup or inference):
+  - Stage 1 (`normal_vs_lesion`): EfficientNet-B0 trained on FairFace (CC BY 4.0) +
+                                  HAM10000 + SCIN/PAD-UFES-20 + 1280-D cosine/energy OOD detector.
+  - Stage 2 (`dermoscopic`):      EfficientNet-B0 trained on HAM10000 (7 lesion categories).
+  - Stage 2 (`clinical`):         EfficientNet-B0 trained on SCIN + PAD-UFES-20 (15 categories).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import threading
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+import numpy as np
+from PIL import Image
+import torch
+import torch.nn.functional as F
+
+from ml.categories import (
+    CATEGORY_INFO as DERM_CATEGORY_INFO,
+    DATASET_CITATION as DERM_DATASET_CITATION,
+    HAM10000_CLASSES,
+    MODEL_LIMITATIONS as DERM_MODEL_LIMITATIONS,
+    SCREENING_OUTCOME_INFO,
+)
+from ml.clinical_categories import (
+    CLINICAL_CATEGORY_INFO,
+    CLINICAL_DATASET_CITATION,
+    CLINICAL_MODEL_LIMITATIONS,
+    LEGACY_CLINICAL_CATEGORY_INFO,
+)
+from ml.gradcam import EfficientNetGradCAM, render_gradcam_overlay, save_gradcam_image
+from ml.preprocess import (
+    IMAGE_SIZE,
+    assess_image_quality,
+    load_and_validate_image,
+    preprocess_for_model,
+)
+from ml.train import MODEL_FILENAME as DERM_MODEL_FILENAME, build_efficientnet_b0
+from ml.train_clinical import CLINICAL_MODEL_FILENAME
+from ml.train_normal_vs_lesion import (
+    NORMAL_VS_LESION_CLASSES,
+    SCREENING_MODEL_FILENAME,
+)
+
+INSUFFICIENT_QUALITY_MESSAGE = (
+    "Image quality is insufficient for reliable analysis. Please upload a clearer image."
+)
+
+
+class ModelNotReadyError(RuntimeError):
+    """Raised when a requested trained local model artifact is missing."""
+
+
+def compute_uncertainty(probs: np.ndarray, mode: str = "dermoscopic") -> Dict[str, Any]:
+    """
+    Compute honest predictive uncertainty metrics from calibrated softmax probabilities:
+      - normalized_entropy in [0, 1] (0 = peaked, 1 = uniform uncertainty)
+      - top2_margin = p1 - p2 in [0, 1]
+      - level: "low" | "moderate" | "high"
+      - is_uncertain: True when confidence is below validation threshold or entropy is high
+    """
+    p = np.clip(probs.astype(np.float64), 1e-12, 1.0)
+    num_classes = len(p)
+    entropy = float(-np.sum(p * np.log(p)))
+    max_entropy = math.log(max(num_classes, 2))
+    norm_entropy = float(np.clip(entropy / max_entropy, 0.0, 1.0))
+
+    sorted_p = np.sort(p)[::-1]
+    top1 = float(sorted_p[0])
+    top2 = float(sorted_p[1]) if len(sorted_p) > 1 else 0.0
+    margin = float(top1 - top2)
+
+    if mode == "clinical" and num_classes >= 30:
+        high_top1, high_ent, high_margin = 0.14, 0.88, 0.025
+        mod_top1, mod_ent, mod_margin = 0.35, 0.72, 0.10
+    elif mode == "clinical" and num_classes > 10:
+        high_top1, high_ent, high_margin = 0.25, 0.85, 0.05
+        mod_top1, mod_ent, mod_margin = 0.45, 0.65, 0.15
+    else:
+        high_top1, high_ent, high_margin = 0.45, 0.72, 0.12
+        mod_top1, mod_ent, mod_margin = 0.65, 0.50, 0.25
+
+    if top1 < high_top1 or norm_entropy > high_ent or margin < high_margin:
+        level = "high"
+        is_uncertain = True
+        message = (
+            "High predictive uncertainty: probability is distributed across multiple categories or "
+            "the image may be ambiguous / outside trained categories. Do not rely on the top label; "
+            "consult a qualified dermatologist."
+        )
+    elif top1 < mod_top1 or norm_entropy > mod_ent or margin < mod_margin:
+        level = "moderate"
+        is_uncertain = False
+        message = (
+            "Moderate predictive uncertainty: review the top-three differential categories and "
+            "Grad-CAM focus carefully, and seek clinical evaluation."
+        )
+    else:
+        level = "low"
+        is_uncertain = False
+        message = (
+            "Relatively concentrated model probability among trained categories. "
+            "Remember: low model uncertainty still NEVER guarantees diagnostic accuracy."
+        )
+
+    return {
+        "normalized_entropy": round(norm_entropy, 4),
+        "top2_margin": round(margin, 4),
+        "level": level,
+        "is_uncertain": is_uncertain,
+        "message": message,
+    }
+
+
+_DERM_SYMPTOMS_AND_STEPS: Dict[str, Dict[str, Any]] = {
+    "mel": {
+        "urgency": "high",
+        "symptoms": [
+            "Asymmetrical dark or multicolored mole with irregular borders",
+            "Recent evolution in size, shape, elevation, itching, or bleeding",
+        ],
+        "recommended_next_steps": [
+            "Schedule an urgent in-person dermoscopic exam with a board-certified dermatologist.",
+            "Do not delay evaluation — only a clinician and biopsy can diagnose melanoma.",
+        ],
+    },
+    "bcc": {
+        "urgency": "high",
+        "symptoms": [
+            "Pearly, waxy, or translucent bump with rolled borders or tiny surface vessels",
+            "Non-healing or recurrently bleeding/crusting sore on sun-exposed skin",
+        ],
+        "recommended_next_steps": [
+            "Arrange timely in-person dermatological assessment and possible biopsy.",
+            "Protect the lesion from trauma and avoid home removal remedies.",
+        ],
+    },
+    "akiec": {
+        "urgency": "high",
+        "symptoms": [
+            "Rough, dry, scaly pink, red, or tan patch on sun-exposed skin",
+            "Persistent tenderness, crusting, or gradual thickening",
+        ],
+        "recommended_next_steps": [
+            "Schedule prompt evaluation by a dermatologist to rule out invasive squamous cell carcinoma.",
+            "Use daily broad-spectrum sun protection (SPF 30+).",
+        ],
+    },
+    "bkl": {
+        "urgency": "routine",
+        "symptoms": [
+            "Waxy, scaly, or 'stuck-on' tan, brown, or dark flat/raised spot",
+            "Usually stable and painless unless rubbed by clothing",
+        ],
+        "recommended_next_steps": [
+            "Have any new, dark, or changing pigmented spot verified by a dermatologist to rule out melanoma.",
+            "Avoid scratching or picking the surface.",
+        ],
+    },
+    "df": {
+        "urgency": "routine",
+        "symptoms": [
+            "Small, firm, pebble-like bump beneath the skin that dimples when pinched",
+            "Pink, reddish-brown, or dark brown hue, often on lower legs",
+        ],
+        "recommended_next_steps": [
+            "Consult a dermatologist for confirmation if the bump grows, darkens unevenly, or bleeds.",
+        ],
+    },
+    "nv": {
+        "urgency": "routine",
+        "symptoms": [
+            "Symmetrical, evenly colored tan or brown spot with smooth borders",
+            "Stable size and shape over time",
+        ],
+        "recommended_next_steps": [
+            "Monitor using the ABCDE checklist and have any changing mole evaluated by a dermatologist.",
+        ],
+    },
+    "vasc": {
+        "urgency": "moderate",
+        "symptoms": [
+            "Bright red, purple, or dark bluish vascular bump or spot",
+            "May bleed easily if scratched or traumatized",
+        ],
+        "recommended_next_steps": [
+            "Consult a dermatologist if the spot grows rapidly, bleeds repeatedly, or changes color.",
+        ],
+    },
+}
+
+
+def lookup_category_info(code: str, mode: str = "dermoscopic") -> Dict[str, Any]:
+    if code in SCREENING_OUTCOME_INFO:
+        base = dict(SCREENING_OUTCOME_INFO[code])
+        base.setdefault("urgency", "routine")
+        base.setdefault("symptoms", [])
+        base.setdefault("recommended_next_steps", [base.get("triage_note", "")])
+        return base
+    if mode == "clinical" and code in CLINICAL_CATEGORY_INFO:
+        return dict(CLINICAL_CATEGORY_INFO[code])
+    if code in DERM_CATEGORY_INFO:
+        base = dict(DERM_CATEGORY_INFO[code])
+        extra = _DERM_SYMPTOMS_AND_STEPS.get(code, {})
+        base["urgency"] = extra.get("urgency", "routine")
+        base["symptoms"] = list(extra.get("symptoms", []))
+        base["recommended_next_steps"] = list(extra.get("recommended_next_steps", [base.get("triage_note", "")]))
+        return base
+    if code in CLINICAL_CATEGORY_INFO:
+        return dict(CLINICAL_CATEGORY_INFO[code])
+    if code in LEGACY_CLINICAL_CATEGORY_INFO:
+        return dict(LEGACY_CLINICAL_CATEGORY_INFO[code])
+    return {
+        "code": code,
+        "name": code,
+        "short_name": code,
+        "clinical_group": "Trained Skin Condition Category",
+        "urgency": "routine",
+        "triage_note": "Consult a qualified dermatologist for professional medical evaluation.",
+        "description": "",
+        "symptoms": [],
+        "recommended_next_steps": [
+            "Consult a qualified dermatologist for professional medical evaluation."
+        ],
+    }
+
+
+class _ScreeningModelSlot:
+    """
+    Offline Stage-1 Normal-vs-Supported-Lesion EfficientNet-B0 + 1280-D feature-space
+    Out-of-Distribution (OOD) detector.
+    """
+
+    def __init__(self, model_dir: Path, device: torch.device):
+        self.model_dir = Path(model_dir)
+        self.checkpoint_path = self.model_dir / SCREENING_MODEL_FILENAME
+        self.metadata_path = self.model_dir / "normal_vs_lesion_model_metadata.json"
+        self.metrics_path = self.model_dir / "normal_vs_lesion_evaluation_metrics.json"
+        self.cm_filename = "normal_vs_lesion_confusion_matrix.png"
+        self.device = device
+
+        self.model: Optional[torch.nn.Module] = None
+        self.gradcam: Optional[EfficientNetGradCAM] = None
+        self.classes: List[str] = list(NORMAL_VS_LESION_CLASSES)
+        self.image_size: int = IMAGE_SIZE
+        self.temperature: float = 1.0
+        self.model_version: Optional[str] = None
+        self.normal_threshold: float = 0.72
+        self.lesion_threshold: float = 0.55
+        self.unrelated_threshold: float = 0.40
+        self.ood_domains: List[str] = []
+        self.ood_prototypes: Optional[torch.Tensor] = None
+        self.ood_min_cosine: float = 0.30
+        self.ood_max_energy: float = 10.0
+
+    @property
+    def is_loaded(self) -> bool:
+        return self.model is not None
+
+    def try_load(self) -> bool:
+        if not self.checkpoint_path.exists():
+            self.model = None
+            return False
+
+        ckpt = torch.load(self.checkpoint_path, map_location="cpu", weights_only=False)
+        self.classes = list(ckpt.get("classes", NORMAL_VS_LESION_CLASSES))
+        self.image_size = int(ckpt.get("image_size", IMAGE_SIZE))
+        self.temperature = float(ckpt.get("temperature", 1.0))
+        self.model_version = str(ckpt.get("model_version", "efficientnet_b0_normal_vs_lesion_v1.0"))
+
+        th = ckpt.get("thresholds", {})
+        self.normal_threshold = float(th.get("normal_threshold", 0.72))
+        self.lesion_threshold = float(th.get("lesion_threshold", 0.55))
+        self.unrelated_threshold = float(th.get("unrelated_threshold", 0.40))
+
+        ood_cfg = ckpt.get("ood_config", {})
+        self.ood_domains = list(ood_cfg.get("domains", []))
+        protos = ood_cfg.get("prototypes", {})
+        if self.ood_domains and protos:
+            mat = torch.tensor([protos[d] for d in self.ood_domains], dtype=torch.float32)
+            self.ood_prototypes = F.normalize(mat, p=2, dim=1)
+        else:
+            self.ood_prototypes = None
+        self.ood_min_cosine = float(ood_cfg.get("ood_min_cosine", 0.30))
+        self.ood_max_energy = float(ood_cfg.get("ood_max_energy", 10.0))
+
+        model = build_efficientnet_b0(num_classes=len(self.classes), pretrained=False)
+        model.load_state_dict(ckpt["state_dict"])
+        model.to(self.device)
+        model.eval()
+
+        if self.gradcam is not None:
+            self.gradcam.remove_hooks()
+        self.model = model
+        self.gradcam = EfficientNetGradCAM(model=self.model, target_layer=model.features[-1])
+        return True
+
+    def screen(self, input_tensor: torch.Tensor) -> Tuple[np.ndarray, Dict[str, Any], Dict[str, Any]]:
+        """
+        Execute Stage-1 screening + 1280-D feature-space OOD check + Stage-1 Grad-CAM.
+        Caller holds inference lock.
+        """
+        assert self.model is not None and self.gradcam is not None
+        cam_map, logits = self.gradcam.generate(input_tensor)
+
+        with torch.no_grad():
+            feat_map = self.model.features(input_tensor)
+            pooled = self.model.avgpool(feat_map).flatten(1).float().cpu()
+            norm_feat = F.normalize(pooled, p=2, dim=1)
+
+        logits_cpu = logits.float().cpu()
+        temp = max(self.temperature, 1e-4)
+        probs = torch.softmax(logits_cpu / temp, dim=1)[0].numpy().astype(np.float64)
+        p_normal = float(probs[0])
+        p_lesion = float(probs[1])
+        p_unrelated = float(probs[2]) if len(probs) > 2 else 0.0
+
+        energy = float((-temp * torch.logsumexp(logits_cpu / temp, dim=1))[0].item())
+
+        max_cos = 1.0
+        closest_domain = "unknown"
+        if self.ood_prototypes is not None and len(self.ood_domains) > 0:
+            sims = torch.matmul(norm_feat, self.ood_prototypes.T)[0]
+            best_idx = int(torch.argmax(sims).item())
+            max_cos = float(sims[best_idx].item())
+            closest_domain = self.ood_domains[best_idx]
+
+        is_unrelated_class = bool(p_unrelated >= self.unrelated_threshold)
+        is_ood = bool(is_unrelated_class or (max_cos < self.ood_min_cosine) or (energy > self.ood_max_energy))
+
+        ood_info = {
+            "is_ood": is_ood,
+            "is_unrelated_non_skin": is_unrelated_class,
+            "unrelated_probability": round(p_unrelated, 6),
+            "unrelated_threshold": round(self.unrelated_threshold, 4),
+            "max_cosine_similarity": round(max_cos, 4),
+            "cosine_threshold": round(self.ood_min_cosine, 4),
+            "closest_domain": closest_domain,
+            "energy_score": round(energy, 4),
+            "energy_threshold": round(self.ood_max_energy, 4),
+        }
+
+        screening_info = {
+            "model_version": self.model_version,
+            "normal_probability": round(p_normal, 6),
+            "lesion_probability": round(p_lesion, 6),
+            "unrelated_probability": round(p_unrelated, 6),
+            "normal_threshold": round(self.normal_threshold, 4),
+            "lesion_threshold": round(self.lesion_threshold, 4),
+            "unrelated_threshold": round(self.unrelated_threshold, 4),
+            "temperature": round(self.temperature, 4),
+        }
+        return cam_map, screening_info, ood_info
+
+    def get_info(self) -> Dict[str, Any]:
+        metadata = {}
+        if self.metadata_path.exists():
+            try:
+                metadata = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+            except Exception:
+                metadata = {}
+
+        evaluation = None
+        if self.metrics_path.exists():
+            try:
+                evaluation = json.loads(self.metrics_path.read_text(encoding="utf-8"))
+            except Exception:
+                evaluation = None
+
+        cm_exists = (self.model_dir / self.cm_filename).exists()
+        return {
+            "mode": "normal_vs_lesion",
+            "model_loaded": self.is_loaded,
+            "model_version": self.model_version,
+            "architecture": "EfficientNet-B0",
+            "classes": self.classes,
+            "calibration_temperature": self.temperature,
+            "thresholds": {
+                "normal_threshold": self.normal_threshold,
+                "lesion_threshold": self.lesion_threshold,
+            },
+            "ood_detector": {
+                "domains": self.ood_domains,
+                "ood_min_cosine": self.ood_min_cosine,
+                "ood_max_energy": self.ood_max_energy,
+            },
+            "datasets": metadata.get("datasets"),
+            "split_strategy": metadata.get("split_strategy"),
+            "split_counts": metadata.get("split_counts"),
+            "evaluation_metrics": evaluation,
+            "confusion_matrix_image_url": f"/api/model-assets/{self.cm_filename}" if cm_exists else None,
+        }
+
+
+class _LoadedModelSlot:
+    def __init__(
+        self,
+        mode: str,
+        checkpoint_path: Path,
+        metadata_path: Path,
+        metrics_path: Path,
+        cm_filename: str,
+        device: torch.device,
+    ):
+        self.mode = mode
+        self.checkpoint_path = checkpoint_path
+        self.metadata_path = metadata_path
+        self.metrics_path = metrics_path
+        self.cm_filename = cm_filename
+        self.device = device
+
+        self.model: Optional[torch.nn.Module] = None
+        self.gradcam: Optional[EfficientNetGradCAM] = None
+        self.classes: List[str] = []
+        self.image_size: int = IMAGE_SIZE
+        self.temperature: float = 1.0
+        self.model_version: Optional[str] = None
+        self.architecture: str = "EfficientNet-B0"
+        self.ood_centroids: Optional[torch.Tensor] = None
+        self.ood_min_cosine: Optional[float] = None
+
+    @property
+    def is_loaded(self) -> bool:
+        return self.model is not None
+
+    def try_load(self) -> bool:
+        if not self.checkpoint_path.exists():
+            self.model = None
+            return False
+
+        ckpt = torch.load(self.checkpoint_path, map_location="cpu", weights_only=False)
+        self.classes = list(ckpt.get("classes", HAM10000_CLASSES if self.mode == "dermoscopic" else []))
+        self.image_size = int(ckpt.get("image_size", IMAGE_SIZE))
+        self.temperature = float(ckpt.get("temperature", 1.0))
+        self.model_version = str(ckpt.get("model_version", f"efficientnet_b0_{self.mode}_v1.0"))
+        self.architecture = str(ckpt.get("architecture", "EfficientNet-B0"))
+
+        raw_centroids = ckpt.get("ood_centroids")
+        if raw_centroids is not None:
+            self.ood_centroids = torch.as_tensor(raw_centroids, dtype=torch.float32, device=self.device)
+            self.ood_min_cosine = float(ckpt.get("ood_min_cosine", 0.35))
+        else:
+            self.ood_centroids = None
+            self.ood_min_cosine = None
+
+        model = build_efficientnet_b0(num_classes=len(self.classes), pretrained=False)
+        model.load_state_dict(ckpt["state_dict"])
+        model.to(self.device)
+        model.eval()
+
+        if self.gradcam is not None:
+            self.gradcam.remove_hooks()
+        self.model = model
+        self.gradcam = EfficientNetGradCAM(model=self.model, target_layer=model.features[-1])
+        return True
+
+    def get_info(self) -> Dict[str, Any]:
+        metadata = {}
+        if self.metadata_path.exists():
+            try:
+                metadata = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+            except Exception:
+                metadata = {}
+
+        evaluation = None
+        if self.metrics_path.exists():
+            try:
+                evaluation = json.loads(self.metrics_path.read_text(encoding="utf-8"))
+            except Exception:
+                evaluation = None
+
+        cat_map = CLINICAL_CATEGORY_INFO if self.mode == "clinical" else DERM_CATEGORY_INFO
+        default_citation = CLINICAL_DATASET_CITATION if self.mode == "clinical" else DERM_DATASET_CITATION
+        limitations = CLINICAL_MODEL_LIMITATIONS if self.mode == "clinical" else DERM_MODEL_LIMITATIONS
+
+        supported_categories = [cat_map[c] for c in self.classes if c in cat_map]
+        cm_exists = (self.checkpoint_path.parent / self.cm_filename).exists()
+
+        return {
+            "mode": self.mode,
+            "model_loaded": self.is_loaded,
+            "model_version": self.model_version,
+            "architecture": self.architecture,
+            "framework": "PyTorch / torchvision",
+            "input_dimensions": f"{self.image_size}x{self.image_size}x3 (RGB, ImageNet normalized)",
+            "explainability": "Grad-CAM (final EfficientNet-B0 convolutional block)",
+            "calibration_temperature": self.temperature,
+            "inference_device": str(self.device),
+            "offline_capable": True,
+            "requires_api_key": False,
+            "supported_categories": supported_categories,
+            "dataset": metadata.get("dataset", default_citation),
+            "split_strategy": metadata.get(
+                "split_strategy",
+                "StratifiedGroupKFold grouped by patient/lesion ID (zero leakage)",
+            ),
+            "split_counts": metadata.get("split_counts"),
+            "imbalance_handling": metadata.get("imbalance_handling"),
+            "evaluation_metrics": evaluation,
+            "confusion_matrix_image_url": f"/api/model-assets/{self.cm_filename}" if cm_exists else None,
+            "limitations": limitations,
+        }
+
+
+class DermaScanPredictor:
+    """Thread-safe offline two-stage predictor (Stage-1 Screening + Stage-2 Dermoscopic/Clinical)."""
+
+    def __init__(self, model_dir: Path):
+        self.model_dir = Path(model_dir)
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self._lock = threading.Lock()
+
+        self.screening_slot = _ScreeningModelSlot(model_dir=self.model_dir, device=self.device)
+        self.slots: Dict[str, _LoadedModelSlot] = {
+            "dermoscopic": _LoadedModelSlot(
+                mode="dermoscopic",
+                checkpoint_path=self.model_dir / DERM_MODEL_FILENAME,
+                metadata_path=self.model_dir / "model_metadata.json",
+                metrics_path=self.model_dir / "evaluation_metrics.json",
+                cm_filename="confusion_matrix.png",
+                device=self.device,
+            ),
+            "clinical": _LoadedModelSlot(
+                mode="clinical",
+                checkpoint_path=self.model_dir / CLINICAL_MODEL_FILENAME,
+                metadata_path=self.model_dir / "clinical_model_metadata.json",
+                metrics_path=self.model_dir / "clinical_evaluation_metrics.json",
+                cm_filename="clinical_confusion_matrix.png",
+                device=self.device,
+            ),
+        }
+
+        self.try_load()
+
+    @property
+    def is_loaded(self) -> bool:
+        return self.slots["dermoscopic"].is_loaded
+
+    @property
+    def is_clinical_loaded(self) -> bool:
+        return self.slots["clinical"].is_loaded
+
+    @property
+    def is_screening_loaded(self) -> bool:
+        return self.screening_slot.is_loaded
+
+    @property
+    def model_version(self) -> Optional[str]:
+        return self.slots["dermoscopic"].model_version
+
+    @property
+    def available_modes(self) -> List[str]:
+        return [m for m, slot in self.slots.items() if slot.is_loaded]
+
+    def reload_mode_checkpoint(
+        self,
+        mode: str,
+        checkpoint_path: Path,
+        metrics_path: Optional[Path] = None,
+    ) -> bool:
+        mode_key = (mode or "dermoscopic").strip().lower()
+        if mode_key not in self.slots:
+            raise ValueError(f"Unknown model mode '{mode}'.")
+        ckpt_p = Path(checkpoint_path)
+        if not ckpt_p.exists():
+            raise FileNotFoundError(f"Checkpoint file not found: {ckpt_p}")
+
+        ckpt = torch.load(ckpt_p, map_location="cpu", weights_only=False)
+        classes = list(ckpt.get("classes", HAM10000_CLASSES if mode_key == "dermoscopic" else []))
+        image_size = int(ckpt.get("image_size", IMAGE_SIZE))
+        temperature = float(ckpt.get("temperature", 1.0))
+        model_version = str(ckpt.get("model_version", ckpt_p.stem))
+        architecture = str(ckpt.get("architecture", "EfficientNet-B0"))
+
+        new_model = build_efficientnet_b0(num_classes=len(classes), pretrained=False)
+        new_model.load_state_dict(ckpt["state_dict"])
+        new_model.to(self.device)
+        new_model.eval()
+        new_gradcam = EfficientNetGradCAM(model=new_model, target_layer=new_model.features[-1])
+
+        with self._lock:
+            slot = self.slots[mode_key]
+            old_gradcam = slot.gradcam
+            slot.checkpoint_path = ckpt_p
+            if metrics_path is not None:
+                slot.metrics_path = Path(metrics_path)
+            slot.classes = classes
+            slot.image_size = image_size
+            slot.temperature = temperature
+            slot.model_version = model_version
+            slot.architecture = architecture
+            slot.model = new_model
+            slot.gradcam = new_gradcam
+            if old_gradcam is not None:
+                old_gradcam.remove_hooks()
+        return True
+
+    def try_load(self) -> bool:
+        self.screening_slot.try_load()
+        derm_ok = self.slots["dermoscopic"].try_load()
+        self.slots["clinical"].try_load()
+        return derm_ok
+
+    def get_model_info(self) -> Dict[str, Any]:
+        derm_info = self.slots["dermoscopic"].get_info()
+        clinical_info = self.slots["clinical"].get_info()
+        screening_info = self.screening_slot.get_info()
+        result = dict(derm_info)
+        result["available_modes"] = self.available_modes
+        result["screening_model"] = screening_info
+        result["models"] = {
+            "dermoscopic": derm_info,
+            "clinical": clinical_info,
+            "normal_vs_lesion": screening_info,
+        }
+        return result
+
+    def _build_screening_predictions(self, p_normal: float, p_lesion: float) -> List[Dict[str, Any]]:
+        pairs = [("normal_skin", p_normal), ("supported_lesion", p_lesion)]
+        pairs.sort(key=lambda item: item[1], reverse=True)
+        out = []
+        for code, prob in pairs:
+            info = lookup_category_info(code)
+            out.append({
+                "category": code,
+                "category_name": info["name"],
+                "short_name": info["short_name"],
+                "clinical_group": info["clinical_group"],
+                "probability": round(prob, 6),
+                "percentage": round(prob * 100.0, 2),
+            })
+        return out
+
+    def predict(
+        self,
+        image_source: Union[bytes, str, Path, Image.Image],
+        gradcam_output_path: Optional[Path] = None,
+        mode: str = "dermoscopic",
+    ) -> Dict[str, Any]:
+        mode_key = (mode or "dermoscopic").strip().lower()
+        if mode_key not in self.slots:
+            raise ValueError(f"Unsupported analysis mode '{mode}'. Valid modes: {list(self.slots.keys())}")
+
+        slot = self.slots[mode_key]
+        if not slot.is_loaded or slot.model is None or slot.gradcam is None:
+            if not slot.try_load():
+                raise ModelNotReadyError(
+                    f"Trained '{mode_key}' model checkpoint not found at '{slot.checkpoint_path}'."
+                )
+
+        if not self.screening_slot.is_loaded:
+            self.screening_slot.try_load()
+
+        if isinstance(image_source, Image.Image):
+            pil_image = image_source.convert("RGB")
+        else:
+            pil_image = load_and_validate_image(image_source)
+
+        quality = assess_image_quality(pil_image)
+        input_tensor, _ = preprocess_for_model(pil_image, image_size=slot.image_size)
+        input_tensor = input_tensor.to(self.device)
+
+        display_img = pil_image.copy()
+        display_img.thumbnail((512, 512), Image.Resampling.LANCZOS)
+        display_np = np.array(display_img, dtype=np.uint8)
+
+        # ------------------------------------------------------------------
+        # STAGE 1: Normal-vs-Supported-Lesion Screening + Feature-Space OOD
+        # ------------------------------------------------------------------
+        screening_info: Optional[Dict[str, Any]] = None
+        ood_info: Optional[Dict[str, Any]] = None
+        stage1_cam: Optional[np.ndarray] = None
+
+        if self.screening_slot.is_loaded:
+            with self._lock:
+                stage1_cam, screening_info, ood_info = self.screening_slot.screen(input_tensor)
+
+        # ------------------------------------------------------------------
+        # GATE 1: Unsuitable Image Quality -> INCONCLUSIVE (exact message)
+        # ------------------------------------------------------------------
+        if quality["status"] == "unsuitable":
+            if stage1_cam is not None and screening_info is not None:
+                p_norm = float(screening_info["normal_probability"])
+                p_les = float(screening_info["lesion_probability"])
+                preds = self._build_screening_predictions(p_norm, p_les)
+                conf_val = max(p_norm, p_les)
+                uncertainty = compute_uncertainty(np.array([p_norm, p_les], dtype=np.float64), mode="screening")
+                uncertainty["level"] = "high"
+                uncertainty["is_uncertain"] = True
+                uncertainty["message"] = INSUFFICIENT_QUALITY_MESSAGE
+                cam_for_save = stage1_cam
+                mv = f"{self.screening_slot.model_version}+{slot.model_version}"
+            else:
+                with self._lock:
+                    cam_for_save, logits = slot.gradcam.generate(input_tensor)
+                probs = torch.softmax(logits.float() / max(slot.temperature, 1e-4), dim=1)[0].cpu().numpy().astype(np.float64)
+                ranked = np.argsort(probs)[::-1]
+                preds = [
+                    {
+                        "category": slot.classes[int(i)],
+                        "category_name": lookup_category_info(slot.classes[int(i)], mode=mode_key)["name"],
+                        "short_name": lookup_category_info(slot.classes[int(i)], mode=mode_key)["short_name"],
+                        "clinical_group": lookup_category_info(slot.classes[int(i)], mode=mode_key)["clinical_group"],
+                        "probability": round(float(probs[int(i)]), 6),
+                        "percentage": round(float(probs[int(i)]) * 100.0, 2),
+                    }
+                    for i in ranked
+                ]
+                conf_val = preds[0]["probability"]
+                uncertainty = compute_uncertainty(probs, mode=mode_key)
+                uncertainty["level"] = "high"
+                uncertainty["is_uncertain"] = True
+                uncertainty["message"] = INSUFFICIENT_QUALITY_MESSAGE
+                mv = slot.model_version
+
+            saved_gradcam = None
+            if gradcam_output_path is not None and cam_for_save is not None:
+                saved_gradcam = save_gradcam_image(render_gradcam_overlay(display_np, cam_for_save), gradcam_output_path)
+
+            inc_info = lookup_category_info("inconclusive")
+            return {
+                "mode": mode_key,
+                "prediction_status": "INCONCLUSIVE",
+                "predicted_class": "inconclusive",
+                "predicted_category": "inconclusive",
+                "predicted_category_name": inc_info["name"],
+                "predicted_short_name": inc_info["short_name"],
+                "clinical_group": inc_info["clinical_group"],
+                "triage_note": inc_info["triage_note"],
+                "description": inc_info["description"],
+                "confidence": round(conf_val, 6),
+                "confidence_score": round(conf_val, 6),
+                "confidence_percentage": round(conf_val * 100.0, 2),
+                "image_quality_status": quality["status"],
+                "warning_message": INSUFFICIENT_QUALITY_MESSAGE,
+                "uncertainty": uncertainty,
+                "screening_assessment": screening_info,
+                "ood_assessment": ood_info,
+                "top_predictions": preds[:3],
+                "all_predictions": preds,
+                "quality_assessment": quality,
+                "model_version": mv,
+                "gradcam_path": str(saved_gradcam) if saved_gradcam else None,
+            }
+
+        # ------------------------------------------------------------------
+        # GATE 2: Feature-Space Out-of-Distribution (OOD) -> INCONCLUSIVE
+        # ------------------------------------------------------------------
+        if ood_info is not None and ood_info["is_ood"] and screening_info is not None:
+            p_norm = float(screening_info["normal_probability"])
+            p_les = float(screening_info["lesion_probability"])
+            preds = self._build_screening_predictions(p_norm, p_les)
+            conf_val = max(p_norm, p_les)
+            ood_msg = (
+                "Out-of-distribution image detected: this image falls outside the model's trained "
+                "skin and facial photography domain and cannot be reliably interpreted. "
+                "Please upload a clearer photograph of the skin area."
+            )
+            uncertainty = compute_uncertainty(np.array([p_norm, p_les], dtype=np.float64), mode="screening")
+            uncertainty["level"] = "high"
+            uncertainty["is_uncertain"] = True
+            uncertainty["message"] = ood_msg
+
+            saved_gradcam = None
+            if gradcam_output_path is not None and stage1_cam is not None:
+                saved_gradcam = save_gradcam_image(render_gradcam_overlay(display_np, stage1_cam), gradcam_output_path)
+
+            inc_info = lookup_category_info("inconclusive")
+            return {
+                "mode": mode_key,
+                "prediction_status": "INCONCLUSIVE",
+                "predicted_class": "inconclusive",
+                "predicted_category": "inconclusive",
+                "predicted_category_name": inc_info["name"],
+                "predicted_short_name": inc_info["short_name"],
+                "clinical_group": inc_info["clinical_group"],
+                "triage_note": inc_info["triage_note"],
+                "description": inc_info["description"],
+                "confidence": round(conf_val, 6),
+                "confidence_score": round(conf_val, 6),
+                "confidence_percentage": round(conf_val * 100.0, 2),
+                "image_quality_status": quality["status"],
+                "warning_message": ood_msg,
+                "uncertainty": uncertainty,
+                "screening_assessment": screening_info,
+                "ood_assessment": ood_info,
+                "top_predictions": preds[:3],
+                "all_predictions": preds,
+                "quality_assessment": quality,
+                "model_version": f"{self.screening_slot.model_version}+{slot.model_version}",
+                "gradcam_path": str(saved_gradcam) if saved_gradcam else None,
+            }
+
+        # ------------------------------------------------------------------
+        # GATE 3: Stage-1 Affirmative NORMAL vs. Borderline INCONCLUSIVE
+        # ------------------------------------------------------------------
+        if screening_info is not None:
+            p_norm = float(screening_info["normal_probability"])
+            p_les = float(screening_info["lesion_probability"])
+            norm_th = float(screening_info["normal_threshold"])
+            les_th = float(screening_info["lesion_threshold"])
+
+            # 3A: Affirmative NORMAL (ONLY when calibrated P(normal_skin) >= validation threshold)
+            if p_norm >= norm_th:
+                preds = self._build_screening_predictions(p_norm, p_les)
+                uncertainty = compute_uncertainty(np.array([p_norm, p_les], dtype=np.float64), mode="screening")
+                norm_info = lookup_category_info("normal_skin")
+
+                warn_msg = (
+                    "No supported visible skin lesion detected. Automated screening cannot guarantee "
+                    "the absence of skin disease; if you intended to scan a small specific spot, "
+                    "crop closely around it or consult a dermatologist."
+                )
+                if quality["warnings"]:
+                    warn_msg = f"{quality['warnings'][0]} {warn_msg}"
+
+                saved_gradcam = None
+                if gradcam_output_path is not None and stage1_cam is not None:
+                    saved_gradcam = save_gradcam_image(
+                        render_gradcam_overlay(display_np, stage1_cam), gradcam_output_path
+                    )
+
+                return {
+                    "mode": mode_key,
+                    "prediction_status": "NORMAL",
+                    "predicted_class": "normal_skin",
+                    "predicted_category": "normal_skin",
+                    "predicted_category_name": norm_info["name"],
+                    "predicted_short_name": norm_info["short_name"],
+                    "clinical_group": norm_info["clinical_group"],
+                    "triage_note": norm_info["triage_note"],
+                    "description": norm_info["description"],
+                    "confidence": round(p_norm, 6),
+                    "confidence_score": round(p_norm, 6),
+                    "confidence_percentage": round(p_norm * 100.0, 2),
+                    "image_quality_status": quality["status"],
+                    "warning_message": warn_msg,
+                    "uncertainty": uncertainty,
+                    "screening_assessment": screening_info,
+                    "ood_assessment": ood_info,
+                    "top_predictions": preds,
+                    "all_predictions": preds,
+                    "quality_assessment": quality,
+                    "model_version": f"{self.screening_slot.model_version}+{slot.model_version}",
+                    "gradcam_path": str(saved_gradcam) if saved_gradcam else None,
+                }
+
+            # 3B: Stage-1 Borderline Uncertainty -> INCONCLUSIVE (never treat low confidence as NORMAL)
+            if p_les < les_th:
+                preds = self._build_screening_predictions(p_norm, p_les)
+                conf_val = max(p_norm, p_les)
+                border_msg = (
+                    "Uncertain screening result: the model could not reliably confirm either normal "
+                    "skin or a supported skin lesion. Please upload a clearer close-up photograph "
+                    "under even lighting or consult a dermatologist."
+                )
+                uncertainty = compute_uncertainty(np.array([p_norm, p_les], dtype=np.float64), mode="screening")
+                uncertainty["level"] = "high"
+                uncertainty["is_uncertain"] = True
+                uncertainty["message"] = border_msg
+
+                saved_gradcam = None
+                if gradcam_output_path is not None and stage1_cam is not None:
+                    saved_gradcam = save_gradcam_image(
+                        render_gradcam_overlay(display_np, stage1_cam), gradcam_output_path
+                    )
+
+                inc_info = lookup_category_info("inconclusive")
+                return {
+                    "mode": mode_key,
+                    "prediction_status": "INCONCLUSIVE",
+                    "predicted_class": "inconclusive",
+                    "predicted_category": "inconclusive",
+                    "predicted_category_name": inc_info["name"],
+                    "predicted_short_name": inc_info["short_name"],
+                    "clinical_group": inc_info["clinical_group"],
+                    "triage_note": inc_info["triage_note"],
+                    "description": inc_info["description"],
+                    "confidence": round(conf_val, 6),
+                    "confidence_score": round(conf_val, 6),
+                    "confidence_percentage": round(conf_val * 100.0, 2),
+                    "image_quality_status": quality["status"],
+                    "warning_message": border_msg,
+                    "uncertainty": uncertainty,
+                    "screening_assessment": screening_info,
+                    "ood_assessment": ood_info,
+                    "top_predictions": preds,
+                    "all_predictions": preds,
+                    "quality_assessment": quality,
+                    "model_version": f"{self.screening_slot.model_version}+{slot.model_version}",
+                    "gradcam_path": str(saved_gradcam) if saved_gradcam else None,
+                }
+
+        # ------------------------------------------------------------------
+        # STAGE 2: Supported Lesion Category Classification (HAM10000 / Clinical 50+)
+        # ------------------------------------------------------------------
+        stage2_ood_cosine: Optional[float] = None
+        is_stage2_ood = False
+        with self._lock:
+            cam_map, logits = slot.gradcam.generate(input_tensor)
+            if slot.ood_centroids is not None and slot.ood_min_cosine is not None:
+                with torch.no_grad():
+                    feat = slot.model.features(input_tensor)
+                    feat = slot.model.avgpool(feat)
+                    feat = F.normalize(torch.flatten(feat, 1).float(), p=2, dim=1)
+                    stage2_ood_cosine = float(torch.matmul(feat, slot.ood_centroids.T).max().item())
+                    is_stage2_ood = stage2_ood_cosine < slot.ood_min_cosine
+
+        probs_tensor = torch.softmax(logits.float() / max(slot.temperature, 1e-4), dim=1)[0]
+        probs = probs_tensor.cpu().numpy().astype(np.float64)
+        uncertainty = compute_uncertainty(probs, mode=mode_key)
+
+        if stage2_ood_cosine is not None:
+            ood_info = dict(ood_info or {})
+            ood_info["stage2_max_cosine"] = round(stage2_ood_cosine, 4)
+            ood_info["stage2_cosine_threshold"] = round(float(slot.ood_min_cosine or 0.0), 4)
+            ood_info["stage2_is_ood"] = is_stage2_ood
+            if is_stage2_ood:
+                ood_info["is_ood"] = True
+                uncertainty["level"] = "high"
+                uncertainty["is_uncertain"] = True
+                uncertainty["message"] = (
+                    "Unknown or unsupported skin condition detected: this image lies outside the "
+                    f"trained {len(slot.classes)}-condition clinical feature space and cannot be reliably classified. "
+                    "Please upload a clearer close-up photo or consult a qualified dermatologist."
+                )
+
+        ranked_indices = np.argsort(probs)[::-1]
+        all_predictions = []
+        for idx in ranked_indices:
+            code = slot.classes[int(idx)]
+            info = lookup_category_info(code, mode=mode_key)
+            prob = float(probs[int(idx)])
+            all_predictions.append({
+                "category": code,
+                "category_name": info["name"],
+                "short_name": info["short_name"],
+                "clinical_group": info["clinical_group"],
+                "probability": round(prob, 6),
+                "percentage": round(prob * 100.0, 2),
+            })
+
+        top_pred = all_predictions[0]
+        top_code = top_pred["category"]
+        top_info = lookup_category_info(top_code, mode=mode_key)
+
+        saved_gradcam = None
+        if gradcam_output_path is not None:
+            saved_gradcam = save_gradcam_image(
+                render_gradcam_overlay(display_np, cam_map), gradcam_output_path
+            )
+
+        # If Stage-2 predictive uncertainty exceeds validation threshold -> INCONCLUSIVE
+        if uncertainty["is_uncertain"]:
+            inc_info = lookup_category_info("inconclusive")
+            warn_msg = (
+                "High predictive uncertainty across trained lesion categories; this image cannot be "
+                "reliably interpreted. Please upload a clearer close-up image or consult a dermatologist."
+            )
+            if quality["warnings"]:
+                warn_msg = f"{quality['warnings'][0]} {warn_msg}"
+            return {
+                "mode": mode_key,
+                "prediction_status": "INCONCLUSIVE",
+                "predicted_class": "inconclusive",
+                "predicted_category": "inconclusive",
+                "predicted_category_name": inc_info["name"],
+                "predicted_short_name": inc_info["short_name"],
+                "clinical_group": inc_info["clinical_group"],
+                "triage_note": inc_info["triage_note"],
+                "description": inc_info["description"],
+                "confidence": top_pred["probability"],
+                "confidence_score": top_pred["probability"],
+                "confidence_percentage": top_pred["percentage"],
+                "image_quality_status": quality["status"],
+                "warning_message": warn_msg,
+                "uncertainty": uncertainty,
+                "screening_assessment": screening_info,
+                "ood_assessment": ood_info,
+                "top_predictions": all_predictions[:3],
+                "all_predictions": all_predictions,
+                "quality_assessment": quality,
+                "model_version": slot.model_version,
+                "gradcam_path": str(saved_gradcam) if saved_gradcam else None,
+            }
+
+        # Confident Stage-2 Supported Lesion -> POSSIBLE LESION
+        warn_msg = (
+            quality["warnings"][0]
+            if quality["warnings"]
+            else "Educational AI screening result only — not a medical diagnosis. Consult a qualified dermatologist."
+        )
+        return {
+            "mode": mode_key,
+            "prediction_status": "POSSIBLE LESION",
+            "predicted_class": top_code,
+            "predicted_category": top_code,
+            "predicted_category_name": top_info["name"],
+            "predicted_short_name": top_info["short_name"],
+            "clinical_group": top_info["clinical_group"],
+            "triage_note": top_info["triage_note"],
+            "description": top_info["description"],
+            "confidence": top_pred["probability"],
+            "confidence_score": top_pred["probability"],
+            "confidence_percentage": top_pred["percentage"],
+            "image_quality_status": quality["status"],
+            "warning_message": warn_msg,
+            "uncertainty": uncertainty,
+            "screening_assessment": screening_info,
+            "ood_assessment": ood_info,
+            "top_predictions": all_predictions[:3],
+            "all_predictions": all_predictions,
+            "quality_assessment": quality,
+            "model_version": slot.model_version,
+            "gradcam_path": str(saved_gradcam) if saved_gradcam else None,
+        }

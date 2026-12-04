@@ -1,0 +1,165 @@
+{
+  "model_version": "efficientnet_b0_ham10000_v1.0",
+  "architecture": "EfficientNet-B0 (PyTorch / torchvision transfer learning)",
+  "backbone_pretrained": "ImageNet-1K (IMAGENET1K_V1)",
+  "input_size": [
+    3,
+    224,
+    224
+  ],
+  "classes": [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "vasc"
+  ],
+  "temperature": 0.9632,
+  "dataset": {
+    "name": "HAM10000 (Human Against Machine with 10000 training images)",
+    "authors": "Philipp Tschandl, Cliff Rosendahl, Harald Kittler",
+    "year": 2018,
+    "journal": "Scientific Data, 5, 180161",
+    "doi": "10.7910/DVN/DBW86T",
+    "source_url": "https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/DBW86T",
+    "license": "CC BY-NC 4.0 (Research & Educational Use)",
+    "total_images": 10015,
+    "unique_lesions": 7470,
+    "num_classes": 7,
+    "modality": "Dermoscopic images of pigmented skin lesions"
+  },
+  "split_strategy": "StratifiedGroupKFold grouped by lesion_id (zero patient/lesion leakage)",
+  "imbalance_handling": "Damped inverse-frequency WeightedRandomSampler (pow 0.5) + class-weighted CrossEntropyLoss (pow 0.35, label_smoothing=0.04)",
+  "split_counts": {
+    "train_images": 7152,
+    "train_lesions": 5335,
+    "val_images": 1432,
+    "val_lesions": 1068,
+    "test_images": 1431,
+    "test_lesions": 1067
+  },
+  "training_config": {
+    "epochs": 12,
+    "batch_size": 32,
+    "learning_rate": 0.0003,
+    "optimizer": "AdamW",
+    "scheduler": "CosineAnnealingLR",
+    "seed": 42,
+    "device": "cuda",
+    "training_time_seconds": 1152.7
+  },
+  "best_val_macro_f1": 0.7561,
+  "training_history": [
+    {
+      "epoch": 1,
+      "train_loss": 1.0572,
+      "val_accuracy": 0.7409,
+      "val_macro_f1": 0.6246,
+      "val_balanced_accuracy": 0.7553,
+      "lr": 0.0002949,
+      "seconds": 138.5
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.7118,
+      "val_accuracy": 0.7737,
+      "val_macro_f1": 0.7101,
+      "val_balanced_accuracy": 0.7783,
+      "lr": 0.00028,
+      "seconds": 98.4
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.6317,
+      "val_accuracy": 0.7968,
+      "val_macro_f1": 0.7019,
+      "val_balanced_accuracy": 0.7538,
+      "lr": 0.0002562,
+      "seconds": 91.8
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.5617,
+      "val_accuracy": 0.8149,
+      "val_macro_f1": 0.7222,
+      "val_balanced_accuracy": 0.7415,
+      "lr": 0.0002252,
+      "seconds": 93.6
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.5086,
+      "val_accuracy": 0.8087,
+      "val_macro_f1": 0.7087,
+      "val_balanced_accuracy": 0.7489,
+      "lr": 0.0001892,
+      "seconds": 95.9
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.4675,
+      "val_accuracy": 0.8226,
+      "val_macro_f1": 0.7189,
+      "val_balanced_accuracy": 0.751,
+      "lr": 0.0001505,
+      "seconds": 97.8
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.4388,
+      "val_accuracy": 0.8373,
+      "val_macro_f1": 0.7464,
+      "val_balanced_accuracy": 0.7679,
+      "lr": 0.0001118,
+      "seconds": 97.7
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.4133,
+      "val_accuracy": 0.8345,
+      "val_macro_f1": 0.7478,
+      "val_balanced_accuracy": 0.7531,
+      "lr": 7.58e-05,
+      "seconds": 96.8
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.3947,
+      "val_accuracy": 0.8436,
+      "val_macro_f1": 0.7559,
+      "val_balanced_accuracy": 0.7642,
+      "lr": 4.48e-05,
+      "seconds": 97.8
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.3833,
+      "val_accuracy": 0.8443,
+      "val_macro_f1": 0.7416,
+      "val_balanced_accuracy": 0.7507,
+      "lr": 2.1e-05,
+      "seconds": 80.9
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.3743,
+      "val_accuracy": 0.8394,
+      "val_macro_f1": 0.7451,
+      "val_balanced_accuracy": 0.7589,
+      "lr": 6.1e-06,
+      "seconds": 84.9
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.3685,
+      "val_accuracy": 0.845,
+      "val_macro_f1": 0.7561,
+      "val_balanced_accuracy": 0.7661,
+      "lr": 1e-06,
+      "seconds": 78.6
+    }
+  ],
+  "trained_at": "2026-11-27T08:34:29.571663+00:00"
+}

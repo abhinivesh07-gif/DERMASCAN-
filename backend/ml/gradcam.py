@@ -1,0 +1,115 @@
+"""
+Offline Grad-CAM (Gradient-weighted Class Activation Mapping) for EfficientNet-B0.
+
+Reference:
+Selvaraju et al. (2017). Grad-CAM: Visual Explanations from Deep Networks via
+Gradient-based Localization. ICCV 2017.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Tuple
+
+import cv2
+import numpy as np
+import torch
+import torch.nn as nn
+
+
+class EfficientNetGradCAM:
+    """Computes genuine Grad-CAM spatial attention maps on EfficientNet-B0's final conv block."""
+
+    def __init__(self, model: nn.Module, target_layer: nn.Module):
+        self.model = model
+        self.target_layer = target_layer
+        self._activations: torch.Tensor | None = None
+        self._gradients: torch.Tensor | None = None
+        self._hooks = [
+            target_layer.register_forward_hook(self._save_activations),
+            target_layer.register_full_backward_hook(self._save_gradients),
+        ]
+
+    def _save_activations(self, _module, _inputs, output):
+        self._activations = output.detach()
+
+    def _save_gradients(self, _module, _grad_input, grad_output):
+        self._gradients = grad_output[0].detach()
+
+    def remove_hooks(self) -> None:
+        for h in self._hooks:
+            h.remove()
+        self._hooks.clear()
+
+    def generate(
+        self,
+        input_tensor: torch.Tensor,
+        target_class: int | None = None,
+    ) -> Tuple[np.ndarray, torch.Tensor]:
+        """
+        Run forward + backward pass for the predicted (or specified) class and return:
+          - cam: normalized 2D float32 heatmap in [0, 1] of shape (H, W)
+          - logits: detached raw output logits tensor of shape (1, num_classes)
+        """
+        self.model.eval()
+        self.model.zero_grad(set_to_none=True)
+
+        # Enable gradients solely for the Grad-CAM pass
+        with torch.enable_grad():
+            x = input_tensor.clone().detach().requires_grad_(True)
+            logits = self.model(x)
+            if target_class is None:
+                target_class = int(torch.argmax(logits, dim=1).item())
+            score = logits[0, target_class]
+            score.backward()
+
+        if self._activations is None or self._gradients is None:
+            raise RuntimeError("Grad-CAM hooks failed to capture activations/gradients.")
+
+        # Global average pooling of gradients over spatial dimensions -> channel weights
+        weights = self._gradients.mean(dim=(2, 3), keepdim=True)  # (1, C, 1, 1)
+        cam = (weights * self._activations).sum(dim=1, keepdim=True)  # (1, 1, h, w)
+        cam = torch.relu(cam)
+        cam_np = cam.squeeze().cpu().numpy().astype(np.float32)
+
+        cam_min, cam_max = float(cam_np.min()), float(cam_np.max())
+        if cam_max - cam_min > 1e-8:
+            cam_np = (cam_np - cam_min) / (cam_max - cam_min)
+        else:
+            cam_np = np.zeros_like(cam_np, dtype=np.float32)
+
+        return cam_np, logits.detach()
+
+
+def render_gradcam_overlay(
+    original_rgb: np.ndarray,
+    cam_map: np.ndarray,
+    alpha: float = 0.42,
+) -> np.ndarray:
+    """
+    Blend a [0, 1] Grad-CAM activation map onto an RGB uint8 image using an
+    intuitive medical-style Turbo/Jet colormap. Returns RGB uint8 overlay image.
+    """
+    h, w = original_rgb.shape[:2]
+    cam_resized = cv2.resize(cam_map, (w, h), interpolation=cv2.INTER_CUBIC)
+    cam_resized = np.clip(cam_resized, 0.0, 1.0)
+
+    heatmap_uint8 = np.uint8(255 * cam_resized)
+    colormap = cv2.COLORMAP_TURBO if hasattr(cv2, "COLORMAP_TURBO") else cv2.COLORMAP_JET
+    heatmap_bgr = cv2.applyColorMap(heatmap_uint8, colormap)
+    heatmap_rgb = cv2.cvtColor(heatmap_bgr, cv2.COLOR_BGR2RGB)
+
+    # Weight overlay intensity slightly by activation strength so low-activation background stays crisp
+    weight_map = (alpha * (0.25 + 0.75 * cam_resized))[..., np.newaxis]
+    blended = original_rgb.astype(np.float32) * (1.0 - weight_map) + heatmap_rgb.astype(np.float32) * weight_map
+    return np.clip(blended, 0, 255).astype(np.uint8)
+
+
+def save_gradcam_image(overlay_rgb: np.ndarray, output_path: Path) -> Path:
+    """Save RGB overlay image to disk as PNG."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    bgr = cv2.cvtColor(overlay_rgb, cv2.COLOR_RGB2BGR)
+    ok = cv2.imwrite(str(output_path), bgr)
+    if not ok:
+        raise IOError(f"Failed to write Grad-CAM image to {output_path}")
+    return output_path

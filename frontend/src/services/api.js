@@ -1,0 +1,468 @@
+/**
+ * Local Offline API Client for DermaScan AI.
+ *
+ * Communicates strictly with the local FastAPI backend (`127.0.0.1:8000` or
+ * same-origin proxy). Zero external API keys or third-party cloud requests.
+ */
+
+const API_BASE = import.meta.env.VITE_API_BASE || '';
+
+async function handleResponse(res) {
+  const contentType = res.headers.get('content-type') || '';
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    if (contentType.includes('application/json')) {
+      try {
+        const data = await res.json();
+        message = data.detail || data.message || message;
+      } catch {
+        // keep default message
+      }
+    }
+    const err = new Error(message);
+    err.status = res.status;
+    throw err;
+  }
+  if (contentType.includes('application/json')) {
+    return res.json();
+  }
+  return res;
+}
+
+function getHeaders(extra = {}) {
+  const headers = { ...extra };
+  const token = localStorage.getItem('dermascan_token');
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const storedUserId = localStorage.getItem('dermascan_user_id');
+  if (storedUserId) {
+    headers['X-User-Id'] = storedUserId;
+  }
+  return headers;
+}
+
+export function clearAuthStorage() {
+  localStorage.removeItem('dermascan_token');
+  localStorage.removeItem('dermascan_user_id');
+  localStorage.removeItem('dermascan_username');
+  localStorage.removeItem('dermascan_email');
+}
+
+export function saveAuthSession(session) {
+  if (session?.access_token) {
+    localStorage.setItem('dermascan_token', session.access_token);
+  }
+  if (session?.user) {
+    localStorage.setItem('dermascan_user_id', String(session.user.id));
+    localStorage.setItem('dermascan_username', session.user.username);
+    localStorage.setItem('dermascan_email', session.user.email || '');
+  }
+}
+
+export async function fetchHealth() {
+  const res = await fetch(`${API_BASE}/api/health`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function fetchModelInfo() {
+  const res = await fetch(`${API_BASE}/api/model-info`, {
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+export async function fetchKnowledgeCentre(lang = 'en') {
+  const res = await fetch(`${API_BASE}/api/knowledge?lang=${encodeURIComponent(lang || 'en')}`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function assessConditionInput(query, maxResults = 3, lang = 'en') {
+  const res = await fetch(`${API_BASE}/api/conditions/assess`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ query, max_results: maxResults, lang: lang || 'en' }),
+  });
+  return handleResponse(res);
+}
+
+export async function fetchStatistics(lang = 'en') {
+  const res = await fetch(`${API_BASE}/api/statistics?lang=${encodeURIComponent(lang || 'en')}`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function analyzeImage(file, mode = 'dermoscopic', researchConsent = false, lang = 'en') {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const params = new URLSearchParams({
+    mode,
+    research_consent: researchConsent ? 'true' : 'false',
+    lang: lang || 'en',
+  });
+  const res = await fetch(`${API_BASE}/api/analyze?${params.toString()}`, {
+    method: 'POST',
+    headers: getHeaders(),
+    body: formData,
+  });
+  return handleResponse(res);
+}
+
+export async function fetchHistory({ category = '', quality = '', limit = 100, offset = 0, lang = 'en' } = {}) {
+  const params = new URLSearchParams();
+  if (category) params.set('category', category);
+  if (quality) params.set('quality', quality);
+  params.set('lang', lang || 'en');
+  params.set('limit', String(limit));
+  params.set('offset', String(offset));
+
+  const res = await fetch(`${API_BASE}/api/history?${params.toString()}`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function fetchAnalysisById(id, lang = 'en') {
+  const res = await fetch(`${API_BASE}/api/history/${id}?lang=${encodeURIComponent(lang || 'en')}`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function setAnalysisUnsuitable(id, unsuitable, lang = 'en') {
+  const res = await fetch(`${API_BASE}/api/history/${id}/unsuitable?lang=${encodeURIComponent(lang || 'en')}`, {
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ unsuitable }),
+  });
+  return handleResponse(res);
+}
+
+export async function deleteAnalysis(id) {
+  const res = await fetch(`${API_BASE}/api/history/${id}`, {
+    method: 'DELETE',
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+export function getReportDownloadUrl(id, lang) {
+  let effectiveLang = lang;
+  if (!effectiveLang) {
+    try {
+      effectiveLang = localStorage.getItem('dermascan_language') || 'en';
+    } catch {
+      effectiveLang = 'en';
+    }
+  }
+  return `${API_BASE}/api/history/${id}/report?lang=${encodeURIComponent(effectiveLang)}`;
+}
+
+export function getMediaUrl(path) {
+  if (!path) return '';
+  if (path.startsWith('http://') || path.startsWith('https://')) return path;
+  return `${API_BASE}${path}`;
+}
+
+export async function fetchCurrentUser() {
+  const res = await fetch(`${API_BASE}/api/users/current`, {
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+export async function registerUser({ username, email, password }) {
+  const res = await fetch(`${API_BASE}/api/users/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, email, password }),
+  });
+  return handleResponse(res);
+}
+
+export async function loginUser({ username, password }) {
+  const res = await fetch(`${API_BASE}/api/users/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  return handleResponse(res);
+}
+
+export async function deleteUserRecords(userId) {
+  const res = await fetch(`${API_BASE}/api/users/${userId}`, {
+    method: 'DELETE',
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+// --- Enhanced Auth Endpoints (Register, Login, Logout, Forgot/Reset Password) ---
+
+export async function authRegister({ username, email, password }) {
+  const res = await fetch(`${API_BASE}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, email, password }),
+  });
+  const data = await handleResponse(res);
+  saveAuthSession(data);
+  return data;
+}
+
+export async function authLogin({ username, password }) {
+  const res = await fetch(`${API_BASE}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await handleResponse(res);
+  saveAuthSession(data);
+  return data;
+}
+
+export async function authLogout() {
+  try {
+    await fetch(`${API_BASE}/api/auth/logout`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+  } finally {
+    clearAuthStorage();
+  }
+}
+
+export async function authMe() {
+  const res = await fetch(`${API_BASE}/api/auth/me`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function authForgotPassword(email) {
+  const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  return handleResponse(res);
+}
+
+export async function authResetPassword({ reset_token, new_password }) {
+  const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reset_token, new_password }),
+  });
+  return handleResponse(res);
+}
+
+// --- AI Skincare Assistant Endpoints ---
+
+export async function fetchAssistantPrompts(lang = 'en') {
+  const res = await fetch(`${API_BASE}/api/assistant/prompts?lang=${encodeURIComponent(lang || 'en')}`, {
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+export async function chatWithAssistant({ message, analysis_id = null, language = 'en', history = [] }) {
+  const res = await fetch(`${API_BASE}/api/assistant/chat`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ message, analysis_id, language: language || 'en', history }),
+  });
+  return handleResponse(res);
+}
+
+export async function fetchBotMemories() {
+  const res = await fetch(`${API_BASE}/api/assistant/memories`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function addBotMemory({ topic, instruction }) {
+  const res = await fetch(`${API_BASE}/api/assistant/memories`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ topic, instruction }),
+  });
+  return handleResponse(res);
+}
+
+export async function deleteBotMemory(memoryId) {
+  const res = await fetch(`${API_BASE}/api/assistant/memories/${memoryId}`, {
+    method: 'DELETE',
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+// --- Continuous Model Improvement (MLOps) Endpoints ---
+
+export async function fetchMlopsOverview() {
+  const res = await fetch(`${API_BASE}/api/mlops/overview`, { headers: getHeaders(), cache: 'no-store' });
+  return handleResponse(res);
+}
+
+export async function fetchContributions({ status = '', mode = '' } = {}) {
+  const params = new URLSearchParams();
+  if (status) params.set('status', status);
+  if (mode) params.set('mode', mode);
+  const res = await fetch(`${API_BASE}/api/mlops/contributions?${params.toString()}`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function contributeAnalysisForResearch(analysisId) {
+  const res = await fetch(`${API_BASE}/api/mlops/contributions/from-analysis/${analysisId}`, {
+    method: 'POST',
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+export async function revokeContributionConsent(contributionId) {
+  const res = await fetch(`${API_BASE}/api/mlops/contributions/${contributionId}/revoke-consent`, {
+    method: 'POST',
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+export async function annotateContribution(contributionId, payload) {
+  const res = await fetch(`${API_BASE}/api/mlops/contributions/${contributionId}/annotate`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function verifyContribution(contributionId, payload) {
+  const res = await fetch(`${API_BASE}/api/mlops/contributions/${contributionId}/verify`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function fetchDatasetVersions(mode = '') {
+  const q = mode ? `?mode=${encodeURIComponent(mode)}` : '';
+  const res = await fetch(`${API_BASE}/api/mlops/datasets${q}`, { headers: getHeaders(), cache: 'no-store' });
+  return handleResponse(res);
+}
+
+export async function createDatasetVersion(payload) {
+  const res = await fetch(`${API_BASE}/api/mlops/datasets/create`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function fetchModelVersions(mode = '') {
+  const q = mode ? `?mode=${encodeURIComponent(mode)}` : '';
+  const res = await fetch(`${API_BASE}/api/mlops/models${q}`, { headers: getHeaders(), cache: 'no-store' });
+  return handleResponse(res);
+}
+
+export async function triggerControlledRetrain(payload) {
+  const res = await fetch(`${API_BASE}/api/mlops/retrain`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function promoteModelVersion(versionId) {
+  const res = await fetch(`${API_BASE}/api/mlops/models/${versionId}/promote`, {
+    method: 'POST',
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+export async function rollbackModelVersion(payload) {
+  const res = await fetch(`${API_BASE}/api/mlops/models/rollback`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+// --- Hybrid Online + Offline Status, Updates & Explicit-Consent Backup Sync ---
+
+export async function fetchHybridStatus() {
+  const res = await fetch(`${API_BASE}/api/hybrid/status`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function fetchHybridUpdates(online = true) {
+  const res = await fetch(`${API_BASE}/api/hybrid/updates?online=${online ? 'true' : 'false'}`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function fetchSyncQueue() {
+  const res = await fetch(`${API_BASE}/api/hybrid/sync/queue`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function queueRecordForSync(analysisId, explicitConsent = true, includeImage = false) {
+  const res = await fetch(`${API_BASE}/api/hybrid/sync/queue`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      analysis_id: analysisId,
+      explicit_consent: explicitConsent,
+      include_image: includeImage,
+    }),
+  });
+  return handleResponse(res);
+}
+
+export async function runPendingSync(isOnline = true) {
+  const res = await fetch(`${API_BASE}/api/hybrid/sync/run`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ is_online: isOnline }),
+  });
+  return handleResponse(res);
+}
+
+export async function cancelSyncRecord(syncId) {
+  const res = await fetch(`${API_BASE}/api/hybrid/sync/queue/${syncId}`, {
+    method: 'DELETE',
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}

@@ -1,0 +1,303 @@
+"""
+System health, model metadata, and offline analytics statistics endpoints.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, text
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database.db import get_db
+from app.models.tables import AnalysisRecord
+from app.schemas.schemas import HealthResponse, StatisticsResponse
+from app.services.analysis_service import serialize_history_summary
+from ml.categories import CATEGORY_INFO, HAM10000_CLASSES
+from ml.clinical_categories import (
+    CLINICAL_CATEGORY_INFO,
+    CLINICAL_CLASSES,
+    CLINICAL_DATASET_CITATION,
+)
+from ml.condition_diagnosis_profiles import (
+    assess_user_condition_input,
+    get_condition_diagnosis_profile,
+)
+from ml.condition_translations import (
+    apply_condition_localization,
+    get_localized_condition,
+    get_localized_ui,
+    normalize_lang,
+)
+from ml.predict import lookup_category_info
+
+router = APIRouter(prefix="/api", tags=["System & Model"])
+
+
+@router.get("/health", response_model=HealthResponse)
+def health_check(request: Request, db: Session = Depends(get_db)):
+    """Verify local backend, SQLite database, and offline AI model readiness."""
+    db_ok = False
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    predictor = request.app.state.predictor
+    return {
+        "status": "healthy" if (db_ok and predictor.is_loaded) else "degraded",
+        "app_name": settings.APP_NAME,
+        "offline_ready": db_ok and predictor.is_loaded,
+        "database_connected": db_ok,
+        "database_path": str(settings.DATABASE_PATH),
+        "model_loaded": predictor.is_loaded,
+        "model_version": predictor.model_version,
+        "device": str(predictor.device),
+        "external_integrations": settings.optional_external_integrations,
+        "timestamp": datetime.now(timezone.utc),
+    }
+
+
+@router.get("/model-info")
+def get_model_info(request: Request):
+    """Return local AI architecture, supported HAM10000 categories, and real test metrics."""
+    predictor = request.app.state.predictor
+    info = predictor.get_model_info()
+    cm_path = settings.MODEL_DIR / "confusion_matrix.png"
+    info["confusion_matrix_image_url"] = "/api/model-assets/confusion_matrix.png" if cm_path.exists() else None
+    info["medical_disclaimer"] = settings.MEDICAL_DISCLAIMER
+    return info
+
+
+@router.get("/model-assets/{filename}")
+def get_model_asset_image(filename: str):
+    if filename not in {
+        "confusion_matrix.png",
+        "clinical_confusion_matrix.png",
+        "normal_vs_lesion_confusion_matrix.png",
+    }:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Model asset not found.")
+    asset_path = settings.MODEL_DIR / filename
+    if not asset_path.exists():
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"{filename} not yet generated.")
+    return FileResponse(str(asset_path), media_type="image/png")
+
+
+@router.get("/knowledge")
+def get_knowledge_centre(lang: str = Query(default="en")):
+    """
+    100% Offline 14-Language Skin Condition Knowledge Centre.
+    Returns plain-language localized guides for all 65 clinical and 7 dermoscopic
+    categories, symptoms, causes, diagnostic tests, ABCDE guide, and scope limitations.
+    """
+    lang_code = normalize_lang(lang)
+    conditions = []
+    for code in HAM10000_CLASSES:
+        c = CATEGORY_INFO[code]
+        prof = get_condition_diagnosis_profile(code, c)
+        entry = {
+            "id": f"derm_{code}",
+            "code": code,
+            "mode": "dermoscopic",
+            "mode_label": "Dermoscopic (HAM10000)",
+            "name": c["name"],
+            "short_name": c["short_name"],
+            "clinical_group": c["clinical_group"],
+            "risk_level": "high" if code in {"mel", "bcc", "akiec"} else "standard",
+            "source_dataset": "HAM10000 (Harvard Dataverse, CC BY-NC 4.0)",
+            "description": c["description"],
+            "when_to_see_doctor": c["triage_note"],
+            **prof,
+        }
+        conditions.append(apply_condition_localization(code, entry, lang_code))
+
+    for code in CLINICAL_CLASSES:
+        c = CLINICAL_CATEGORY_INFO[code]
+        urg = c.get("urgency", "routine")
+        prof = get_condition_diagnosis_profile(code, c)
+        entry = {
+            "id": f"clin_{code}",
+            "code": code,
+            "mode": "clinical",
+            "mode_label": f"Clinical ({len(CLINICAL_CLASSES)} Conditions)",
+            "name": c["name"],
+            "short_name": c["short_name"],
+            "clinical_group": c["clinical_group"],
+            "urgency": urg,
+            "risk_level": "high" if urg in {"emergency", "high"} else "standard",
+            "source_dataset": c["source_dataset"],
+            "description": c["description"],
+            "symptoms": c.get("symptoms", []),
+            "recommended_next_steps": c.get("recommended_next_steps", []),
+            "when_to_see_doctor": c["triage_note"],
+            **prof,
+        }
+        conditions.append(apply_condition_localization(code, entry, lang_code))
+
+    abcde_guide = [
+        {"letter": "A", "title": "Asymmetry", "detail": "One half of the spot or mole does not match the other half in shape or color."},
+        {"letter": "B", "title": "Border Irregularity", "detail": "Edges are scalloped, notched, jagged, or poorly defined rather than smooth."},
+        {"letter": "C", "title": "Color Variation", "detail": "Multiple shades (brown, tan, black, red, white, or blue) appear within the same lesion."},
+        {"letter": "D", "title": "Diameter", "detail": "Larger than 6 mm (about the size of a pencil eraser), though early melanomas can be smaller."},
+        {"letter": "E", "title": "Evolving", "detail": "Any change in size, shape, color, elevation, or new bleeding, itching, or crusting."},
+    ]
+
+    general_care_tips = [
+        "Apply broad-spectrum sunscreen (SPF 30+) daily on sun-exposed areas and reapply every 2 hours outdoors.",
+        "Use gentle, fragrance-free cleansers and moisturizers to protect the skin barrier.",
+        "Document notable moles periodically under even daylight with a small reference ruler to track changes.",
+        "Never attempt to burn, cut, or apply harsh acids to pigmented moles or suspicious growths at home.",
+        "Seek prompt medical care for rapidly spreading redness, warmth, severe pain, fever, or non-healing sores.",
+    ]
+
+    return {
+        "offline_available": True,
+        "language": lang_code,
+        "ui": get_localized_ui(lang_code),
+        "total_supported_entries": len(conditions),
+        "dermoscopic_count": len(HAM10000_CLASSES),
+        "clinical_count": len(CLINICAL_CLASSES),
+        "conditions": conditions,
+        "abcde_guide": abcde_guide,
+        "general_care_tips": general_care_tips,
+        "excluded_untrained_conditions": CLINICAL_DATASET_CITATION.get(
+            "excluded_untrained_conditions",
+            [
+                "Rare tropical/endemic infections, internal systemic diseases without trained skin classes, and thousands of uncommon dermatoses outside the 65 trained clinical categories.",
+                "Any unknown or unsupported skin presentation is routed to INCONCLUSIVE via OOD cosine similarity and predictive entropy uncertainty checks.",
+            ],
+        ),
+        "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
+    }
+
+
+class ConditionAssessRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=400)
+    max_results: int = Field(default=3, ge=1, le=6)
+    lang: str = Field(default="en", max_length=16)
+
+
+@router.post("/conditions/assess")
+def assess_skin_condition_text(payload: ConditionAssessRequest):
+    """
+    100% Offline 14-Language Skin Condition & Symptom Clinical Assessment Lookup.
+    """
+    res = assess_user_condition_input(payload.query, max_results=payload.max_results, lang=payload.lang)
+    res["medical_disclaimer"] = settings.MEDICAL_DISCLAIMER
+    return res
+
+
+@router.get("/statistics", response_model=StatisticsResponse)
+def get_statistics(
+    lang: str = Query(default="en", description="Response localization language code (14 supported languages)"),
+    db: Session = Depends(get_db),
+):
+    """Compute live offline dashboard statistics directly from local SQLite, localized across all 14 languages."""
+    lang_code = normalize_lang(lang)
+    total = db.query(func.count(AnalysisRecord.id)).scalar() or 0
+
+    now_utc = datetime.now(timezone.utc)
+    start_of_day = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_count = (
+        db.query(func.count(AnalysisRecord.id))
+        .filter(AnalysisRecord.analysis_date >= start_of_day)
+        .scalar()
+        or 0
+    )
+
+    avg_conf = db.query(func.avg(AnalysisRecord.confidence_score)).scalar()
+    avg_conf = round(float(avg_conf) * 100.0, 2) if avg_conf is not None else 0.0
+
+    quality_rows = (
+        db.query(AnalysisRecord.image_quality_status, func.count(AnalysisRecord.id))
+        .group_by(AnalysisRecord.image_quality_status)
+        .all()
+    )
+    quality_breakdown = {"good": 0, "warning": 0, "unsuitable": 0}
+    for status, cnt in quality_rows:
+        quality_breakdown[status] = int(cnt)
+
+    cat_rows = (
+        db.query(AnalysisRecord.predicted_category, func.count(AnalysisRecord.id))
+        .group_by(AnalysisRecord.predicted_category)
+        .all()
+    )
+    cat_counts = {code: int(cnt) for code, cnt in cat_rows}
+    seen_codes: list[str] = []
+    # Include every recorded condition (65 clinical + 7 dermoscopic + normal/inconclusive) first, sorted by frequency
+    for code, _cnt in sorted(cat_counts.items(), key=lambda kv: kv[1], reverse=True):
+        if code not in seen_codes:
+            seen_codes.append(code)
+    for code in HAM10000_CLASSES:
+        if code not in seen_codes:
+            seen_codes.append(code)
+
+    category_breakdown = []
+    for code in seen_codes[:12]:
+        mode_guess = "clinical" if code in CLINICAL_CATEGORY_INFO else "dermoscopic"
+        info = lookup_category_info(code, mode=mode_guess)
+        loc = get_localized_condition(code, lang_code) if lang_code != "en" else None
+        localized_name = (loc.get("simple_name") if loc else None) or info["name"]
+        localized_short = (loc.get("simple_name") if loc else None) or info["short_name"]
+        category_breakdown.append({
+            "code": code,
+            "name": localized_name,
+            "short_name": localized_short,
+            "count": cat_counts.get(code, 0),
+        })
+
+    recent = (
+        db.query(AnalysisRecord)
+        .order_by(AnalysisRecord.analysis_date.desc(), AnalysisRecord.id.desc())
+        .limit(5)
+        .all()
+    )
+
+    # Daily analysis trend series for Recharts dashboard visualization
+    all_records = (
+        db.query(AnalysisRecord.analysis_date, AnalysisRecord.confidence_score)
+        .order_by(AnalysisRecord.analysis_date.asc())
+        .all()
+    )
+    trend_buckets: dict[str, list[float]] = {}
+    for dt, conf in all_records:
+        day_key = dt.strftime("%Y-%m-%d") if dt else "Unknown"
+        trend_buckets.setdefault(day_key, []).append(float(conf) * 100.0)
+
+    analysis_trends = [
+        {
+            "date": day,
+            "analyses": len(scores),
+            "avg_confidence": round(sum(scores) / len(scores), 1),
+        }
+        for day, scores in list(trend_buckets.items())[-14:]
+    ]
+
+    db_size_kb = (
+        round(settings.DATABASE_PATH.stat().st_size / 1024.0, 2)
+        if settings.DATABASE_PATH.exists()
+        else 0.0
+    )
+
+    return {
+        "total_analyses": int(total),
+        "analyses_today": int(today_count),
+        "average_confidence": avg_conf,
+        "quality_breakdown": quality_breakdown,
+        "category_breakdown": category_breakdown,
+        "analysis_trends": analysis_trends,
+        "recent_analyses": [serialize_history_summary(r, lang=lang_code) for r in recent],
+        "database_status": {
+            "engine": "SQLite (Offline Local Storage)" if not settings.DATABASE_URL_OVERRIDE else "PostgreSQL (Supabase)",
+            "connected": True,
+            "file_name": settings.DATABASE_PATH.name,
+            "size_kb": db_size_kb,
+            "records_stored": int(total),
+        },
+    }

@@ -1,0 +1,154 @@
+{
+  "model_version": "efficientnet_b0_normal_vs_lesion_v2.0",
+  "mode": "normal_vs_lesion",
+  "architecture": "EfficientNet-B0 (PyTorch / torchvision transfer learning)",
+  "classes": [
+    "normal_skin",
+    "supported_lesion",
+    "unrelated_non_skin"
+  ],
+  "temperature": 0.3984,
+  "thresholds": {
+    "normal_threshold": 0.65,
+    "lesion_threshold": 0.55,
+    "unrelated_threshold": 0.4,
+    "val_normal_specificity_at_th": 1.0,
+    "val_lesion_sensitivity_at_th": 0.9995,
+    "val_unrelated_rejection_at_th": 1.0,
+    "val_lesion_missed_as_normal_rate": 0.0
+  },
+  "ood_summary": {
+    "domains": [
+      "clinical",
+      "fairface_025",
+      "fairface_125",
+      "ham10000",
+      "hands_11k"
+    ],
+    "ood_min_cosine": 0.4147,
+    "ood_max_energy": -1.9241,
+    "val_cosine_p005": 0.4508,
+    "val_cosine_p01": 0.4872,
+    "val_cosine_median": 0.7907,
+    "val_energy_p995": -2.4241
+  },
+  "datasets": {
+    "normal_faces": {
+      "name": "FairFace (Balanced Face Attribute & Normal Facial Skin Reference)",
+      "authors": "Kimmo Karkkainen, Jungseock Joo",
+      "year": 2021,
+      "venue": "IEEE/CVF WACV 2021",
+      "source_url": "https://huggingface.co/datasets/HuggingFaceM4/FairFace",
+      "license": "CC BY 4.0 (Creative Commons Attribution 4.0 International)",
+      "framings": [
+        "1.25 (portrait face framing)",
+        "0.25 (tight facial skin framing)"
+      ],
+      "note": "General-population CC BY 4.0 face photographs balanced across 7 racial/skin-tone groups (including Indian skin tones). Represents unremarkable/normal facial skin photographs, NOT dermatologist-biopsied disease-free guarantees."
+    },
+    "normal_hands": {
+      "name": "11k Hands (Dorsal & Palmar Human Hands / Wrists)",
+      "source_url": "https://huggingface.co/datasets/ryushinn/11k-Hands",
+      "license": "MIT"
+    },
+    "unrelated_non_skin": {
+      "name": "Imagenette (Natural Non-Skin Objects)",
+      "source_url": "https://huggingface.co/datasets/Multimodal-Fatima/Imagenette_validation",
+      "license": "Apache-2.0 / ImageNet"
+    },
+    "supported_lesion_sources": [
+      "HAM10000 (10,015 dermoscopic images, lesion_id disjoint splits)",
+      "SCIN + PAD-UFES-20 (5,214 smartphone clinical images, patient/case disjoint splits)"
+    ]
+  },
+  "split_strategy": "Strict patient/lesion/subject disjoint splits; Wikimedia CC0/CC-BY normal arms held out 100% unseen",
+  "split_counts": {
+    "train_images": 17036,
+    "val_images": 3643,
+    "test_images": 3656,
+    "train_by_domain": {
+      "ham10000": 7152,
+      "clinical": 3723,
+      "fairface_125": 2100,
+      "fairface_025": 2100,
+      "hands_11k": 1251,
+      "unrelated": 710
+    },
+    "val_by_domain": {
+      "ham10000": 1432,
+      "clinical": 745,
+      "fairface_125": 490,
+      "fairface_025": 490,
+      "hands_11k": 251,
+      "unrelated": 235
+    },
+    "test_by_domain": {
+      "ham10000": 1431,
+      "clinical": 746,
+      "fairface_125": 490,
+      "fairface_025": 490,
+      "hands_11k": 260,
+      "unrelated": 239
+    }
+  },
+  "training_config": {
+    "epochs": 6,
+    "batch_size": 32,
+    "samples_per_epoch": 8400,
+    "learning_rate": 0.0003,
+    "device": "cuda",
+    "training_time_seconds": 669.5
+  },
+  "best_val_macro_f1": 0.9992,
+  "training_history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.1738,
+      "val_accuracy": 0.9995,
+      "val_balanced_accuracy": 0.9972,
+      "val_macro_f1": 0.9984,
+      "seconds": 148.0
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.1274,
+      "val_accuracy": 0.9986,
+      "val_balanced_accuracy": 0.9979,
+      "val_macro_f1": 0.9983,
+      "seconds": 103.4
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.1224,
+      "val_accuracy": 0.9978,
+      "val_balanced_accuracy": 0.9978,
+      "val_macro_f1": 0.9933,
+      "seconds": 106.9
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.1172,
+      "val_accuracy": 0.9997,
+      "val_balanced_accuracy": 0.9998,
+      "val_macro_f1": 0.9992,
+      "seconds": 105.0
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.1154,
+      "val_accuracy": 0.9995,
+      "val_balanced_accuracy": 0.9995,
+      "val_macro_f1": 0.9989,
+      "seconds": 103.7
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.1148,
+      "val_accuracy": 0.9997,
+      "val_balanced_accuracy": 0.9997,
+      "val_macro_f1": 0.9992,
+      "seconds": 102.4
+    }
+  ],
+  "trained_at": "2026-12-01T15:13:44.553333+00:00"
+}

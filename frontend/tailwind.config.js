@@ -1,0 +1,61 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ['./index.html', './src/**/*.{js,jsx,ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        navy: {
+          50: '#eef4fb',
+          100: '#d7e6f6',
+          200: '#b3cfee',
+          300: '#7eb0e2',
+          400: '#458cd2',
+          500: '#216eb7',
+          600: '#175698',
+          700: '#13457b',
+          800: '#0f3660',
+          900: '#0b2545',
+          950: '#07172c',
+        },
+        medical: {
+          50: '#f0f8ff',
+          100: '#e0f1fe',
+          200: '#bae3fd',
+          300: '#7dcdfb',
+          400: '#38b3f6',
+          500: '#0e96e3',
+          600: '#0278c1',
+          700: '#03609c',
+        },
+      },
+      fontFamily: {
+        sans: [
+          'Segoe UI',
+          'Nirmala UI',
+          'Noto Sans',
+          'Noto Sans Tamil',
+          'Noto Sans Telugu',
+          'Noto Sans Malayalam',
+          'Noto Sans Kannada',
+          'Noto Sans Devanagari',
+          'Noto Sans Bengali',
+          'Noto Sans Gujarati',
+          'Noto Sans Gurmukhi',
+          'Noto Sans Oriya',
+          'Noto Nastaliq Urdu',
+          'Tahoma',
+          '-apple-system',
+          'BlinkMacSystemFont',
+          'Roboto',
+          'Arial',
+          'sans-serif',
+        ],
+      },
+      boxShadow: {
+        card: '0 1px 3px rgba(11, 37, 69, 0.06), 0 6px 20px rgba(11, 37, 69, 0.04)',
+        'card-hover': '0 4px 12px rgba(11, 37, 69, 0.08), 0 12px 28px rgba(14, 150, 227, 0.08)',
+      },
+    },
+  },
+  plugins: [],
+};

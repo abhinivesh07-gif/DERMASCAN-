@@ -1,0 +1,110 @@
+{
+  "model_version": "efficientnet_b0_normal_vs_lesion_v2.0",
+  "evaluated_at": "2026-12-01T15:14:49.031158+00:00",
+  "test_samples": 3656,
+  "test_unique_groups": 2226,
+  "leakage_verified_disjoint_groups": true,
+  "temperature_scaling": 0.3984,
+  "thresholds": {
+    "normal_threshold": 0.65,
+    "lesion_threshold": 0.55,
+    "unrelated_threshold": 0.4,
+    "val_normal_specificity_at_th": 1.0,
+    "val_lesion_sensitivity_at_th": 0.9995,
+    "val_unrelated_rejection_at_th": 1.0,
+    "val_lesion_missed_as_normal_rate": 0.0
+  },
+  "overall": {
+    "accuracy": 0.9992,
+    "balanced_accuracy": 0.9971,
+    "macro_precision": 0.9982,
+    "macro_recall": 0.9971,
+    "macro_f1": 0.9976,
+    "lesion_sensitivity": 0.9972,
+    "normal_skin_specificity": 0.9984,
+    "normal_false_positive_disease_rate": 0.0,
+    "lesion_missed_as_normal_rate": 0.0,
+    "unrelated_rejection_rate": 1.0,
+    "ece_uncalibrated": 0.0214,
+    "ece_calibrated": 0.0008
+  },
+  "classes": [
+    "normal_skin",
+    "supported_lesion",
+    "unrelated_non_skin"
+  ],
+  "per_domain": {
+    "clinical": {
+      "support": 746,
+      "class_accuracy": 0.9987,
+      "routed_normal": 0,
+      "routed_possible_lesion": 740,
+      "routed_inconclusive": 6,
+      "false_positive_disease_rate": null
+    },
+    "fairface_025": {
+      "support": 490,
+      "class_accuracy": 1.0,
+      "routed_normal": 490,
+      "routed_possible_lesion": 0,
+      "routed_inconclusive": 0,
+      "false_positive_disease_rate": 0.0
+    },
+    "fairface_125": {
+      "support": 490,
+      "class_accuracy": 1.0,
+      "routed_normal": 488,
+      "routed_possible_lesion": 0,
+      "routed_inconclusive": 2,
+      "false_positive_disease_rate": 0.0
+    },
+    "ham10000": {
+      "support": 1431,
+      "class_accuracy": 1.0,
+      "routed_normal": 0,
+      "routed_possible_lesion": 1431,
+      "routed_inconclusive": 0,
+      "false_positive_disease_rate": null
+    },
+    "hands_11k": {
+      "support": 260,
+      "class_accuracy": 1.0,
+      "routed_normal": 260,
+      "routed_possible_lesion": 0,
+      "routed_inconclusive": 0,
+      "false_positive_disease_rate": 0.0
+    },
+    "unrelated": {
+      "support": 239,
+      "class_accuracy": 0.9916,
+      "routed_normal": 0,
+      "routed_possible_lesion": 0,
+      "routed_inconclusive": 239,
+      "false_positive_disease_rate": 0.0
+    }
+  },
+  "external_unseen_normal_arms": {
+    "support": 35,
+    "routed_normal": 0,
+    "routed_possible_lesion": 18,
+    "routed_inconclusive": 17,
+    "false_positive_disease_rate": 0.5143
+  },
+  "confusion_matrix": [
+    [
+      1240,
+      0,
+      0
+    ],
+    [
+      0,
+      2176,
+      1
+    ],
+    [
+      1,
+      1,
+      237
+    ]
+  ]
+}

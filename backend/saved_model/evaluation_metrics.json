@@ -1,0 +1,168 @@
+{
+  "model_version": "efficientnet_b0_ham10000_v1.0",
+  "evaluated_at": "2026-11-27T13:39:11.668210+00:00",
+  "test_samples": 1431,
+  "test_unique_lesions": 1067,
+  "leakage_verified_disjoint_lesions": true,
+  "temperature_scaling": 0.9632,
+  "overall": {
+    "accuracy": 0.8204,
+    "balanced_accuracy": 0.6463,
+    "macro_precision": 0.694,
+    "macro_recall": 0.6463,
+    "macro_sensitivity": 0.6463,
+    "macro_specificity": 0.9572,
+    "macro_f1": 0.6605,
+    "weighted_precision": 0.8216,
+    "weighted_recall": 0.8204,
+    "weighted_f1": 0.8193,
+    "ece_uncalibrated": 0.0443,
+    "ece_calibrated": 0.0392
+  },
+  "classes": [
+    "akiec",
+    "bcc",
+    "bkl",
+    "df",
+    "mel",
+    "nv",
+    "vasc"
+  ],
+  "per_class": {
+    "akiec": {
+      "name": "Actinic Keratoses & Intraepithelial Carcinoma",
+      "short_name": "Actinic Keratosis / Bowen's",
+      "precision": 0.4118,
+      "recall": 0.4565,
+      "sensitivity": 0.4565,
+      "specificity": 0.9783,
+      "f1_score": 0.433,
+      "support": 46
+    },
+    "bcc": {
+      "name": "Basal Cell Carcinoma",
+      "short_name": "Basal Cell Carcinoma",
+      "precision": 0.7468,
+      "recall": 0.7973,
+      "sensitivity": 0.7973,
+      "specificity": 0.9853,
+      "f1_score": 0.7712,
+      "support": 74
+    },
+    "bkl": {
+      "name": "Benign Keratosis-like Lesions",
+      "short_name": "Benign Keratosis",
+      "precision": 0.6746,
+      "recall": 0.5414,
+      "sensitivity": 0.5414,
+      "specificity": 0.9678,
+      "f1_score": 0.6007,
+      "support": 157
+    },
+    "df": {
+      "name": "Dermatofibroma",
+      "short_name": "Dermatofibroma",
+      "precision": 0.7778,
+      "recall": 0.4118,
+      "sensitivity": 0.4118,
+      "specificity": 0.9986,
+      "f1_score": 0.5385,
+      "support": 17
+    },
+    "mel": {
+      "name": "Melanoma",
+      "short_name": "Melanoma",
+      "precision": 0.5254,
+      "recall": 0.5849,
+      "sensitivity": 0.5849,
+      "specificity": 0.934,
+      "f1_score": 0.5536,
+      "support": 159
+    },
+    "nv": {
+      "name": "Melanocytic Nevi",
+      "short_name": "Melanocytic Nevus",
+      "precision": 0.9216,
+      "recall": 0.9322,
+      "sensitivity": 0.9322,
+      "specificity": 0.8393,
+      "f1_score": 0.9268,
+      "support": 958
+    },
+    "vasc": {
+      "name": "Vascular Lesions",
+      "short_name": "Vascular Lesion",
+      "precision": 0.8,
+      "recall": 0.8,
+      "sensitivity": 0.8,
+      "specificity": 0.9972,
+      "f1_score": 0.8,
+      "support": 20
+    }
+  },
+  "confusion_matrix": [
+    [
+      21,
+      8,
+      8,
+      0,
+      6,
+      3,
+      0
+    ],
+    [
+      1,
+      59,
+      6,
+      1,
+      0,
+      6,
+      1
+    ],
+    [
+      17,
+      6,
+      85,
+      0,
+      28,
+      21,
+      0
+    ],
+    [
+      3,
+      2,
+      0,
+      7,
+      1,
+      4,
+      0
+    ],
+    [
+      8,
+      1,
+      14,
+      1,
+      93,
+      40,
+      2
+    ],
+    [
+      1,
+      1,
+      13,
+      0,
+      49,
+      893,
+      1
+    ],
+    [
+      0,
+      2,
+      0,
+      0,
+      0,
+      2,
+      16
+    ]
+  ]
+}

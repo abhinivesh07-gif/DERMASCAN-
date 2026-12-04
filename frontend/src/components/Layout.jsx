@@ -1,0 +1,205 @@
+import React, { useState } from 'react';
+import { Link, NavLink } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import {
+  Home,
+  LayoutDashboard,
+  ScanSearch,
+  History,
+  Info,
+  Menu,
+  X,
+  Lock,
+  Bot,
+  UserCircle2,
+  BookOpen,
+} from 'lucide-react';
+import logoSvg from '../assets/logo.svg';
+import OfflineIndicator from './OfflineIndicator';
+import LanguageSelector from './LanguageSelector';
+
+export default function Layout({
+  children,
+  health,
+  isBrowserOnline,
+  pendingSyncCount = 0,
+  currentUser,
+}) {
+  const { t } = useTranslation();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const navItems = [
+    { to: '/', label: t('nav.home'), icon: Home, end: true },
+    { to: '/dashboard', label: t('nav.dashboard'), icon: LayoutDashboard },
+    { to: '/analyze', label: t('nav.analyze'), icon: ScanSearch },
+    { to: '/knowledge', label: t('nav.knowledge'), icon: BookOpen },
+    { to: '/assistant', label: t('nav.assistant'), icon: Bot },
+    { to: '/history', label: t('nav.history'), icon: History },
+    { to: '/about', label: t('nav.about'), icon: Info },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#f4f8fc] overflow-x-clip">
+      {/* Top Navigation Header — fixed uniform height & zero overflow across all 14 scripts */}
+      <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex h-[68px] max-w-[1560px] items-center justify-between gap-2 px-3 sm:px-5">
+          {/* Start Zone: Brand Logo + Name */}
+          <Link to="/" className="flex items-center gap-2 shrink-0 min-w-0 group">
+            <img
+              src={logoSvg}
+              alt="DermaScan AI"
+              className="h-9 w-9 shrink-0 rounded-xl shadow-sm"
+            />
+            <div className="min-w-0 leading-tight">
+              <div className="flex items-center gap-1.5" dir="ltr">
+                <span className="text-[15px] font-extrabold tracking-tight text-navy-900 whitespace-nowrap">
+                  DermaScan
+                </span>
+                <span className="rounded-md bg-medical-100 px-1.5 py-0.5 text-[10.5px] font-extrabold text-medical-700 leading-none">
+                  AI
+                </span>
+              </div>
+            </div>
+          </Link>
+
+          {/* Center Zone: Desktop Navigation (switches cleanly at xl=1280px so wide Indic labels never wrap or collide) */}
+          <nav
+            className="hidden xl:flex flex-1 min-w-0 overflow-hidden items-center justify-center gap-0.5 px-1"
+            aria-label="Main Navigation"
+          >
+            {navItems.map(({ to, label, icon: Icon, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  `header-nav-link ${
+                    isActive
+                      ? 'bg-navy-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-medical-50 hover:text-navy-900'
+                  }`
+                }
+              >
+                <Icon className="header-nav-icon h-3.5 w-3.5 shrink-0" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
+          </nav>
+
+          {/* End Zone: Language Selector + Hybrid Status Pill + Account + Responsive Drawer Toggle */}
+          <div className="flex items-center justify-end gap-1.5 shrink-0">
+            <LanguageSelector compact />
+
+            <Link
+              to="/dashboard"
+              className="hidden sm:inline-flex shrink-0"
+              title={t('dashboard.hybrid.title')}
+            >
+              <OfflineIndicator
+                health={health}
+                isBrowserOnline={isBrowserOnline}
+                pendingSyncCount={pendingSyncCount}
+                compact
+                headerPill
+              />
+            </Link>
+
+            <Link
+              to="/auth"
+              className="hidden md:inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold leading-normal text-navy-900 hover:border-medical-300 hover:bg-medical-50 transition-colors whitespace-nowrap"
+              title={t('nav.account')}
+            >
+              <UserCircle2 className="h-4 w-4 text-medical-600 shrink-0" />
+              <span className="max-w-[76px] truncate">
+                {currentUser && currentUser.username !== 'local_user'
+                  ? currentUser.username
+                  : t('nav.account')}
+              </span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setMobileOpen((o) => !o)}
+              className="inline-flex xl:hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-navy-900 hover:bg-slate-100"
+              aria-label="Toggle Menu"
+              aria-expanded={mobileOpen}
+            >
+              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Tablet / Mobile Navigation Drawer (shown cleanly below 1280px) */}
+        {mobileOpen && (
+          <div className="border-t border-slate-200 bg-white px-4 py-3.5 xl:hidden space-y-3 shadow-lg">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+              <OfflineIndicator
+                health={health}
+                isBrowserOnline={isBrowserOnline}
+                pendingSyncCount={pendingSyncCount}
+                compact
+              />
+              <LanguageSelector />
+            </div>
+            <nav className="grid gap-1 sm:grid-cols-2">
+              {navItems.map(({ to, label, icon: Icon, end }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    `flex min-h-[42px] items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-semibold leading-normal ${
+                      isActive
+                        ? 'bg-navy-900 text-white'
+                        : 'text-slate-700 hover:bg-medical-50'
+                    }`
+                  }
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </NavLink>
+              ))}
+              <NavLink
+                to="/auth"
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `flex min-h-[42px] items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-semibold leading-normal ${
+                    isActive
+                      ? 'bg-navy-900 text-white'
+                      : 'text-slate-700 hover:bg-medical-50'
+                  }`
+                }
+              >
+                <UserCircle2 className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  {currentUser && currentUser.username !== 'local_user'
+                    ? `${t('nav.account')} (${currentUser.username})`
+                    : t('nav.signInRegister')}
+                </span>
+              </NavLink>
+            </nav>
+          </div>
+        )}
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        {children}
+      </main>
+
+      {/* Persistent Clinical Footer */}
+      <footer className="mt-10 border-t border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2 text-xs text-slate-600 leading-relaxed">
+            <Lock className="h-3.5 w-3.5 text-medical-600 shrink-0" />
+            <span>
+              <strong>{t('nav.footerPrivacyLabel')}</strong> {t('nav.footerPrivacyText')}
+            </span>
+          </div>
+          <p className="text-xs text-slate-500">{t('nav.footerTitle')}</p>
+        </div>
+      </footer>
+    </div>
+  );
+}
