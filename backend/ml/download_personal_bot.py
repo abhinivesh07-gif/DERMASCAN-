@@ -14,7 +14,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 TARGET_PATH = PROJECT_ROOT / "backend" / "saved_model" / "personal_bot" / "merged_int8.safetensors"
-DEFAULT_REPO = os.getenv("DERMASCAN_GITHUB_REPO", "abhinivesh07-gif/DERMASCAN")
+DEFAULT_REPO = os.getenv("DERMASCAN_GITHUB_REPO", "abhinivesh07-gif/DERMASCAN-")
 RELEASE_TAG = os.getenv("DERMASCAN_RELEASE_TAG", "v2.0.0")
 
 
