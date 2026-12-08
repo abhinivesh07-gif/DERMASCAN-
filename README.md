@@ -2,12 +2,21 @@
 
 > **Medical Safety Disclaimer:** *DermaScan AI is an educational and research-grade AI screening tool and is **not** a substitute for professional medical diagnosis or treatment. Predictions may be inaccurate and never represent a confirmed medical diagnosis. Always consult a qualified dermatologist for clinical evaluation.*
 
-**DermaScan AI** is a full-stack **online** dermatology AI platform (Dark-Mode Web App, Render 512 MB-optimized FastAPI Backend, and Flutter Android App) supporting **65+ clinical skin conditions**, **7 dermoscopic pigmented-lesion categories (HAM10000)**, **Stage-1 Normal-Skin & Non-Skin screening**, **Grad-CAM visual explainability**, **14 languages**, **Real Email OTP authentication**, **ChatGPT-style per-user saved assistant chats**, and **centered-frame live camera capture**.
+**DermaScan AI** is a full-stack **online** dermatology AI platform (Dark-Mode Web App with Lenis smooth-scroll & Framer Motion tactile physics, Render 512 MB-optimized FastAPI Backend, and Flutter Android App) supporting **65+ clinical skin conditions**, **7 dermoscopic pigmented-lesion categories (HAM10000)**, **Stage-1 Normal-Skin & Non-Skin screening**, **real-time Photo Quality & Lighting Coach**, **Grad-CAM visual explainability**, **14 languages**, **Real Email OTP authentication**, **ChatGPT-style per-user saved assistant chats**, and **centered-frame live camera capture**.
 
 ---
 
 ## What's New (Latest Updates)
 
+- **Photo Quality & Lighting Coach (Pre-Scan Computer Vision Check):** Added a zero-latency client-side pre-scan quality engine (`frontend/src/utils/imageQualityCoach.js`, `frontend/src/components/PhotoQualityCoach.jsx`, integrated into `AnalyzePage.jsx` & `CameraCapture.jsx`) with Fitzpatrick I–VI skin-tone-fair lighting thresholds:
+  - Evaluates **Focus & Sharpness** (central 3×3 Laplacian variance + gradient energy), **Lighting & Glare** (luminance, flash glare clip, shadow clip, quadrant uniformity), **Framing & Distance** (central skin-tone coverage & aspect ratio), and **Resolution**.
+  - Renders an animated `0–100` score ring, 4 live metric tiles, tailored retaking tips, and 1-tap **Retake with Live Coach** / **Upload Clearer Photo** actions.
+  - Live Camera HUD samples the centered reticle every `450 ms`, dynamically tinting the capture box (**Emerald = Ready**, **Amber = Adjust**, **Red = Too Dark / Blurry**) and scoring captured snapshots before confirming.
+- **Cinematic Biometric Page-Opening Visuals:** Every route switch (**Home**, **Knowledge**, **Analyze**, **Dashboard**, **AI Assistant**, **History**, **Account**, **About**, **Results**) plays a realistic ~1.2 s frosted obsidian/ice glass opening curtain (`frontend/src/components/PageOpeningCurtain.jsx`, `frontend/src/App.jsx`) featuring glowing scanner reticle brackets, expanding pulse & telemetry rings, a sweeping horizontal cyan scan beam, per-route icon/title/subtitle, and a smooth luminous progress bar before gently revealing the destination page.
+- **Authentic Scrolling & Tactile Touch Physics Engine:** Powered by **Lenis** + **Framer Motion** (`frontend/src/components/AuthenticMotionProvider.jsx`, `frontend/src/components/Layout.jsx`, `frontend/src/components/LanguageSelector.jsx`, `frontend/src/index.css`):
+  - Inertial exponential smooth scrolling (`syncTouch`, smooth wheel damping, automatic nested-scroll handoff for chat threads & dropdowns), GPU-composited top scroll-progress hairline, dynamic scrolled header elevation, and a spring-animated floating **Back-to-Top** button.
+  - Zero-delay tap feel (`touch-action: manipulation`), instant spring press-release compression (`data-pressed`), pointer-origin cyan touch ripples, 8 ms mobile micro-haptics (`navigator.vibrate`), desktop specular glass card sheen, spring-animated drawers/dropdowns, and a frosted-glass **Mobile Quick-Navigation Bottom Dock**.
+- **Professional Obsidian-and-Cyan App Icon & Cross-Platform Branding:** Designed a unified clinical scanner reticle + frosted glass lens + medical cross icon across browser multi-size favicons (`frontend/public/favicon.ico`), PWA icons & manifest (`icon-192.png`, `icon-512.png`, `app-icon.png`, `manifest.webmanifest`), header/hero branding (`frontend/src/assets/logo.png`), and all 5 Flutter/Android `mipmap-*` & adaptive `drawable-*` launcher icon densities.
 - **Luxury Dark Mode (Default) + Light Mode Toggle:** Redesigned the entire React + Tailwind UI in a midnight-obsidian glass Dark Mode with luminous cyan accents, crisp high-contrast cards/alerts, Recharts dark styling, and a 1-click **Sun/Moon theme toggle** in the header (`frontend/src/index.css`, `frontend/src/components/Layout.jsx`, `frontend/tailwind.config.js`).
 - **Online-First Platform Experience:** Removed legacy offline-only wording and offline service-worker caching across all pages and all 14 locales (`frontend/index.html`, `frontend/src/main.jsx`, `frontend/public/sw.js`, `frontend/src/locales/*.json`), keeping the web app lightweight and always fresh.
 - **Real Email OTP Authentication & Verification (SMTP):** Added passwordless 6-digit **Email OTP** sign-in and account email verification (`backend/app/services/otp_service.py`, `backend/app/routes/users.py`, `frontend/src/pages/AuthPage.tsx`) using HMAC-SHA256 hashed OTPs, 5-minute TTL, 20-second resend cooldown, 5-attempt lockout, single-use protection, and `.env` hot-reload (works with Gmail App Password, Brevo, Outlook, etc.).
@@ -156,15 +165,18 @@ DERMASCAN/
 │   │   ├── condition_translations_14lang.json.gz  # 589 KB 14-language pack
 │   │   └── fonts/                   # Indic/Unicode PDF fonts (NirmalaUI)
 │   └── saved_model/                 # Trained fp16 EfficientNet-B0 models (24.2 MB) + metrics
-├── frontend/                        # React 18 + Vite + Tailwind Dark Mode + 14-language i18n
-│   ├── index.html                   # Instant dark-mode boot script & online metadata
+├── frontend/                        # React 18 + Vite + Tailwind Dark Mode + Lenis + Framer Motion + 14-language i18n
+│   ├── index.html                   # Instant dark-mode boot script, cache-busted favicons & online metadata
+│   ├── public/                      # favicon.ico, icon-192.png, icon-512.png, app-icon.png, manifest.webmanifest, sw.js
 │   ├── src/
-│   │   ├── index.css                # Midnight-obsidian Dark Mode theme & contrast system
-│   │   ├── components/              # Layout.jsx (Sun/Moon toggle), CameraCapture.jsx (center crop + front/rear), LanguageSelector.jsx
+│   │   ├── index.css                # Midnight-obsidian Dark Mode, tactile touch ripples/press physics & opening curtain styles
+│   │   ├── assets/logo.png          # Professional obsidian-and-cyan DermaScan AI brand emblem
+│   │   ├── utils/                   # imageQualityCoach.js (client-side CV sharpness, lighting/glare & framing coach)
+│   │   ├── components/              # AuthenticMotionProvider, PageOpeningCurtain, PhotoQualityCoach, Layout (Mobile Dock + Theme), CameraCapture (Live HUD + center crop), LanguageSelector
 │   │   ├── pages/                   # Home, Dashboard, Analyze, Results, Knowledge, Assistant (Saved Chats), History, Auth (Email OTP), About, MLOps
 │   │   └── locales/                 # 14 clean online language JSON bundles
 │   └── dist/                        # Pre-built production bundle
-├── mobile/                          # Flutter Android app (Rear/Front camera + centered skin crop)
+├── mobile/                          # Flutter Android app (Rear/Front camera, centered skin crop & adaptive pro launcher icons)
 ├── tests/                           # Automated verification suites (Render 512 MB, Email OTP, normal skin, saved chats, API, ML)
 ├── render.yaml                      # Render 512 MB deployment blueprint
 ├── .env.example                     # Environment configuration template (SMTP Email OTP + memory flags)
