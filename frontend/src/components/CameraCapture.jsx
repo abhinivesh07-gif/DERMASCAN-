@@ -11,7 +11,14 @@ import {
   UploadCloud,
   SwitchCamera,
   Loader2,
+  Sun,
+  Focus,
+  AlertTriangle,
 } from 'lucide-react';
+import {
+  evaluateImageElement,
+  evaluateLiveVideoFrame,
+} from '../utils/imageQualityCoach';
 
 const CAMERA_INIT_TIMEOUT_MS = 12000;
 
@@ -65,6 +72,7 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
   const videoRef = useRef(null);
   const reticleRef = useRef(null);
   const canvasRef = useRef(null);
+  const coachCanvasRef = useRef(null);
   const streamRef = useRef(null);
   const mountedRef = useRef(true);
 
@@ -78,6 +86,8 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
   const [errorCode, setErrorCode] = useState('');
   const [capturedUrl, setCapturedUrl] = useState('');
   const [capturedFile, setCapturedFile] = useState(null);
+  const [liveQuality, setLiveQuality] = useState(null);
+  const [capturedQuality, setCapturedQuality] = useState(null);
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -309,6 +319,56 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDeviceId, facingMode, retryTick]);
+
+  // Live Lighting & Focus Coach HUD polling (lightweight 128x128 offscreen sample every 450ms)
+  useEffect(() => {
+    if (status !== 'live') {
+      setLiveQuality(null);
+      return undefined;
+    }
+    if (!coachCanvasRef.current) {
+      coachCanvasRef.current = document.createElement('canvas');
+    }
+    const tick = () => {
+      if (!mountedRef.current || !videoRef.current) return;
+      try {
+        const res = evaluateLiveVideoFrame(videoRef.current, coachCanvasRef.current);
+        if (res && mountedRef.current) {
+          setLiveQuality(res);
+        }
+      } catch {
+        // ignore transient frame read errors while stream initializes
+      }
+    };
+    const initialTimer = window.setTimeout(tick, 250);
+    const interval = window.setInterval(tick, 450);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [status]);
+
+  // Evaluate captured snapshot quality for immediate Retake vs Confirm guidance
+  useEffect(() => {
+    if (status !== 'captured' || !capturedUrl) {
+      setCapturedQuality(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      try {
+        setCapturedQuality(evaluateImageElement(img));
+      } catch {
+        setCapturedQuality(null);
+      }
+    };
+    img.src = capturedUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [status, capturedUrl]);
 
   const handleCapturePhoto = () => {
     const video = videoRef.current;
@@ -575,17 +635,58 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
               {/* Centered square capture reticle: ONLY this centered box is captured */}
               {status === 'live' && (
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                  {/* Real-time Live Lighting & Focus Coach Pills */}
+                  {liveQuality?.metrics && (
+                    <div className="absolute top-3 inset-x-3 flex flex-wrap items-center justify-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold backdrop-blur-md shadow ${
+                          liveQuality.metrics.lighting?.status === 'pass'
+                            ? 'bg-emerald-950/80 text-emerald-200 border border-emerald-400/40'
+                            : liveQuality.metrics.lighting?.status === 'warn'
+                            ? 'bg-amber-950/85 text-amber-200 border border-amber-400/40'
+                            : 'bg-red-950/85 text-red-200 border border-red-400/50'
+                        }`}
+                      >
+                        <Sun className="h-3 w-3 shrink-0" />
+                        {liveQuality.metrics.lighting?.label}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold backdrop-blur-md shadow ${
+                          liveQuality.metrics.sharpness?.status === 'pass'
+                            ? 'bg-emerald-950/80 text-emerald-200 border border-emerald-400/40'
+                            : liveQuality.metrics.sharpness?.status === 'warn'
+                            ? 'bg-amber-950/85 text-amber-200 border border-amber-400/40'
+                            : 'bg-red-950/85 text-red-200 border border-red-400/50'
+                        }`}
+                      >
+                        <Focus className="h-3 w-3 shrink-0" />
+                        {liveQuality.metrics.sharpness?.label}
+                      </span>
+                    </div>
+                  )}
+
                   <div
                     ref={reticleRef}
-                    className="h-52 w-52 sm:h-60 sm:w-60 rounded-2xl border-2 border-cyan-300 shadow-[0_0_0_9999px_rgba(7,23,44,0.62)] relative"
+                    className={`h-52 w-52 sm:h-60 sm:w-60 rounded-2xl border-2 transition-colors duration-300 shadow-[0_0_0_9999px_rgba(7,23,44,0.62)] relative ${
+                      liveQuality?.grade === 'excellent'
+                        ? 'border-emerald-400'
+                        : liveQuality?.grade === 'poor'
+                        ? 'border-red-400'
+                        : liveQuality?.grade === 'fair'
+                        ? 'border-amber-400'
+                        : 'border-cyan-300'
+                    }`}
                   >
                     <span className="absolute -top-1 -start-1 h-5 w-5 border-t-4 border-s-4 border-white rounded-tl-lg" />
                     <span className="absolute -top-1 -end-1 h-5 w-5 border-t-4 border-e-4 border-white rounded-tr-lg" />
                     <span className="absolute -bottom-1 -start-1 h-5 w-5 border-b-4 border-s-4 border-white rounded-bl-lg" />
                     <span className="absolute -bottom-1 -end-1 h-5 w-5 border-b-4 border-e-4 border-white rounded-br-lg" />
                   </div>
-                  <span className="mt-3 rounded-full bg-navy-950/85 px-3 py-1 text-[11px] font-semibold text-cyan-100">
-                    Place skin inside the centered box — only this center area is captured
+                  <span className="mt-3 max-w-[90%] truncate rounded-full bg-navy-950/85 px-3 py-1 text-[11px] font-semibold text-cyan-100">
+                    {liveQuality?.grade === 'excellent'
+                      ? 'Great lighting & sharp focus — ready to capture'
+                      : liveQuality?.tips?.[0] ||
+                        'Place skin inside the centered box — only this center area is captured'}
                   </span>
                 </div>
               )}
@@ -635,17 +736,52 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
         {/* Captured Photo Review (Retake or Confirm) */}
         {status === 'captured' && capturedUrl && (
           <div className="space-y-4">
-            <div className="relative overflow-hidden rounded-2xl bg-navy-950 aspect-square max-w-[340px] mx-auto border-2 border-emerald-400">
+            <div
+              className={`relative overflow-hidden rounded-2xl bg-navy-950 aspect-square max-w-[340px] mx-auto border-2 ${
+                capturedQuality?.grade === 'poor'
+                  ? 'border-red-400'
+                  : capturedQuality?.grade === 'fair'
+                  ? 'border-amber-400'
+                  : 'border-emerald-400'
+              }`}
+            >
               <img
                 src={capturedUrl}
                 alt={t('camera.capturedAlt')}
                 className="h-full w-full object-cover"
               />
-              <span className="absolute top-3 start-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-600/95 px-3 py-1 text-xs font-bold text-white shadow">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Centered Skin Captured
+              <span
+                className={`absolute top-3 start-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold text-white shadow ${
+                  capturedQuality?.grade === 'poor'
+                    ? 'bg-red-600/95'
+                    : capturedQuality?.grade === 'fair'
+                    ? 'bg-amber-600/95'
+                    : 'bg-emerald-600/95'
+                }`}
+              >
+                {capturedQuality?.grade === 'poor' ? (
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                {capturedQuality
+                  ? `Quality ${capturedQuality.score}/100 • ${
+                      capturedQuality.grade === 'excellent'
+                        ? 'Ready'
+                        : capturedQuality.grade === 'fair'
+                        ? 'Usable'
+                        : 'Retake Advised'
+                    }`
+                  : 'Centered Skin Captured'}
               </span>
             </div>
+
+            {capturedQuality?.tips?.length > 0 && (
+              <div className="mx-auto max-w-md rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <p className="font-bold">Photo Coach Tip:</p>
+                <p className="mt-0.5 leading-relaxed">{capturedQuality.tips[0]}</p>
+              </div>
+            )}
 
             <p className="text-xs text-slate-600 text-center">
               {t('camera.reviewPrompt')}

@@ -15,6 +15,8 @@ import {
 import { analyzeImage, deleteAnalysis } from '../services/api';
 import CameraCapture from '../components/CameraCapture';
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
+import PhotoQualityCoach from '../components/PhotoQualityCoach';
+import { evaluateImageElement } from '../utils/imageQualityCoach';
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 const MAX_MB = 10;
@@ -23,32 +25,34 @@ export default function AnalyzePage({ health }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
+  const loadIdRef = useRef(0);
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [analysisMode, setAnalysisMode] = useState('clinical');
   const [researchConsent, setResearchConsent] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
   const [imgMeta, setImgMeta] = useState(null);
+  const [qualityReport, setQualityReport] = useState(null);
   const [showCamera, setShowCamera] = useState(false);
   const [dragActive, setDragActive] = useState(false);
 
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
-  const [clientWarnings, setClientWarnings] = useState([]);
 
   const clearSelection = () => {
+    loadIdRef.current += 1;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setSelectedFile(null);
     setPreviewUrl('');
     setImgMeta(null);
-    setClientWarnings([]);
+    setQualityReport(null);
     setError('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleFileSelected = (file) => {
     setError('');
-    setClientWarnings([]);
+    setQualityReport(null);
     if (!file) return;
 
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
@@ -62,6 +66,7 @@ export default function AnalyzePage({ health }) {
       return;
     }
 
+    const thisLoadId = ++loadIdRef.current;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     const url = URL.createObjectURL(file);
     setSelectedFile(file);
@@ -70,22 +75,25 @@ export default function AnalyzePage({ health }) {
 
     const img = new Image();
     img.onload = () => {
-      const warnings = [];
-      if (Math.min(img.width, img.height) < 150) {
-        warnings.push(t('analyze.warnLowRes', { w: img.width, h: img.height }));
-      }
-      const ratio = Math.max(img.width, img.height) / Math.max(1, Math.min(img.width, img.height));
-      if (ratio > 2.5) {
-        warnings.push(t('analyze.warnAspect'));
-      }
+      if (thisLoadId !== loadIdRef.current) return;
       setImgMeta({
-        width: img.width,
-        height: img.height,
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
         sizeKb: (file.size / 1024).toFixed(1),
       });
-      setClientWarnings(warnings);
+      try {
+        const report = evaluateImageElement(img);
+        if (thisLoadId === loadIdRef.current) {
+          setQualityReport(report);
+        }
+      } catch {
+        if (thisLoadId === loadIdRef.current) {
+          setQualityReport(null);
+        }
+      }
     };
     img.onerror = () => {
+      if (thisLoadId !== loadIdRef.current) return;
       setError(`${t('analyze.invalidImageMsg')} ${t('analyze.errDecode')}`);
       clearSelection();
     };
@@ -327,20 +335,33 @@ export default function AnalyzePage({ health }) {
                       {t('analyze.fileSize')}{' '}
                       <strong dir="ltr" className="text-navy-900 bidi-isolate">{imgMeta.sizeKb} KB</strong>
                     </span>
-                    <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                    <span
+                      className={`inline-flex items-center gap-1 font-semibold ${
+                        qualityReport?.grade === 'poor'
+                          ? 'text-red-700'
+                          : qualityReport?.grade === 'fair'
+                          ? 'text-amber-800'
+                          : 'text-emerald-700'
+                      }`}
+                    >
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      {t('analyze.readyQualityCheck')}
+                      {qualityReport
+                        ? `Quality ${qualityReport.score}/100`
+                        : t('analyze.readyQualityCheck')}
                     </span>
                   </div>
                 )}
 
-                {clientWarnings.length > 0 && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
-                    <p className="font-bold">{t('analyze.preUploadNotice')}</p>
-                    {clientWarnings.map((w, i) => (
-                      <p key={i}>• {w}</p>
-                    ))}
-                  </div>
+                {qualityReport && (
+                  <PhotoQualityCoach
+                    quality={qualityReport}
+                    disabled={analyzing}
+                    onRetakeCamera={() => {
+                      clearSelection();
+                      setShowCamera(true);
+                    }}
+                    onChooseAnother={() => fileInputRef.current?.click()}
+                  />
                 )}
 
                 <label className="flex items-start gap-2.5 rounded-xl border border-medical-200 bg-medical-50/50 p-3.5 cursor-pointer">

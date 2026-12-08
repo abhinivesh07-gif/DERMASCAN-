@@ -366,6 +366,7 @@ html.dark .bg-medical-50\/80,
 html.dark .bg-medical-50\/75,
 html.dark .bg-medical-50\/70,
 html.dark .bg-medical-50\/60,
+html.dark .bg-medical-50\/50,
 html.dark .bg-medical-50\/40 {
   background-color: rgba(14, 165, 233, 0.13) !important;
 }
@@ -416,6 +417,10 @@ html.dark .bg-red-50,
 html.dark .bg-red-50\/90,
 html.dark .bg-red-50\/95 {
   background-color: rgba(239, 68, 68, 0.14) !important;
+}
+
+html.dark .bg-red-100 {
+  background-color: rgba(239, 68, 68, 0.22) !important;
 }
 
 /* Borders */
