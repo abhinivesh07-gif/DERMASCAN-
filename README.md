@@ -1,22 +1,41 @@
-# DermaScan AI — Offline 65+ Condition Skin AI & 14-Language Personal Assistant
+# DermaScan AI — Online 65+ Condition Skin AI, Dark Mode UI & 14-Language Assistant
 
 > **Medical Safety Disclaimer:** *DermaScan AI is an educational and research-grade AI screening tool and is **not** a substitute for professional medical diagnosis or treatment. Predictions may be inaccurate and never represent a confirmed medical diagnosis. Always consult a qualified dermatologist for clinical evaluation.*
 
-**DermaScan AI** is a complete, **100% offline-first** full-stack dermatology AI application (Web App, Windows Desktop App, and Flutter Android App) supporting **65+ clinical skin conditions**, **7 dermoscopic pigmented-lesion categories (HAM10000)**, **Stage-1 Normal-vs-Lesion screening**, **Grad-CAM visual explainability**, **14 languages** with plain-language disease names & symptoms, and a fine-tuned **INT8 Offline Personal AI Bot** (`Qwen2.5-1.5B-Instruct` LoRA + `NLLB-200` 14-language offline bridge).
+**DermaScan AI** is a full-stack **online** dermatology AI platform (Dark-Mode Web App, Render 512 MB-optimized FastAPI Backend, and Flutter Android App) supporting **65+ clinical skin conditions**, **7 dermoscopic pigmented-lesion categories (HAM10000)**, **Stage-1 Normal-Skin & Non-Skin screening**, **Grad-CAM visual explainability**, **14 languages**, **Real Email OTP authentication**, **ChatGPT-style per-user saved assistant chats**, and **centered-frame live camera capture**.
 
 ---
 
-## Working Model & Live App Demo
+## What's New (Latest Updates)
 
-| Home & Offline Status | AI Skin Scan Results + Grad-CAM Heatmap |
+- **Luxury Dark Mode (Default) + Light Mode Toggle:** Redesigned the entire React + Tailwind UI in a midnight-obsidian glass Dark Mode with luminous cyan accents, crisp high-contrast cards/alerts, Recharts dark styling, and a 1-click **Sun/Moon theme toggle** in the header (`frontend/src/index.css`, `frontend/src/components/Layout.jsx`, `frontend/tailwind.config.js`).
+- **Online-First Platform Experience:** Removed legacy offline-only wording and offline service-worker caching across all pages and all 14 locales (`frontend/index.html`, `frontend/src/main.jsx`, `frontend/public/sw.js`, `frontend/src/locales/*.json`), keeping the web app lightweight and always fresh.
+- **Real Email OTP Authentication & Verification (SMTP):** Added passwordless 6-digit **Email OTP** sign-in and account email verification (`backend/app/services/otp_service.py`, `backend/app/routes/users.py`, `frontend/src/pages/AuthPage.tsx`) using HMAC-SHA256 hashed OTPs, 5-minute TTL, 20-second resend cooldown, 5-attempt lockout, single-use protection, and `.env` hot-reload (works with Gmail App Password, Brevo, Outlook, etc.).
+- **ChatGPT-Style Per-User Saved Assistant Chats:** Every prompt and AI reply is persisted per user account in SQLite (`assistant_conversations` & `assistant_messages` tables) with a **Saved Chats** sidebar featuring **+ New Chat**, resume conversation, inline rename, delete, and strict cross-user isolation (`backend/app/models/tables.py`, `backend/app/routes/assistant.py`, `frontend/src/pages/AssistantPage.tsx`).
+- **Strictly Skin-Related Suggested Education Topics:** Updated all 6 assistant suggested education prompts across all 14 languages so every topic is focused strictly on skin health and dermatology (`backend/app/services/assistant_service.py`, `backend/ml/condition_translations.py`, `backend/assets/condition_translations_14lang.json.gz`).
+- **Normal Skin Detection & Non-Skin Image Guard:**
+  - Added **Gate 0 Non-Skin Detection** (`backend/ml/predict.py`, `frontend/src/pages/AnalyzePage.jsx`, `frontend/src/pages/ResultsPage.jsx`) so posters, graphics, screenshots, and unrelated objects are immediately rejected as **Not a Skin Image** (no misleading darkness warnings, no Grad-CAM heatmap over non-skin images, and never saved into scan history).
+  - Added **skin-surface & center-region uniformity analysis** (`backend/ml/preprocess.py`) covering Fitzpatrick I–VI tones so clear photos of normal healthy skin (face, hand, arm, cheek — even with room background) accurately return **`NORMAL` (`normal_skin`)** ("Normal skin — no visible skin infection or disease detected") instead of false lesion or low-contrast rejections.
+- **Centered-Frame Live Camera + Rear/Front Camera Switcher:**
+  - Web (`frontend/src/components/CameraCapture.jsx`): Captures **only** the centered framing box (excluding room background), adds explicit **Rear Camera** & **Front Camera** buttons, requests up to `1920×1080`, and enables continuous autofocus when supported.
+  - Mobile Flutter (`mobile/lib/features/analyze/analyze_screen.dart`, `mobile/android/app/src/main/AndroidManifest.xml`): Added explicit **Rear Cam**, **Front Cam**, and **Gallery** buttons plus automatic centered skin-area cropping (`dart:ui`).
+- **Render 512 MB RAM Backend Optimization:**
+  - Switched `backend/requirements.txt` to official CPU-only PyTorch wheels (`torch==2.7.1+cpu`, `torchvision==0.22.1+cpu`, verified for Python 3.11/3.12/3.13 Linux & Windows) and separated optional local LLM / training packages into `backend/requirements-optional.txt`.
+  - Implemented strict lazy model loading & LRU eviction (`LAZY_LOAD_MODELS=true`, `MAX_CACHED_VISION_MODELS=1`), deferred all heavy ML imports (`torch`, `torchvision`, `cv2`, `numpy`, `fpdf`, `httpx`) out of FastAPI startup (`~78 MB` boot RSS, `0` models in memory at boot), and gated optional heavy models (`ENABLE_PERSONAL_BOT=false`, `ENABLE_OFFLINE_TRANSLATOR=false` in production) in `backend/app/config.py`, `backend/ml/predict.py`, `backend/ml/gradcam.py`, and `render.yaml`.
+
+---
+
+## Working Model & App Showcase
+
+| Home & Status | AI Skin Scan Results + Grad-CAM Heatmap |
 | :---: | :---: |
 | ![DermaScan AI Home](docs/demo/demo_home.png) | ![DermaScan AI Results with Grad-CAM](docs/demo/demo_results.png) |
 
-| 14-Language Plain-Language Disease & Symptom Guide (Tamil Demo) | Personal AI Assistant (14 Languages • Offline ChatGPT/Claude Style) |
+| 14-Language Plain-Language Disease & Symptom Guide (Tamil Demo) | Personal AI Assistant (14 Languages + Saved Chats) |
 | :---: | :---: |
-| ![14-Language Knowledge Centre](docs/demo/demo_knowledge_ta.png) | ![Offline Personal AI Assistant](docs/demo/demo_assistant.png) |
+| ![14-Language Knowledge Centre](docs/demo/demo_knowledge_ta.png) | ![Personal AI Assistant](docs/demo/demo_assistant.png) |
 
-| Offline Analytics Dashboard & Trends |
+| Analytics Dashboard & Trends |
 | :---: |
 | ![DermaScan AI Dashboard](docs/demo/demo_dashboard.png) |
 
@@ -28,25 +47,9 @@
 
 ---
 
-## Install DermaScan AI (For Everyone)
+## Quick Start & Deployment
 
-### Option 1 — Android App (Direct APK Install • `20.16 MB`)
-1. Open the **[Releases](../../releases/latest)** page and download **`DermaScan-AI-Android.apk`** (`arm64-v8a`, `20.16 MB`).
-2. Tap the downloaded APK on your Android phone (allow *Install unknown apps* if prompted).
-3. Launch **DermaScan AI** — supports 65+ clinical & 7 dermoscopic conditions, live camera/gallery scan, Grad-CAM heatmap, symptoms & next steps, and offline diagnosis guide.
-
-### Option 2 — Windows Desktop App (1-Click Installer)
-**Fastest (1-Line PowerShell Install — creates Desktop & Start Menu App Shortcuts):**
-```powershell
-irm https://raw.githubusercontent.com/abhinivesh07-gif/DERMASCAN-/main/install.ps1 | iex
-```
-
-**Or Download ZIP / Clone and Double-Click:**
-1. Clone or download this repository.
-2. Double-click **`Install_DermaScan_AI.bat`** — automatically creates `.venv`, installs dependencies, downloads the optional `1.47 GB` INT8 Personal Bot weights from GitHub Releases, adds **Desktop & Start Menu shortcuts**, and opens DermaScan AI as a standalone desktop app window.
-3. Reopen anytime from your Desktop icon or **`Launch_DermaScan_AI.bat`**.
-
-### Option 3 — macOS / Linux / Developer Launch
+### Option 1 — Run Locally (Web App + API)
 ```bash
 git clone https://github.com/abhinivesh07-gif/DERMASCAN-.git
 cd DERMASCAN-
@@ -54,35 +57,56 @@ python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r backend/requirements.txt
 
-# Optional: download the 1.47 GB INT8 Offline Personal Bot weights from Releases
-python backend/ml/download_personal_bot.py
+# Copy .env.example to .env and configure Gmail/SMTP for Email OTP (optional)
+cp .env.example .env
 
-# Launch 100% offline (pre-built frontend/dist is already included!)
+# Launch the server (pre-built frontend/dist is included!)
 python run.py
 ```
-Open **`http://127.0.0.1:8000`** (or click **Install App** in Chrome/Edge to install as an offline PWA).
+Open **`http://127.0.0.1:8000`** in your browser.
+
+> **Optional Local Heavy AI Packages:** If you want to run the optional `1.47 GB` local Qwen2.5 Personal Bot or training scripts on a machine with ≥ 4 GB RAM/GPU, install `pip install -r backend/requirements-optional.txt` and run `python backend/ml/download_personal_bot.py`.
+
+### Option 2 — Deploy Backend to Render (512 MB RAM Ready)
+This repository includes a ready-to-use **`render.yaml`** configured for Render's 512 MB tier:
+- `buildCommand: pip install --no-cache-dir -r requirements.txt` (CPU-only PyTorch)
+- `startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`
+- Memory-safe flags: `LAZY_LOAD_MODELS=true`, `MAX_CACHED_VISION_MODELS=1`, `ENABLE_PERSONAL_BOT=false`, `ENABLE_OFFLINE_TRANSLATOR=false`, `TORCH_NUM_THREADS=1`.
+- Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` in Render's Environment tab to enable real **Email OTP** for all users.
+
+### Option 3 — Android App (Direct APK Install • `20.16 MB`)
+1. Open the **[Releases](../../releases/latest)** page and download **`DermaScan-AI-Android.apk`** (`arm64-v8a`).
+2. Install on your Android phone (allow *Install unknown apps* if prompted).
+3. Launch **DermaScan AI** — supports 65+ clinical & 7 dermoscopic conditions, Rear/Front camera with centered skin crop, Grad-CAM heatmap, and 14-language guidance.
+
+### Option 4 — Windows 1-Click Installer
+```powershell
+irm https://raw.githubusercontent.com/abhinivesh07-gif/DERMASCAN-/main/install.ps1 | iex
+```
+Or clone and double-click **`Install_DermaScan_AI.bat`** / **`Launch_DermaScan_AI.bat`**.
 
 ---
 
-## Key Features
+## Key Features & API Highlights
 
-- **100% Offline Parity Across All 5 Core Pages:** **Analyze**, **Dashboard**, **Knowledge**, **Assistant**, and **History** (plus **Results** and **PDF Reports**) work identically with Wi-Fi turned off (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, zero external CDNs or API keys required).
-- **3-Model Local PyTorch Vision Pipeline (`24.2 MB` fp16):**
-  1. **Stage-1 Normal-vs-Lesion Gate (`efficientnet_b0_normal_vs_lesion.pt`):** Separates healthy skin, possible lesions, and unsuitable/non-skin images.
-  2. **65-Condition Clinical Model (`efficientnet_b0_clinical.pt`):** Supports Acne, Eczema, Psoriasis, Rosacea, Melanoma, Basal Cell Carcinoma, Squamous Cell Carcinoma, Vitiligo, Ringworm, Scabies, Warts, Impetigo, Cellulitis, Urticaria/Hives, Seborrheic/Contact/Atopic Dermatitis, Melasma, Alopecia Areata, Folliculitis, Boils, Cold Sores, Shingles, Chickenpox, Molluscum Contagiosum, Tinea Versicolor, Athlete's Foot, Nail Fungus, Pityriasis Rosea, Lichen Planus, and 37 additional common & rare dermatological conditions.
+- **3-Model PyTorch Vision Pipeline (`24.2 MB` fp16, Lazy-Loaded with LRU Caching):**
+  1. **Stage-1 Normal-vs-Lesion & OOD Gate (`efficientnet_b0_normal_vs_lesion.pt`):** Combined with Gate 0 non-skin rejection and skin-surface uniformity checks to separate healthy normal skin, possible lesions, low-quality images, and non-skin photos/posters.
+  2. **65-Condition Clinical Model (`efficientnet_b0_clinical.pt`):** Covers Acne, Eczema, Psoriasis, Rosacea, Melanoma, Basal Cell Carcinoma, Squamous Cell Carcinoma, Vitiligo, Ringworm, Scabies, Warts, Impetigo, Cellulitis, Hives, Dermatitis variants, Melasma, Shingles, Fungal infections, and 47 more dermatological conditions.
   3. **7-Class HAM10000 Dermoscopic Model (`efficientnet_b0_ham10000.pt`):** Pigmented-lesion classification (`nv`, `mel`, `bkl`, `bcc`, `akiec`, `vasc`, `df`).
-- **Uncertainty & Out-of-Distribution (OOD) Guardrail:** Temperature scaling + 1280-D cosine-similarity class prototypes (`ood_min_cosine = 0.3872`) + predictive entropy flag unknown or unsupported conditions as **`INCONCLUSIVE`** instead of forcing a wrong guess.
-- **14 Languages with Easy Plain-Language Disease Names & Symptoms:**
-  - Full UI, plain-language disease names (`simple_name`), descriptions, symptoms, possible causes, how dermatologists confirm diagnosis, recommended next steps, urgent warning signs, and downloadable Unicode PDF reports in:
-    **English (`en`), Tamil (`ta`), Hindi (`hi`), Telugu (`te`), Malayalam (`ml`), Kannada (`kn`), Bengali (`bn`), Marathi (`mr`), Gujarati (`gu`), Punjabi (`pa`), Odia (`or`), Assamese (`as`), Urdu (`ur`), and Kashmiri (`ks`)**.
-  - Stored offline in a single compressed **`589 KB`** pack (`backend/assets/condition_translations_14lang.json.gz`).
-- **Trained Offline Personal AI Bot (ChatGPT / Claude Style in 14 Languages):**
-  - Fine-tuned **`Qwen2.5-1.5B-Instruct` + DermaScan PEFT LoRA** quantized to per-channel **INT8 (`1.47 GB`)** + offline **`facebook/nllb-200-distilled-600M`** neural translation bridge.
-  - Answers **both** dermatology / scan-result questions (grounded with verified offline RAG facts) and general/off-topic prompts, remembers user-taught facts via **Teach My Personal Bot** (SQLite), and enforces localized prescription/dosage refusal safety guardrails.
+- **Real Email OTP Endpoints (`/api/auth/otp/*`):**
+  - `GET /api/auth/otp/config` — SMTP provider readiness, TTL, cooldown, max attempts
+  - `POST /api/auth/otp/send` — Sends a real 6-digit OTP email via SMTP (never exposed in HTTP response)
+  - `POST /api/auth/otp/verify` — Verifies OTP, creates/signs in the verified account, and issues a signed session token
+- **ChatGPT-Style Assistant Conversations (`/api/assistant/conversations/*`):**
+  - `GET /api/assistant/conversations` — Lists all saved chats for the signed-in account
+  - `POST /api/assistant/chat` — Auto-creates or appends both user prompt and AI reply to a persisted thread
+  - `GET / PATCH / DELETE /api/assistant/conversations/{id}` — Load full history, rename, or delete (strictly per-user)
+- **14 Languages + Multilingual Unicode PDF Reports:**
+  - Full UI, plain-language disease names, symptoms, causes, next steps, urgent warning signs, skin-only assistant prompts, and downloadable PDFs in **English (`en`), Tamil (`ta`), Hindi (`hi`), Telugu (`te`), Malayalam (`ml`), Kannada (`kn`), Bengali (`bn`), Marathi (`mr`), Gujarati (`gu`), Punjabi (`pa`), Odia (`or`), Assamese (`as`), Urdu (`ur`), and Kashmiri (`ks`)**.
 
 ---
 
-## Independent Held-Out Evaluation Metrics (Real, Unfabricated)
+## Independent Held-Out Evaluation Metrics
 
 ### 1. 65-Condition Clinical Model (`efficientnet_b0_clinical_50plus_v2.0`)
 Trained on **`19,825`** verified unique images across **`14,753`** disjoint patient/lesion groups (Fitzpatrick17k + CleanPatrick, SCIN, PAD-UFES-20, DermNet targeted subset), temperature-calibrated ($T = 1.0602$), and evaluated on **`2,833`** unseen held-out test images:
@@ -107,46 +131,53 @@ Trained on **`19,825`** verified unique images across **`14,753`** disjoint pati
 
 ---
 
-## Architecture Overview
+## Repository & Architecture Overview
 
 ```text
 DERMASCAN/
 ├── backend/
+│   ├── requirements.txt             # Lean CPU-only PyTorch production deps (Render 512 MB ready)
+│   ├── requirements-optional.txt    # Optional local LLM / NLLB-200 / training & test deps
 │   ├── app/
-│   │   ├── main.py                  # FastAPI server + GZipMiddleware + offline SPA hosting
-│   │   ├── routes/                  # analysis.py, assistant.py, system.py, users.py, hybrid.py, mlops.py
-│   │   ├── services/                # analysis_service.py, assistant_service.py, report_service.py (PDF)
-│   │   └── models/                  # SQLite SQLAlchemy tables (users, analyses, predictions, bot memories)
+│   │   ├── config.py                # Env-driven flags (LAZY_LOAD_MODELS, SMTP OTP, production defaults)
+│   │   ├── main.py                  # FastAPI entrypoint + lazy predictor init + GZipMiddleware + SPA host
+│   │   ├── database/db.py           # SQLAlchemy SQLite engine + automatic OTP column migration
+│   │   ├── models/tables.py         # Users, Analyses, Predictions, AssistantConversations/Messages, OtpChallenges
+│   │   ├── routes/                  # analysis.py, assistant.py (saved chats), users.py (Email OTP), system.py, hybrid.py, mlops.py
+│   │   └── services/                # analysis_service.py, assistant_service.py, otp_service.py, report_service.py, hybrid_service.py, mlops_service.py
 │   ├── ml/
-│   │   ├── predict.py               # 3-model PyTorch inference + T-scaling + OOD cosine guardrail
-│   │   ├── gradcam.py               # Explainable AI Grad-CAM overlay generator
-│   │   ├── preprocess.py            # OpenCV sharpness/brightness/contrast quality gate
-│   │   ├── personal_bot.py          # Offline INT8 Qwen2.5-1.5B + LoRA inference engine
-│   │   ├── offline_translator.py    # Offline NLLB-200 14-language Markdown-preserving bridge
-│   │   ├── condition_translations.py # Offline loader for 589 KB 14-language plain-language pack
-│   │   └── download_personal_bot.py # One-command Release asset downloader for INT8 bot weights
+│   │   ├── predict.py               # Lazy-loaded 3-model PyTorch engine + LRU cache + Gate 0 non-skin + normal-skin verification
+│   │   ├── gradcam.py               # Deferred-import Grad-CAM visual explanation generator
+│   │   ├── preprocess.py            # Deferred OpenCV quality check + Fitzpatrick I-VI skin-surface uniformity analyzer
+│   │   ├── personal_bot.py          # Env-gated optional INT8 Qwen2.5-1.5B + LoRA engine
+│   │   ├── offline_translator.py    # Env-gated optional NLLB-200 translator bridge
+│   │   └── condition_translations.py # Loader for 589 KB 14-language condition & skin-only prompts pack
 │   ├── assets/
-│   │   ├── condition_translations_14lang.json.gz  # 589 KB 14-language condition & symptom pack
-│   │   └── fonts/                   # Offline Indic/Unicode PDF fonts (NirmalaUI)
+│   │   ├── condition_translations_14lang.json.gz  # 589 KB 14-language pack
+│   │   └── fonts/                   # Indic/Unicode PDF fonts (NirmalaUI)
 │   └── saved_model/                 # Trained fp16 EfficientNet-B0 models (24.2 MB) + metrics
-├── frontend/                        # React 18 + Vite (code-split) + Tailwind + 14-language i18n + PWA sw.js
-│   └── dist/                        # Pre-built offline production bundle (zero Node.js needed at runtime)
-├── mobile/                          # Flutter Android app (65+ conditions, camera, Grad-CAM, offline guide)
-├── docs/demo/                       # Working app demo screenshots
-├── tests/                           # Strict socket-blocked & DNS-blocked offline verification suites
-├── Install_DermaScan_AI.bat         # 1-Click Windows App Installer (Desktop + Start Menu shortcuts)
-├── Launch_DermaScan_AI.bat          # Standalone Chrome/Edge desktop app launcher
-├── install.ps1                      # 1-Line remote Windows installer
-└── run.py                           # Single-command cross-platform offline server launcher
+├── frontend/                        # React 18 + Vite + Tailwind Dark Mode + 14-language i18n
+│   ├── index.html                   # Instant dark-mode boot script & online metadata
+│   ├── src/
+│   │   ├── index.css                # Midnight-obsidian Dark Mode theme & contrast system
+│   │   ├── components/              # Layout.jsx (Sun/Moon toggle), CameraCapture.jsx (center crop + front/rear), LanguageSelector.jsx
+│   │   ├── pages/                   # Home, Dashboard, Analyze, Results, Knowledge, Assistant (Saved Chats), History, Auth (Email OTP), About, MLOps
+│   │   └── locales/                 # 14 clean online language JSON bundles
+│   └── dist/                        # Pre-built production bundle
+├── mobile/                          # Flutter Android app (Rear/Front camera + centered skin crop)
+├── tests/                           # Automated verification suites (Render 512 MB, Email OTP, normal skin, saved chats, API, ML)
+├── render.yaml                      # Render 512 MB deployment blueprint
+├── .env.example                     # Environment configuration template (SMTP Email OTP + memory flags)
+└── run.py                           # Single-command cross-platform server launcher
 ```
 
 ---
 
-## Automated Offline Verification
+## Automated Test Suites
 
-All 8 end-to-end tests run with **all external TCP sockets and DNS lookups hard-blocked**:
+Run the core backend, Render 512 MB optimization, Email OTP, normal-skin/non-skin, and ChatGPT-style saved-chat tests:
 ```bash
-pytest tests/test_offline_5pages_14lang.py tests/test_offline_mode.py tests/test_14lang_bot_and_symptoms.py tests/test_personal_bot.py -v
+pytest tests/test_render_512mb_optimization.py tests/test_otp_auth.py tests/test_normal_skin_and_saved_chats.py tests/test_normal_vs_lesion_outcomes.py tests/test_api.py tests/test_ml_pipeline.py -v
 ```
 
 ---
