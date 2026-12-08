@@ -313,6 +313,67 @@ export async function verifyAuthOtp({
   return data;
 }
 
+// --- Account Settings & Privacy Controls (Profile, Change Password, Export, Delete Account) ---
+
+export async function authUpdateProfile({ username, email }) {
+  const body = {};
+  if (username !== undefined) body.username = username;
+  if (email !== undefined) body.email = email;
+  const res = await fetch(`${API_BASE}/api/auth/profile`, {
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  const data = await handleResponse(res);
+  if (data?.access_token && data?.user) {
+    saveAuthSession(data);
+  }
+  return data;
+}
+
+export async function authChangePassword({
+  current_password = '',
+  new_password,
+  otp_first_password = false,
+}) {
+  const res = await fetch(`${API_BASE}/api/auth/change-password`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      current_password,
+      new_password,
+      otp_first_password,
+    }),
+  });
+  return handleResponse(res);
+}
+
+export async function authExportMyData() {
+  const res = await fetch(`${API_BASE}/api/auth/export`, {
+    method: 'GET',
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  const data = await handleResponse(res);
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename =
+    match?.[1] ||
+    `dermascan-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+  return { data, filename };
+}
+
+export async function authDeleteMyAccount(confirmText) {
+  const res = await fetch(`${API_BASE}/api/auth/account`, {
+    method: 'DELETE',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ confirm_text: confirmText }),
+  });
+  const data = await handleResponse(res);
+  clearAuthStorage();
+  return data;
+}
+
 // --- AI Skincare Assistant Endpoints ---
 
 export async function fetchAssistantPrompts(lang = 'en') {

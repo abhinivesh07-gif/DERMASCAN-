@@ -7,13 +7,22 @@ structured for seamless Supabase Auth integration when configured.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import re
 from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database.db import get_db
-from app.models.tables import AnalysisRecord, User
+from app.models.tables import (
+    AnalysisRecord,
+    AssistantConversation,
+    AssistantMessage,
+    OtpChallenge,
+    User,
+)
 from app.schemas.schemas import UserCreateRequest, UserLoginRequest, UserResponse
 from app.services.analysis_service import cleanup_record_files
 from app.services.auth_service import (
@@ -26,6 +35,7 @@ from app.services.auth_service import (
     resolve_user,
     revoke_session_token,
     verify_password,
+    verify_session_token,
 )
 from app.services.otp_service import (
     OtpError,
@@ -65,6 +75,52 @@ class OtpVerifyRequest(BaseModel):
     purpose: str = Field(default="login", max_length=24)
     username: Optional[str] = Field(default=None, max_length=64)
     password: Optional[str] = Field(default=None, max_length=128)
+
+
+class ProfileUpdateRequest(BaseModel):
+    username: Optional[str] = Field(default=None, min_length=3, max_length=64)
+    email: Optional[str] = Field(default=None, min_length=5, max_length=120)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: Optional[str] = Field(default=None, max_length=128)
+    new_password: str = Field(..., min_length=6, max_length=128)
+    otp_first_password: bool = Field(default=False)
+
+
+class DeleteAccountRequest(BaseModel):
+    confirm_text: str = Field(..., min_length=1, max_length=32)
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _require_authenticated_user(
+    db: Session,
+    authorization: Optional[str],
+) -> tuple[User, str]:
+    """Strictly require a valid signed Bearer token for account mutations & data export."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="Please sign in to your account to manage settings or privacy controls.",
+        )
+    token = authorization.split(" ", 1)[1].strip()
+    payload = verify_session_token(token)
+    if not payload or "uid" not in payload:
+        raise HTTPException(
+            status_code=401,
+            detail="Your session has expired or is invalid. Please sign in again.",
+        )
+    user = db.query(User).filter(User.id == int(payload["uid"])).first()
+    if user is None:
+        raise HTTPException(status_code=401, detail="Account no longer exists.")
+    if user.username == DEFAULT_LOCAL_USERNAME:
+        raise HTTPException(
+            status_code=403,
+            detail="Please sign in with a personal account to edit profile or privacy settings.",
+        )
+    return user, token
 
 
 # --- Complete Authentication Endpoints (/api/auth/*) ---
@@ -223,6 +279,281 @@ def auth_otp_verify(
         "token_type": "bearer",
         "user": UserResponse.model_validate(user, from_attributes=True),
         "message": f"Email verified successfully! Signed in as {user.username}.",
+    }
+
+
+# --- Account Settings & Privacy Controls (/api/auth/profile, change-password, export, account) ---
+
+@router.patch("/api/auth/profile")
+def auth_update_profile(
+    payload: ProfileUpdateRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user, old_token = _require_authenticated_user(db, authorization)
+
+    changed_fields: list[str] = []
+
+    if payload.username is not None:
+        new_username = payload.username.strip()
+        if len(new_username) < 3:
+            raise HTTPException(status_code=400, detail="Username must be at least 3 characters.")
+        if new_username.lower() == DEFAULT_LOCAL_USERNAME:
+            raise HTTPException(status_code=400, detail="That username is reserved.")
+        if new_username != user.username:
+            conflict = (
+                db.query(User)
+                .filter(User.username == new_username, User.id != user.id)
+                .first()
+            )
+            if conflict:
+                raise HTTPException(
+                    status_code=409,
+                    detail="That username is already taken. Please choose another.",
+                )
+            user.username = new_username
+            changed_fields.append("username")
+
+    if payload.email is not None:
+        new_email = payload.email.strip().lower()
+        if not _EMAIL_RE.match(new_email):
+            raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+        if new_email != (user.email or "").lower():
+            conflict = (
+                db.query(User)
+                .filter(User.email == new_email, User.id != user.id)
+                .first()
+            )
+            if conflict:
+                raise HTTPException(
+                    status_code=409,
+                    detail="An account with that email address already exists.",
+                )
+            user.email = new_email
+            user.email_verified = 0
+            changed_fields.append("email")
+
+    if not changed_fields:
+        return {
+            "status": "unchanged",
+            "access_token": old_token,
+            "token_type": "bearer",
+            "user": UserResponse.model_validate(user, from_attributes=True),
+            "message": "No profile changes were needed.",
+        }
+
+    db.commit()
+    db.refresh(user)
+    new_token = create_session_token(user)
+    revoke_session_token(old_token)
+
+    msg = "Profile updated successfully."
+    if "email" in changed_fields:
+        msg = "Profile updated. Please verify your new email address via Email OTP."
+
+    return {
+        "status": "updated",
+        "changed_fields": changed_fields,
+        "access_token": new_token,
+        "token_type": "bearer",
+        "user": UserResponse.model_validate(user, from_attributes=True),
+        "message": msg,
+    }
+
+
+@router.post("/api/auth/change-password")
+def auth_change_password(
+    payload: ChangePasswordRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user, _ = _require_authenticated_user(db, authorization)
+
+    new_pw = payload.new_password
+    if len(new_pw) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
+
+    cur_pw = (payload.current_password or "").strip()
+    if payload.otp_first_password:
+        if not user.email_verified:
+            raise HTTPException(
+                status_code=403,
+                detail="Verify your email via OTP first, or enter your current password.",
+            )
+    else:
+        if not cur_pw:
+            raise HTTPException(status_code=400, detail="Please enter your current password.")
+        if not verify_password(cur_pw, user.password_hash):
+            raise HTTPException(status_code=400, detail="Current password is incorrect.")
+        if cur_pw == new_pw:
+            raise HTTPException(
+                status_code=400,
+                detail="New password must be different from your current password.",
+            )
+
+    user.password_hash = hash_password(new_pw)
+    db.commit()
+    return {
+        "status": "password_changed",
+        "message": "Your password has been updated securely.",
+    }
+
+
+@router.get("/api/auth/export")
+def auth_export_my_data(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user, _ = _require_authenticated_user(db, authorization)
+
+    analyses = (
+        db.query(AnalysisRecord)
+        .filter(AnalysisRecord.user_id == user.id)
+        .order_by(AnalysisRecord.analysis_date.desc())
+        .all()
+    )
+    conversations = (
+        db.query(AssistantConversation)
+        .filter(AssistantConversation.user_id == user.id)
+        .order_by(AssistantConversation.updated_at.desc())
+        .all()
+    )
+
+    exported_analyses = []
+    for rec in analyses:
+        exported_analyses.append(
+            {
+                "id": rec.id,
+                "original_filename": rec.original_filename,
+                "predicted_category": rec.predicted_category,
+                "confidence_score": round(float(rec.confidence_score), 4),
+                "analysis_date": rec.analysis_date.isoformat() if rec.analysis_date else None,
+                "model_version": rec.model_version,
+                "image_quality_status": rec.image_quality_status,
+                "predictions": [
+                    {
+                        "category": p.category,
+                        "probability": round(float(p.probability), 4),
+                    }
+                    for p in (rec.prediction_details or [])
+                ],
+            }
+        )
+
+    exported_conversations = []
+    total_messages = 0
+    for conv in conversations:
+        msgs = [
+            {
+                "id": m.id,
+                "role": m.role,
+                "content": m.content,
+                "mode": m.mode,
+                "language": m.language,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            }
+            for m in (conv.messages or [])
+        ]
+        total_messages += len(msgs)
+        exported_conversations.append(
+            {
+                "id": conv.id,
+                "title": conv.title,
+                "language": conv.language,
+                "analysis_id": conv.analysis_id,
+                "created_at": conv.created_at.isoformat() if conv.created_at else None,
+                "updated_at": conv.updated_at.isoformat() if conv.updated_at else None,
+                "messages": msgs,
+            }
+        )
+
+    safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", user.username or "user").strip("_") or "user"
+    date_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
+    filename = f"dermascan-data-{safe_slug}-{date_tag}.json"
+
+    export_payload = {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "platform": "DermaScan AI",
+        "profile": {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "email_verified": bool(user.email_verified),
+            "created_at": user.created_at.isoformat() if user.created_at else None,
+        },
+        "summary": {
+            "total_analyses": len(exported_analyses),
+            "total_conversations": len(exported_conversations),
+            "total_messages": total_messages,
+        },
+        "analyses": exported_analyses,
+        "assistant_conversations": exported_conversations,
+    }
+
+    return JSONResponse(
+        content=export_payload,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.delete("/api/auth/account")
+def auth_delete_my_account(
+    payload: DeleteAccountRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user, token = _require_authenticated_user(db, authorization)
+
+    if payload.confirm_text.strip().upper() != "DELETE":
+        raise HTTPException(
+            status_code=400,
+            detail='Please type "DELETE" to permanently confirm account deletion.',
+        )
+
+    records = db.query(AnalysisRecord).filter(AnalysisRecord.user_id == user.id).all()
+    for rec in records:
+        cleanup_record_files(rec)
+
+    conv_count = (
+        db.query(AssistantConversation)
+        .filter(AssistantConversation.user_id == user.id)
+        .count()
+    )
+
+    # Explicitly clear any OTP challenges associated with this account or email
+    db.query(OtpChallenge).filter(
+        (OtpChallenge.user_id == user.id) | (OtpChallenge.destination == (user.email or "").lower())
+    ).delete(synchronize_session=False)
+
+    # Clear assistant messages & conversations explicitly in case SQLite FK pragma is off
+    db.query(AssistantMessage).filter(AssistantMessage.user_id == user.id).delete(
+        synchronize_session=False
+    )
+    db.query(AssistantConversation).filter(AssistantConversation.user_id == user.id).delete(
+        synchronize_session=False
+    )
+
+    deleted_analyses = len(records)
+    deleted_user_id = user.id
+    deleted_username = user.username
+
+    db.delete(user)
+    db.commit()
+    revoke_session_token(token)
+
+    return {
+        "status": "account_deleted",
+        "deleted_user_id": deleted_user_id,
+        "deleted_username": deleted_username,
+        "deleted_analyses": deleted_analyses,
+        "deleted_conversations": conv_count,
+        "message": (
+            f"Account '{deleted_username}' along with {deleted_analyses} scan record(s) "
+            f"and {conv_count} saved assistant chat(s) has been permanently deleted."
+        ),
     }
 
 

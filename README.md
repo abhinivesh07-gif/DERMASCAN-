@@ -8,6 +8,7 @@
 
 ## What's New (Latest Updates)
 
+- **Account Settings & Privacy Controls (inside `/auth`):** Signed-in users can now edit their display name & email (`PATCH /api/auth/profile` with automatic token rotation), change or set their password (`POST /api/auth/change-password`, supporting both password accounts and verified Email-OTP accounts), download a complete portable JSON archive of their profile, skin scan history & saved AI assistant chats (`GET /api/auth/export`), or permanently erase their account, uploaded images, Grad-CAM heatmaps, and chat history with `DELETE` confirmation (`DELETE /api/auth/account`), covered by automated tests in `tests/test_account_settings_privacy.py`.
 - **Photo Quality & Lighting Coach (Pre-Scan Computer Vision Check):** Added a zero-latency client-side pre-scan quality engine (`frontend/src/utils/imageQualityCoach.js`, `frontend/src/components/PhotoQualityCoach.jsx`, integrated into `AnalyzePage.jsx` & `CameraCapture.jsx`) with Fitzpatrick I–VI skin-tone-fair lighting thresholds:
   - Evaluates **Focus & Sharpness** (central 3×3 Laplacian variance + gradient energy), **Lighting & Glare** (luminance, flash glare clip, shadow clip, quadrant uniformity), **Framing & Distance** (central skin-tone coverage & aspect ratio), and **Resolution**.
   - Renders an animated `0–100` score ring, 4 live metric tiles, tailored retaking tips, and 1-tap **Retake with Live Coach** / **Upload Clearer Photo** actions.

@@ -14,6 +14,12 @@ import {
   Mail,
   RefreshCw,
   BadgeCheck,
+  Settings,
+  Lock,
+  Download,
+  Trash2,
+  Save,
+  AlertTriangle,
 } from 'lucide-react';
 import LanguageSelector from '../components/LanguageSelector';
 import {
@@ -25,6 +31,10 @@ import {
   fetchOtpConfig,
   sendAuthOtp,
   verifyAuthOtp,
+  authUpdateProfile,
+  authChangePassword,
+  authExportMyData,
+  authDeleteMyAccount,
 } from '../services/api';
 import {
   Button,
@@ -51,6 +61,7 @@ interface AuthPageProps {
 
 type AuthTab = 'login' | 'otp' | 'register' | 'forgot' | 'reset';
 type OtpPurpose = 'login' | 'verify';
+type SettingsTab = 'profile' | 'security' | 'privacy';
 
 function formatCountdown(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -84,6 +95,29 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
   const [otpExpiresIn, setOtpExpiresIn] = useState<number>(0);
   const [otpCooldown, setOtpCooldown] = useState<number>(0);
   const otpInputsRef = useRef<Array<HTMLInputElement | null>>([]);
+
+  // Account Settings & Privacy Controls state (for signed-in users)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
+  const [settingsNotice, setSettingsNotice] = useState('');
+
+  const [editUsername, setEditUsername] = useState(currentUser?.username || '');
+  const [editEmail, setEditEmail] = useState(currentUser?.email || '');
+
+  const [currentPw, setCurrentPw] = useState('');
+  const [changeNewPw, setChangeNewPw] = useState('');
+  const [confirmNewPw, setConfirmNewPw] = useState('');
+  const [otpFirstPassword, setOtpFirstPassword] = useState(false);
+
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+
+  useEffect(() => {
+    if (currentUser && currentUser.username !== 'local_user') {
+      setEditUsername(currentUser.username || '');
+      setEditEmail(currentUser.email || '');
+    }
+  }, [currentUser?.id, currentUser?.username, currentUser?.email]);
 
   useEffect(() => {
     fetchOtpConfig()
@@ -289,8 +323,116 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     setLoading(true);
     await authLogout();
     onUserChange(null);
+    setSettingsError('');
+    setSettingsNotice('');
+    setDeleteConfirmText('');
     setNotice('Logged out safely.');
     setLoading(false);
+  };
+
+  const handleUpdateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSettingsLoading(true);
+    setSettingsError('');
+    setSettingsNotice('');
+    try {
+      const res = await authUpdateProfile({
+        username: editUsername.trim(),
+        email: editEmail.trim(),
+      });
+      if (res?.user) {
+        onUserChange(res.user);
+      }
+      setSettingsNotice(res?.message || 'Profile updated successfully.');
+    } catch (err: any) {
+      setSettingsError(err.message || 'Could not update profile.');
+    } finally {
+      setSettingsLoading(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSettingsError('');
+    setSettingsNotice('');
+    if (changeNewPw.length < 6) {
+      setSettingsError('New password must be at least 6 characters.');
+      return;
+    }
+    if (changeNewPw !== confirmNewPw) {
+      setSettingsError('New password and confirmation do not match.');
+      return;
+    }
+    setSettingsLoading(true);
+    try {
+      const res = await authChangePassword({
+        current_password: otpFirstPassword ? '' : currentPw,
+        new_password: changeNewPw,
+        otp_first_password: otpFirstPassword,
+      });
+      setCurrentPw('');
+      setChangeNewPw('');
+      setConfirmNewPw('');
+      setOtpFirstPassword(false);
+      setSettingsNotice(res?.message || 'Your password has been updated securely.');
+    } catch (err: any) {
+      setSettingsError(err.message || 'Could not change password.');
+    } finally {
+      setSettingsLoading(false);
+    }
+  };
+
+  const handleExportMyData = async () => {
+    setSettingsLoading(true);
+    setSettingsError('');
+    setSettingsNotice('');
+    try {
+      const { data, filename } = await authExportMyData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      const scanCount = data?.summary?.total_analyses ?? 0;
+      const chatCount = data?.summary?.total_conversations ?? 0;
+      setSettingsNotice(
+        `Downloaded ${filename} (${scanCount} scan record${scanCount === 1 ? '' : 's'} & ${chatCount} saved chat${chatCount === 1 ? '' : 's'}).`
+      );
+    } catch (err: any) {
+      setSettingsError(err.message || 'Could not export your data.');
+    } finally {
+      setSettingsLoading(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSettingsError('');
+    setSettingsNotice('');
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      setSettingsError('Please type DELETE in all caps to confirm permanent account deletion.');
+      return;
+    }
+    setSettingsLoading(true);
+    try {
+      const res = await authDeleteMyAccount(deleteConfirmText.trim());
+      onUserChange(null);
+      setDeleteConfirmText('');
+      setNotice(
+        res?.message || 'Your account, scan history, and saved chats have been permanently deleted.'
+      );
+    } catch (err: any) {
+      setSettingsError(err.message || 'Could not delete account.');
+    } finally {
+      setSettingsLoading(false);
+    }
   };
 
   return (
@@ -343,6 +485,239 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 </button>
               )}
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Account Settings & Privacy Controls (Signed-In Users) */}
+      {isCustomAuthenticated && currentUser && (
+        <Card data-testid="account-settings-card">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-medical-50 text-medical-600 border border-medical-200">
+                <Settings className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <CardTitle className="text-base">Account Settings &amp; Privacy Controls</CardTitle>
+                <CardDescription>
+                  Update your display name, change password, download all your data, or permanently delete your account.
+                </CardDescription>
+              </div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+              {[
+                { key: 'profile', label: 'Profile', icon: UserCircle2 },
+                { key: 'security', label: 'Password', icon: Lock },
+                { key: 'privacy', label: 'Privacy & Data', icon: ShieldCheck },
+              ].map(({ key, label, icon: Icon }) => {
+                const active = settingsTab === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setSettingsTab(key as SettingsTab);
+                      setSettingsError('');
+                      setSettingsNotice('');
+                    }}
+                    className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition-all ${
+                      active ? 'bg-navy-900 text-white shadow-sm' : 'text-slate-600 hover:text-navy-900'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            {settingsError && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-600" />
+                <span>{settingsError}</span>
+              </div>
+            )}
+
+            {settingsNotice && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
+                <span>{settingsNotice}</span>
+              </div>
+            )}
+
+            {/* 1. Edit Profile Tab */}
+            {settingsTab === 'profile' && (
+              <form onSubmit={handleUpdateProfile} className="space-y-3.5">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-navy-900">Display Name / Username</label>
+                  <Input
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={64}
+                    value={editUsername}
+                    onChange={(e) => setEditUsername(e.target.value)}
+                    placeholder="Your display name"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-navy-900">Email Address</label>
+                  <Input
+                    type="email"
+                    required
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    placeholder="you@example.com"
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    Changing your email resets verification status until you confirm the new address via Email OTP.
+                  </p>
+                </div>
+                <Button type="submit" variant="medical" className="w-full" disabled={settingsLoading}>
+                  <Save className="h-4 w-4" />
+                  {settingsLoading ? 'Saving Profile…' : 'Save Profile Changes'}
+                </Button>
+              </form>
+            )}
+
+            {/* 2. Change Password Tab */}
+            {settingsTab === 'security' && (
+              <form onSubmit={handleChangePassword} className="space-y-3.5">
+                {currentUser.email_verified && (
+                  <label className="flex items-start gap-2.5 rounded-xl border border-medical-200 bg-medical-50/50 p-3 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={otpFirstPassword}
+                      onChange={(e) => setOtpFirstPassword(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-medical-600"
+                    />
+                    <span>
+                      I signed up via <strong>Email OTP</strong> and haven&apos;t set a password yet
+                    </span>
+                  </label>
+                )}
+
+                {!otpFirstPassword && (
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-navy-900">Current Password</label>
+                    <Input
+                      type="password"
+                      required
+                      placeholder="Enter current password"
+                      value={currentPw}
+                      onChange={(e) => setCurrentPw(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-navy-900">New Password</label>
+                  <Input
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="At least 6 characters"
+                    value={changeNewPw}
+                    onChange={(e) => setChangeNewPw(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-navy-900">Confirm New Password</label>
+                  <Input
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="Re-enter new password"
+                    value={confirmNewPw}
+                    onChange={(e) => setConfirmNewPw(e.target.value)}
+                  />
+                </div>
+
+                <Button type="submit" className="w-full" disabled={settingsLoading}>
+                  <KeyRound className="h-4 w-4" />
+                  {settingsLoading ? 'Updating Password…' : 'Update Password'}
+                </Button>
+              </form>
+            )}
+
+            {/* 3. Privacy & Data Tab (Export JSON + Permanent Delete Account) */}
+            {settingsTab === 'privacy' && (
+              <div className="space-y-4">
+                {/* Portable Data Export */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <Download className="h-4.5 w-4.5 text-medical-600 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="text-xs font-extrabold text-navy-900">
+                        Download All My Data (JSON)
+                      </p>
+                      <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                        Export a complete portable copy of your profile details, all saved skin screening results &amp; probabilities, and your AI Assistant chat history.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full"
+                    onClick={handleExportMyData}
+                    disabled={settingsLoading}
+                  >
+                    <Download className="h-4 w-4 text-medical-600" />
+                    {settingsLoading ? 'Preparing Data Export…' : 'Download My Data (.json)'}
+                  </Button>
+                </div>
+
+                {/* Danger Zone: Permanent Account Deletion */}
+                <form
+                  onSubmit={handleDeleteAccount}
+                  className="rounded-xl border border-red-200 bg-red-50/90 p-4 space-y-3"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="h-4.5 w-4.5 text-red-600 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="text-xs font-extrabold text-red-900">
+                        Danger Zone — Permanently Delete Account
+                      </p>
+                      <p className="text-[11.5px] text-red-800 leading-relaxed">
+                        This action cannot be undone. Your account, all skin screening history, uploaded images, Grad-CAM heatmaps, and saved AI Assistant chats will be permanently erased.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11.5px] font-bold text-red-900">
+                      Type <code className="font-mono font-extrabold">DELETE</code> to confirm
+                    </label>
+                    <Input
+                      type="text"
+                      value={deleteConfirmText}
+                      onChange={(e) => setDeleteConfirmText(e.target.value)}
+                      placeholder="Type DELETE"
+                      aria-label="Type DELETE to confirm account deletion"
+                    />
+                  </div>
+
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    className="w-full"
+                    disabled={
+                      settingsLoading || deleteConfirmText.trim().toUpperCase() !== 'DELETE'
+                    }
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {settingsLoading
+                      ? 'Deleting Account…'
+                      : 'Permanently Delete Account & All Data'}
+                  </Button>
+                </form>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
