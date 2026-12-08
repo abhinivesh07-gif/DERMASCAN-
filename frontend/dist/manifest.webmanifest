@@ -2,13 +2,13 @@
   "id": "/",
   "name": "DermaScan AI",
   "short_name": "DermaScan AI",
-  "description": "Offline & Hybrid 65-Condition AI Skin Analysis Application",
+  "description": "Online 65+ Condition AI Skin Analysis Platform",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f4f8fc",
-  "theme_color": "#0b2545",
+  "background_color": "#060b16",
+  "theme_color": "#060b16",
   "icons": [
     {
       "src": "/icon-192.png",

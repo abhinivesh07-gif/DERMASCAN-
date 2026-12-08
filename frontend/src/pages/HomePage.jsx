@@ -22,7 +22,7 @@ import {
   ChevronDown,
   HelpCircle,
 } from 'lucide-react';
-import logoSvg from '../assets/logo.svg';
+import logoImg from '../assets/logo.png';
 import OfflineIndicator from '../components/OfflineIndicator';
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
 import {
@@ -64,7 +64,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
           <div className="min-w-0 lg:col-span-6 space-y-5 sm:space-y-6">
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
               <div className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-slate-200/90 bg-white/90 px-3 py-2 shadow-sm">
-                <img src={logoSvg} alt="DermaScan AI Logo" className="h-7 w-7 shrink-0 rounded-lg" />
+                <img src={logoImg} alt="DermaScan AI Logo" className="h-7 w-7 shrink-0 rounded-lg shadow-sm ring-1 ring-cyan-400/30" />
                 <span className="text-sm font-extrabold tracking-tight text-navy-900 whitespace-nowrap" dir="ltr">
                   DermaScan <span className="text-medical-600">AI</span>
                 </span>

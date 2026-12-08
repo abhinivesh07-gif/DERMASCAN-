@@ -16,7 +16,7 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import logoSvg from '../assets/logo.svg';
+import logoImg from '../assets/logo.png';
 import OfflineIndicator from './OfflineIndicator';
 import LanguageSelector from './LanguageSelector';
 
@@ -77,9 +77,9 @@ export default function Layout({
           {/* Start Zone: Brand Logo + Name */}
           <Link to="/" className="flex items-center gap-2 shrink-0 min-w-0 group">
             <img
-              src={logoSvg}
+              src={logoImg}
               alt="DermaScan AI"
-              className="h-9 w-9 shrink-0 rounded-xl shadow-sm"
+              className="h-9 w-9 shrink-0 rounded-xl shadow-md ring-1 ring-cyan-400/30"
             />
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5" dir="ltr">
