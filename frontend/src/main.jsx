@@ -4,11 +4,15 @@ import './i18n';
 import App from './App';
 import './index.css';
 
-if ('serviceWorker' in navigator && window.isSecureContext) {
+// Unregister any legacy service workers so the online app always serves fresh assets
+if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // Service worker registration is optional; app continues normally without it.
-    });
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => {
+        regs.forEach((reg) => reg.unregister().catch(() => {}));
+      })
+      .catch(() => {});
   });
 }
 

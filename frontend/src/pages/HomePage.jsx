@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   ScanSearch,
   ArrowRight,
-  WifiOff,
+  Cloud,
   Lock,
   Cpu,
   Eye,
@@ -30,7 +30,7 @@ import {
   LesionSchematicIcon,
 } from '../components/HomeIllustrations';
 
-const FEATURE_ICONS = [Cpu, WifiOff, Lock, Eye, Globe, FileDown];
+const FEATURE_ICONS = [Cpu, Cloud, Lock, Eye, Globe, FileDown];
 const STEP_ICONS = [Upload, SlidersHorizontal, ShieldCheck, Cpu, Layers, FileDown];
 const HAM_CODES = [
   { code: 'mel', abbr: 'MEL', priority: true },
@@ -56,7 +56,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
   return (
     <div className="space-y-14 pb-6">
       {/* 1. PREMIUM HERO SECTION */}
-      <section className="relative overflow-hidden rounded-[28px] border border-medical-200/80 bg-gradient-to-br from-white via-medical-50/75 to-[#dbeeff] p-5 sm:p-10 lg:p-12 shadow-card animate-fade-up">
+      <section className="relative overflow-hidden rounded-[28px] border border-medical-200/80 bg-gradient-to-br from-white via-medical-50/75 to-[#dbeeff] dark:from-[#0a1428] dark:via-[#0d1c38] dark:to-[#082640] p-5 sm:p-10 lg:p-12 shadow-card animate-fade-up">
         <div className="pointer-events-none absolute -top-24 -end-24 h-72 w-72 rounded-full bg-cyan-300/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 -start-24 h-72 w-72 rounded-full bg-medical-400/15 blur-3xl" />
 
@@ -82,11 +82,11 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
             <div className="space-y-3.5 min-w-0">
               <h1 className="text-2xl sm:text-4xl lg:text-[42px] font-black tracking-tight text-navy-900 leading-[1.2] break-words">
                 {t('home.heroHeadingPart1')}{' '}
-                <span className="bg-gradient-to-r from-navy-900 via-medical-600 to-cyan-500 bg-clip-text text-transparent">
+                <span className="bg-gradient-to-r from-navy-900 via-medical-600 to-cyan-500 dark:from-cyan-300 dark:via-sky-400 dark:to-teal-300 bg-clip-text text-transparent">
                   {t('home.heroHeadingPart2')}
                 </span>
               </h1>
-              <p className="text-sm sm:text-lg font-semibold text-navy-800/90 leading-snug break-words">
+              <p className="text-sm sm:text-lg font-semibold text-navy-800/90 dark:text-sky-100 leading-snug break-words">
                 {t('home.heroSubtitle')}
               </p>
               <p className="text-xs sm:text-sm leading-relaxed text-slate-600 break-words">
@@ -96,7 +96,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
 
             <div className="flex flex-wrap items-center gap-2">
               {[
-                { icon: WifiOff, text: t('home.badgeOffline') },
+                { icon: Cloud, text: t('home.badgeOffline') },
                 { icon: Cpu, text: t('home.badgeLocal') },
                 { icon: Lock, text: t('home.badgePrivacy') },
                 { icon: Globe, text: t('home.badgeLanguages') },
@@ -201,7 +201,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
 
             <div className="med-card-hover p-5 flex items-start gap-3.5">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
-                <WifiOff className="h-5 w-5" />
+                <Cloud className="h-5 w-5" />
               </div>
               <div>
                 <h3 className="text-sm font-extrabold text-navy-900">{t('home.pillar3Title')}</h3>
@@ -251,7 +251,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
       {/* 4. HOW DERMASCAN AI WORKS (INTERACTIVE 6-STEP JOURNEY) */}
       <section
         id="how-it-works"
-        className="scroll-mt-24 rounded-[26px] border border-medical-200/80 bg-gradient-to-b from-white to-medical-50/60 p-6 sm:p-8 shadow-card space-y-6"
+        className="scroll-mt-24 rounded-[26px] border border-medical-200/80 bg-gradient-to-b from-white to-medical-50/60 dark:from-[#0c162b] dark:to-[#0a1b34] p-6 sm:p-8 shadow-card space-y-6"
       >
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1.5">

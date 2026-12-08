@@ -12,10 +12,19 @@ import {
   Brain,
   Plus,
   Trash2,
+  MessageSquare,
+  Pencil,
+  Check,
+  X,
+  BookmarkCheck,
 } from 'lucide-react';
 import {
   chatWithAssistant,
   fetchAssistantPrompts,
+  fetchAssistantConversations,
+  fetchAssistantConversation,
+  renameAssistantConversation,
+  deleteAssistantConversation,
   fetchHistory,
   fetchBotMemories,
   addBotMemory,
@@ -26,9 +35,22 @@ import { Button, Card, CardContent, Badge, Input } from '../components/ui/primit
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
 
 interface Message {
+  id?: number;
   role: 'user' | 'assistant';
   content: string;
   mode?: string;
+  created_at?: string;
+}
+
+interface SavedConversation {
+  id: number;
+  title: string;
+  analysis_id?: number | null;
+  language?: string;
+  message_count: number;
+  preview?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 interface HistoryOption {
@@ -125,7 +147,113 @@ export default function AssistantPage() {
   const [memInstruction, setMemInstruction] = useState('');
   const [savingMem, setSavingMem] = useState(false);
 
+  // ChatGPT-style per-user saved conversation threads
+  const [conversations, setConversations] = useState<SavedConversation[]>([]);
+  const [accountName, setAccountName] = useState<string>('');
+  const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
+  const [activeConversationTitle, setActiveConversationTitle] = useState<string>('');
+  const [loadingConvId, setLoadingConvId] = useState<number | null>(null);
+  const [editingConvId, setEditingConvId] = useState<number | null>(null);
+  const [editingTitle, setEditingTitle] = useState<string>('');
+
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const loadConversations = async (autoRestoreLast = false) => {
+    try {
+      const res = await fetchAssistantConversations(50);
+      const list: SavedConversation[] = res.items || [];
+      setConversations(list);
+      if (res.user?.username) {
+        setAccountName(res.user.username);
+      }
+      if (autoRestoreLast && !initialAnalysisId) {
+        const storedId = Number(sessionStorage.getItem('dermascan_active_conv_id') || '0');
+        const target = list.find((c) => c.id === storedId);
+        if (target) {
+          await handleSelectConversation(target.id);
+        }
+      }
+    } catch {
+      // ignore offline/startup race
+    }
+  };
+
+  const handleSelectConversation = async (convId: number) => {
+    setLoadingConvId(convId);
+    try {
+      const data = await fetchAssistantConversation(convId);
+      setActiveConversationId(data.id);
+      setActiveConversationTitle(data.title || 'Saved Chat');
+      sessionStorage.setItem('dermascan_active_conv_id', String(data.id));
+      if (data.analysis_id) {
+        setSelectedAnalysisId(String(data.analysis_id));
+      }
+      const loadedMsgs: Message[] = (data.messages || []).map((m: any) => ({
+        id: m.id,
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.content,
+        mode: m.mode,
+        created_at: m.created_at,
+      }));
+      setMessages(
+        loadedMsgs.length > 0
+          ? loadedMsgs
+          : [{ role: 'assistant', content: t('assistant.welcome'), mode: 'offline_clinical_engine' }]
+      );
+    } catch {
+      // ignore
+    } finally {
+      setLoadingConvId(null);
+    }
+  };
+
+  const handleNewChat = () => {
+    setActiveConversationId(null);
+    setActiveConversationTitle('');
+    sessionStorage.removeItem('dermascan_active_conv_id');
+    setMessages([
+      {
+        role: 'assistant',
+        content: t('assistant.welcome'),
+        mode: 'offline_clinical_engine',
+      },
+    ]);
+  };
+
+  const handleSaveRename = async (convId: number) => {
+    const clean = editingTitle.trim();
+    if (!clean) {
+      setEditingConvId(null);
+      return;
+    }
+    try {
+      const updated = await renameAssistantConversation(convId, clean);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === convId ? { ...c, title: updated.title } : c))
+      );
+      if (activeConversationId === convId) {
+        setActiveConversationTitle(updated.title);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setEditingConvId(null);
+      setEditingTitle('');
+    }
+  };
+
+  const handleDeleteConversation = async (convId: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await deleteAssistantConversation(convId);
+      setConversations((prev) => prev.filter((c) => c.id !== convId));
+      if (activeConversationId === convId) {
+        handleNewChat();
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   // Update welcome greeting when language changes (if conversation hasn't started)
   useEffect(() => {
@@ -161,6 +289,7 @@ export default function AssistantPage() {
 
   useEffect(() => {
     loadMemories();
+    loadConversations(true);
   }, []);
 
   const handleTeachBot = async (e: React.FormEvent) => {
@@ -203,14 +332,26 @@ export default function AssistantPage() {
       const res = await chatWithAssistant({
         message: clean,
         analysis_id: selectedAnalysisId ? Number(selectedAnalysisId) : null,
+        conversation_id: activeConversationId,
         language: i18n.language || 'en',
         history: nextMessages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
       });
       setEngineMode(res.mode || 'offline_clinical_engine');
+      if (res.conversation_id) {
+        setActiveConversationId(res.conversation_id);
+        setActiveConversationTitle(res.conversation_title || clean);
+        sessionStorage.setItem('dermascan_active_conv_id', String(res.conversation_id));
+      }
       setMessages((prev) => [
         ...prev,
-        { role: 'assistant', content: res.reply, mode: res.mode },
+        {
+          id: res.assistant_message_id || undefined,
+          role: 'assistant',
+          content: res.reply,
+          mode: res.mode,
+        },
       ]);
+      loadConversations(false);
     } catch (err: any) {
       setMessages((prev) => [
         ...prev,
@@ -236,13 +377,140 @@ export default function AssistantPage() {
           {engineMode === 'llm_api'
             ? t('assistant.badgeOnline')
             : engineMode === 'local_personal_llm'
-              ? 'Personal Bot LLM (Qwen2.5 LoRA • Offline)'
+              ? 'DermaScan Personal AI Assistant'
               : t('assistant.badgeOffline')}
         </Badge>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-4 min-w-0">
+          {/* ChatGPT-Style Saved Chat History (Scoped to User Account) */}
+          <Card>
+            <CardContent className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-navy-900 min-w-0">
+                  <MessageSquare className="h-4.5 w-4.5 text-medical-600 shrink-0" />
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-bold truncate">Saved Chats</h2>
+                    {accountName && (
+                      <p className="text-[10.5px] text-slate-500 truncate">
+                        Account: <span className="font-semibold text-navy-800">{accountName}</span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="medical"
+                  size="sm"
+                  onClick={handleNewChat}
+                  disabled={sending}
+                  className="shrink-0 px-2.5 py-1.5 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  New Chat
+                </Button>
+              </div>
+
+              {conversations.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-3 text-center text-[11.5px] text-slate-500">
+                  Every message you send is automatically saved to your account here — just like ChatGPT.
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-[220px] overflow-y-auto pe-0.5">
+                  {conversations.map((conv) => {
+                    const isActive = conv.id === activeConversationId;
+                    const isEditing = conv.id === editingConvId;
+                    return (
+                      <div
+                        key={conv.id}
+                        onClick={() => !isEditing && handleSelectConversation(conv.id)}
+                        className={`group flex items-start justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition-colors cursor-pointer ${
+                          isActive
+                            ? 'border-medical-400 bg-medical-50/80 text-navy-900'
+                            : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-medical-300 hover:bg-white'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          {isEditing ? (
+                            <div
+                              className="flex items-center gap-1"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                type="text"
+                                value={editingTitle}
+                                onChange={(e) => setEditingTitle(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleSaveRename(conv.id);
+                                  if (e.key === 'Escape') setEditingConvId(null);
+                                }}
+                                autoFocus
+                                className="w-full min-w-0 rounded-lg border border-medical-400 bg-white px-2 py-0.5 text-xs text-navy-900 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleSaveRename(conv.id)}
+                                className="p-0.5 text-emerald-700 hover:text-emerald-900"
+                                aria-label="Save title"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingConvId(null)}
+                                className="p-0.5 text-slate-400 hover:text-slate-700"
+                                aria-label="Cancel rename"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <p className="font-semibold text-navy-900 truncate">
+                                {loadingConvId === conv.id ? 'Loading…' : conv.title}
+                              </p>
+                              <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
+                                {conv.message_count} {conv.message_count === 1 ? 'msg' : 'msgs'}
+                                {conv.updated_at
+                                  ? ` • ${new Date(conv.updated_at).toLocaleDateString()}`
+                                  : ''}
+                              </p>
+                            </>
+                          )}
+                        </div>
+                        {!isEditing && (
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingConvId(conv.id);
+                                setEditingTitle(conv.title);
+                              }}
+                              className="p-1 text-slate-400 hover:text-medical-700 rounded"
+                              aria-label="Rename chat"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteConversation(conv.id, e)}
+                              className="p-1 text-slate-400 hover:text-red-600 rounded"
+                              aria-label="Delete chat"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardContent className="space-y-3">
               <div className="flex items-center gap-2 text-navy-900">
@@ -389,16 +657,22 @@ export default function AssistantPage() {
         </div>
 
         <Card className="lg:col-span-8 min-w-0 flex flex-col h-[520px] sm:h-[580px] overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 bg-navy-900 px-5 py-3.5 text-white">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-navy-900 px-5 py-3.5 text-white">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-medical-500/25 text-medical-300">
                 <Bot className="h-4.5 w-4.5" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold truncate">{t('assistant.chatHeader')}</p>
+                <p className="text-sm font-bold truncate">
+                  {activeConversationTitle || t('assistant.chatHeader')}
+                </p>
                 <p className="text-[11px] text-medical-200 truncate">{t('assistant.chatSub')}</p>
               </div>
             </div>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200">
+              <BookmarkCheck className="h-3 w-3" />
+              {activeConversationId ? 'Saved' : 'Auto-Save On'}
+            </span>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/60">

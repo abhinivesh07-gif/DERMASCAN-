@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_providers.dart';
@@ -19,7 +22,8 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
   final ImagePicker _picker = ImagePicker();
   XFile? _selectedFile;
   int _fileSizeBytes = 0;
-  String _analysisMode = 'clinical'; // 'clinical' (60 conditions) | 'dermoscopic' (7 HAM10000)
+  String _analysisMode = 'clinical'; // 'clinical' (65 conditions) | 'dermoscopic' (7 HAM10000)
+  bool _centerCropCamera = true;
   bool _consentGranted = false;
   bool _analyzing = false;
   double _uploadProgress = 0.0;
@@ -36,16 +40,61 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
     if (mounted) setState(() => _consentGranted = saved);
   }
 
-  Future<void> _pickImage(ImageSource source) async {
+  Future<XFile> _cropCenterSquare(XFile original) async {
+    try {
+      final bytes = await original.readAsBytes();
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final src = frame.image;
+      final side = (math.min(src.width, src.height) * 0.68).round();
+      if (side < 128) return original;
+
+      final sx = ((src.width - side) / 2).roundToDouble();
+      final sy = ((src.height - side) / 2).roundToDouble();
+      final outSide = math.max(side, 512);
+
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      final paint = Paint()..filterQuality = FilterQuality.high;
+      canvas.drawImageRect(
+        src,
+        Rect.fromLTWH(sx, sy, side.toDouble(), side.toDouble()),
+        Rect.fromLTWH(0, 0, outSide.toDouble(), outSide.toDouble()),
+        paint,
+      );
+      final cropped = await recorder.endRecording().toImage(outSide, outSide);
+      final byteData = await cropped.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) return original;
+
+      final dir = await getTemporaryDirectory();
+      final outPath =
+          '${dir.path}/dermascan_center_${DateTime.now().millisecondsSinceEpoch}.png';
+      final outFile = File(outPath);
+      await outFile.writeAsBytes(byteData.buffer.asUint8List(), flush: true);
+      return XFile(outFile.path, name: outFile.uri.pathSegments.last);
+    } catch (_) {
+      return original;
+    }
+  }
+
+  Future<void> _pickImage(
+    ImageSource source, {
+    CameraDevice cameraDevice = CameraDevice.rear,
+  }) async {
     setState(() => _error = null);
     try {
-      final picked = await _picker.pickImage(
+      var picked = await _picker.pickImage(
         source: source,
+        preferredCameraDevice: cameraDevice,
         maxWidth: 2048,
         maxHeight: 2048,
-        imageQuality: 92,
+        imageQuality: 95,
       );
       if (picked == null) return;
+
+      if (source == ImageSource.camera && _centerCropCamera) {
+        picked = await _cropCenterSquare(picked);
+      }
 
       final ext = picked.path.split('.').last.toLowerCase();
       if (!AppConfig.allowedExtensions.contains(ext)) {
@@ -183,20 +232,53 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
                     children: [
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: _analyzing ? null : () => _pickImage(ImageSource.camera),
-                          icon: const Icon(Icons.camera_alt_rounded),
-                          label: const Text('Camera'),
+                          onPressed: _analyzing
+                              ? null
+                              : () => _pickImage(
+                                    ImageSource.camera,
+                                    cameraDevice: CameraDevice.rear,
+                                  ),
+                          icon: const Icon(Icons.camera_rear_rounded, size: 18),
+                          label: const Text('Rear Cam', style: TextStyle(fontSize: 12)),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: _analyzing
+                              ? null
+                              : () => _pickImage(
+                                    ImageSource.camera,
+                                    cameraDevice: CameraDevice.front,
+                                  ),
+                          icon: const Icon(Icons.camera_front_rounded, size: 18),
+                          label: const Text('Front Cam', style: TextStyle(fontSize: 12)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: _analyzing ? null : () => _pickImage(ImageSource.gallery),
-                          icon: const Icon(Icons.photo_library_outlined),
-                          label: const Text('Gallery'),
+                          icon: const Icon(Icons.photo_library_outlined, size: 18),
+                          label: const Text('Gallery', style: TextStyle(fontSize: 12)),
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile.adaptive(
+                    value: _centerCropCamera,
+                    onChanged: _analyzing ? null : (v) => setState(() => _centerCropCamera = v),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Capture centered skin area only (recommended)',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: const Text(
+                      'Crops out room background for a clear skin-only scan',
+                      style: TextStyle(fontSize: 11),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   if (_selectedFile != null) ...[

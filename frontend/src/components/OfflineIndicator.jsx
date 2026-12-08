@@ -1,12 +1,12 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Wifi, WifiOff, RefreshCw, AlertTriangle, Lock } from 'lucide-react';
+import { Wifi, Cloud, RefreshCw, AlertTriangle, Lock } from 'lucide-react';
 
 /**
- * 3-State Hybrid Online / Offline / Sync Status Indicator:
+ * Online AI Service & Sync Status Indicator:
  *   - GREEN:  Online – Connected
- *   - BLUE:   Offline – Local AI Active
- *   - YELLOW: Synchronization Pending
+ *   - YELLOW: Synchronization Pending / Initializing
+ *   - RED:    Service Unavailable
  */
 export default function OfflineIndicator({
   health,
@@ -16,26 +16,23 @@ export default function OfflineIndicator({
   headerPill = false,
 }) {
   const { t } = useTranslation();
-  const localBackendUp = Boolean(health && health.database_connected);
+  const backendUp = Boolean(health && health.database_connected);
   const modelReady = Boolean(health && health.model_loaded);
   const hasPendingSync = Number(pendingSyncCount) > 0;
 
-  let mode = 'offline'; // 'online' | 'offline' | 'sync_pending' | 'init' | 'down'
-  if (!localBackendUp) {
+  let mode = 'online'; // 'online' | 'sync_pending' | 'init' | 'down'
+  if (!backendUp || !isBrowserOnline) {
     mode = 'down';
   } else if (!modelReady) {
     mode = 'init';
   } else if (hasPendingSync) {
     mode = 'sync_pending';
-  } else if (isBrowserOnline) {
-    mode = 'online';
   } else {
-    mode = 'offline';
+    mode = 'online';
   }
 
   const fullTitle = {
     online: t('status.onlineConnected'),
-    offline: t('status.offlineLocalAi'),
     sync_pending: t('status.syncPendingCount', { count: pendingSyncCount }),
     init: t('status.initializing'),
     down: t('status.serviceOffline'),
@@ -44,7 +41,6 @@ export default function OfflineIndicator({
   if (compact) {
     const styles = {
       online: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-      offline: 'border-sky-200 bg-sky-50 text-sky-900',
       sync_pending: 'border-amber-300 bg-amber-50 text-amber-900',
       init: 'border-amber-200 bg-amber-50 text-amber-800',
       down: 'border-red-200 bg-red-50 text-red-700',
@@ -52,7 +48,6 @@ export default function OfflineIndicator({
 
     const dot = {
       online: 'bg-emerald-500 animate-pulse',
-      offline: 'bg-sky-600 animate-pulse',
       sync_pending: 'bg-amber-500 animate-pulse',
       init: 'bg-amber-500',
       down: 'bg-red-500',
@@ -75,12 +70,6 @@ export default function OfflineIndicator({
             <span className="truncate">{fullTitle}</span>
           </>
         )}
-        {mode === 'offline' && (
-          <>
-            <WifiOff className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{fullTitle}</span>
-          </>
-        )}
         {mode === 'sync_pending' && (
           <>
             <RefreshCw className="h-3.5 w-3.5 shrink-0" />
@@ -99,16 +88,14 @@ export default function OfflineIndicator({
   }
 
   const bannerColors = {
-    online: 'border-emerald-300/40 from-navy-900 via-navy-800 to-[#0e425e]',
-    offline: 'border-sky-400/40 from-navy-950 via-navy-900 to-medical-800',
-    sync_pending: 'border-amber-400/50 from-navy-900 via-[#2a2b4a] to-[#5a4211]',
-    init: 'border-amber-300/40 from-navy-900 to-navy-800',
-    down: 'border-red-300/40 from-navy-900 to-red-950',
+    online: 'border-emerald-400/30 from-[#091830] via-[#0c2444] to-[#0a3650]',
+    sync_pending: 'border-amber-400/40 from-[#161c36] via-[#272744] to-[#4a3812]',
+    init: 'border-amber-300/30 from-[#0d182d] to-[#122645]',
+    down: 'border-red-400/30 from-[#1a1024] to-[#3f121e]',
   }[mode];
 
   const pillColors = {
     online: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40',
-    offline: 'bg-sky-500/20 text-sky-200 border-sky-400/40',
     sync_pending: 'bg-amber-500/25 text-amber-200 border-amber-400/40',
     init: 'bg-amber-500/20 text-amber-200 border-amber-400/30',
     down: 'bg-red-500/20 text-red-200 border-red-400/30',
@@ -116,7 +103,6 @@ export default function OfflineIndicator({
 
   const pillLabel = {
     online: t('status.onlineConnected'),
-    offline: t('status.offlineLocalAi'),
     sync_pending: t('status.syncPending'),
     init: t('status.initializing'),
     down: t('status.serviceOffline'),
@@ -124,7 +110,6 @@ export default function OfflineIndicator({
 
   const heading = {
     online: t('status.bannerOnlineTitle'),
-    offline: t('status.bannerOfflineTitle'),
     sync_pending: t('status.bannerSyncTitle', { count: pendingSyncCount }),
     init: t('status.initializing'),
     down: t('status.serviceOffline'),
@@ -138,8 +123,7 @@ export default function OfflineIndicator({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-cyan-300">
-            {mode === 'online' && <Wifi className="h-5 w-5 text-emerald-300" />}
-            {mode === 'offline' && <WifiOff className="h-5 w-5 text-sky-300" />}
+            {mode === 'online' && <Cloud className="h-5 w-5 text-emerald-300" />}
             {mode === 'sync_pending' && <RefreshCw className="h-5 w-5 text-amber-300" />}
             {(mode === 'init' || mode === 'down') && <AlertTriangle className="h-5 w-5 text-amber-300" />}
           </div>

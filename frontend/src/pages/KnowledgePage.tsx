@@ -7,7 +7,7 @@ import {
   ScanSearch,
   CheckCircle2,
   AlertTriangle,
-  WifiOff,
+  Cloud,
 } from 'lucide-react';
 import { fetchKnowledgeCentre, assessConditionInput } from '../services/api';
 import { getLocalizedCategory } from '../i18n';
@@ -47,7 +47,7 @@ export default function KnowledgePage() {
         if (active) setData(res);
       })
       .catch((err) => {
-        if (active) setError(err.message || 'Unable to load offline knowledge centre.');
+        if (active) setError(err.message || 'Unable to load skin knowledge centre.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -112,7 +112,7 @@ export default function KnowledgePage() {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-extrabold text-navy-900">{t('knowledge.title')}</h1>
             <Badge variant="success">
-              <WifiOff className="h-3 w-3" />
+              <Cloud className="h-3 w-3" />
               {t('knowledge.offlineBadge')}
             </Badge>
           </div>
@@ -134,16 +134,16 @@ export default function KnowledgePage() {
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>
-              {data.ui?.offline_assess_title || 'Offline Skin Condition & Symptom Guide (All 65 Conditions)'}
+              {data.ui?.offline_assess_title || 'AI Skin Condition & Symptom Guide (All 65 Conditions)'}
             </CardTitle>
             <Badge variant="success">
-              <WifiOff className="h-3 w-3" />
+              <Cloud className="h-3 w-3" />
               {t('knowledge.offlineBadge')}
             </Badge>
           </div>
           <CardDescription>
             {data.ui?.offline_assess_desc ||
-              'Type any skin disease name or symptom in your own language to understand its meaning, symptoms, causes, and safe next steps — works 100% offline.'}
+              'Type any skin disease name or symptom in your own language to understand its meaning, symptoms, causes, and safe next steps.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

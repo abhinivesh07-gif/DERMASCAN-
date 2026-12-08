@@ -13,6 +13,8 @@ import {
   Bot,
   UserCircle2,
   BookOpen,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import logoSvg from '../assets/logo.svg';
 import OfflineIndicator from './OfflineIndicator';
@@ -27,6 +29,35 @@ export default function Layout({
 }) {
   const { t } = useTranslation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('dermascan_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    try {
+      localStorage.setItem('dermascan_theme', next);
+    } catch {
+      // ignore storage restriction
+    }
+    const root = document.documentElement;
+    if (next === 'dark') {
+      root.classList.add('dark');
+      root.setAttribute('data-theme', 'dark');
+    } else {
+      root.classList.remove('dark');
+      root.setAttribute('data-theme', 'light');
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', next === 'dark' ? '#060b16' : '#0b2545');
+    }
+  };
 
   const navItems = [
     { to: '/', label: t('nav.home'), icon: Home, end: true },
@@ -39,9 +70,9 @@ export default function Layout({
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f4f8fc] overflow-x-clip">
+    <div className="min-h-screen flex flex-col app-shell-bg overflow-x-clip">
       {/* Top Navigation Header — fixed uniform height & zero overflow across all 14 scripts */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur app-header">
         <div className="mx-auto flex h-[68px] max-w-[1560px] items-center justify-between gap-2 px-3 sm:px-5">
           {/* Start Zone: Brand Logo + Name */}
           <Link to="/" className="flex items-center gap-2 shrink-0 min-w-0 group">
@@ -86,8 +117,22 @@ export default function Layout({
             ))}
           </nav>
 
-          {/* End Zone: Language Selector + Hybrid Status Pill + Account + Responsive Drawer Toggle */}
+          {/* End Zone: Theme Toggle + Language Selector + Online Status Pill + Account + Drawer Toggle */}
           <div className="flex items-center justify-end gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-navy-900 hover:border-medical-300 hover:bg-medical-50 transition-colors"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4 text-amber-300" />
+              ) : (
+                <Moon className="h-4 w-4 text-medical-600" />
+              )}
+            </button>
+
             <LanguageSelector compact />
 
             <Link

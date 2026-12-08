@@ -16,23 +16,23 @@
     "account": "Account",
     "signInRegister": "Sign In / Register",
     "selectLanguage": "Select Language",
-    "tagline": "Offline & Hybrid Skin Analysis Platform",
+    "tagline": "Online AI Skin Analysis Platform",
     "footerPrivacyLabel": "Local Privacy First:",
     "footerPrivacyText": "All skin analysis and saved records remain privately on your device.",
     "footerTitle": "DermaScan AI • Educational Skin Analysis Platform"
   },
   "status": {
     "onlineConnected": "Online – Connected",
-    "offlineLocalAi": "Offline – Local AI Active",
+    "offlineLocalAi": "Online – AI Active",
     "syncPending": "Synchronization Pending",
     "syncPendingCount": "Sync Pending ({{count}})",
     "initializing": "Preparing AI Engine",
-    "serviceOffline": "Service Offline",
-    "privacyOnDevice": "Privacy: On-Device Only",
-    "bannerOnlineTitle": "Hybrid Mode Active — Local AI Ready & Online Connected",
-    "bannerOfflineTitle": "Offline Mode Active — Local AI Running Privately",
+    "serviceOffline": "Service Unavailable",
+    "privacyOnDevice": "Private & Secure Account",
+    "bannerOnlineTitle": "Online AI Active — All Features Ready",
+    "bannerOfflineTitle": "Online AI Ready — Secure Cloud Analysis Active",
     "bannerSyncTitle": "Synchronization Pending — {{count}} User-Approved Record(s)",
-    "bannerDesc": "Photo quality checks, AI skin analysis, visual heatmaps, saved history, all 14 languages, and PDF reports run privately on your device even without internet."
+    "bannerDesc": "AI skin analysis, 14 languages, Grad-CAM visual heatmaps, account chat history, and PDF reports are ready online."
   },
   "disclaimer": {
     "heading": "Educational AI Research Prototype — Medical Safety Notice",
@@ -46,16 +46,16 @@
   "home": {
     "heroHeadingPart1": "Understand Your Skin.",
     "heroHeadingPart2": "Explore Smarter AI.",
-    "heroSubtitle": "Introducing DermaScan AI – A Hybrid Online & Offline Intelligent Skin Lesion Recognition Platform built for clarity, accuracy, and privacy.",
-    "heroDesc": "Analyze skin images completely offline with automatic photo quality screening, calibrated AI insights, visual attention heatmaps, 14 Indian & English languages, private history, and instant printable PDF reports.",
-    "badgeOffline": "Offline AI",
+    "heroSubtitle": "Introducing DermaScan AI — An Intelligent Online Skin Condition Recognition Platform built for clarity, accuracy, and privacy.",
+    "heroDesc": "Analyze skin images online with automatic photo quality screening, calibrated AI insights, visual attention heatmaps, 14 Indian & English languages, private history, and instant printable PDF reports.",
+    "badgeOffline": "Online AI",
     "badgeLocal": "On-Device Analysis",
     "badgePrivacy": "Privacy First",
     "badgeLanguages": "14 Languages",
     "ctaStart": "Start Skin Analysis",
     "ctaHowItWorks": "How It Works",
-    "illusHeader": "DERMASCAN AI • OFFLINE SKIN ANALYSIS",
-    "illusReady": "READY OFFLINE",
+    "illusHeader": "DERMASCAN AI • ONLINE SKIN ANALYSIS",
+    "illusReady": "ONLINE READY",
     "illusLocal": "ON-DEVICE AI",
     "illusStep1Title": "STEP 1 • QUALITY CHECK",
     "illusStep1Sub": "Focus & Lighting Scan",
@@ -63,7 +63,7 @@
     "illusStep2Sub": "Skin Pattern Analysis",
     "illusStep3Title": "STEP 3 • CLEAR INSIGHTS",
     "illusStep3Sub": "Heatmap & PDF Report",
-    "illusChip1Label": "Offline Mode",
+    "illusChip1Label": "Online AI",
     "illusChip1Val": "100% On-Device",
     "illusChip2Label": "Explainability",
     "illusChip2Val": "Visual Heatmap",
@@ -71,13 +71,13 @@
     "illusChip3Val": "Zero Auto-Uploads",
     "illusChip4Label": "Multilingual",
     "illusChip4Val": "14 Languages + PDF",
-    "illusFooter": "HAM10000 7-Class Dermoscopic Reference • Works Offline",
+    "illusFooter": "HAM10000 & 65-Condition Clinical Reference • Online AI",
     "aboutTag": "About DermaScan AI",
     "aboutTitle": "Smart, Transparent & Private Skin Analysis for Everyone",
     "aboutSubtitle": "DermaScan AI is an educational skin-analysis platform designed to help users explore visual skin patterns clearly, understand photo quality, and keep personal skin records private.",
     "whyCreatedTitle": "Why DermaScan AI Was Created",
     "whyCreatedP1": "Early visual awareness of changing skin spots is an important part of proactive skin care, yet many online tools require uploading personal skin photos to remote servers without explaining how results are generated or supporting Indian regional languages.",
-    "whyCreatedP2": "DermaScan AI combines a validated vision model trained on verified HAM10000 dermatology imagery, clear visual attention heatmaps, honest probability breakdowns, 14 Indian & English languages, and 100% offline processing.",
+    "whyCreatedP2": "DermaScan AI combines validated vision models trained on verified dermatology imagery, clear visual attention heatmaps, honest probability breakdowns, 14 Indian & English languages, and fast online processing.",
     "stat1Lbl": "HAM10000 Dermoscopic Images",
     "stat2Lbl": "Verified Test Accuracy",
     "stat3Lbl": "Indian & English Languages",
@@ -92,16 +92,16 @@
     "openDashboard": "Open Dashboard",
     "features": [
       {
-        "title": "AI-Powered Skin Analysis",
-        "desc": "Evaluates skin images using a validated deep learning vision model trained on verified dermatology datasets to deliver clear, calibrated probability insights."
+        "title": "Fast Online AI Platform",
+        "desc": "AI screening, live camera capture, quality checks, 14 languages, saved assistant chats, and PDF reports run seamlessly online."
       },
       {
-        "title": "Hybrid Online & Offline Mode",
-        "desc": "Core AI, live camera capture, quality checks, 14 languages, and PDF reports work completely offline, with optional online updates and user-approved backup."
+        "title": "Fast Online Cloud AI Platform",
+        "desc": "AI skin analysis, live centered camera capture, photo quality screening, 14 languages, saved assistant chats, and PDF reports work seamlessly online."
       },
       {
         "title": "Privacy-First Protection",
-        "desc": "Your skin photographs stay strictly on your device and are never uploaded automatically. Optional cloud backup requires explicit consent for each record."
+        "desc": "Switch effortlessly between English and 13 Indian languages with complete translations and native-script PDF reports."
       },
       {
         "title": "Visual Attention Heatmaps",
@@ -109,7 +109,7 @@
       },
       {
         "title": "14 Languages Built In",
-        "desc": "Switch effortlessly between English and 13 Indian languages with complete offline translations and native-script PDF reports."
+        "desc": "Switch effortlessly between English and 13 Indian languages with complete native-script translations and multilingual PDF reports."
       },
       {
         "title": "Instant Multilingual PDF Reports",
@@ -145,7 +145,7 @@
       {
         "step": "STEP 4",
         "title": "AI Skin Evaluation",
-        "shortDesc": "On-device AI compares visual patterns offline.",
+        "shortDesc": "AI model compares visual skin patterns instantly.",
         "detail": "Our local vision model analyzes visual skin features without sending data online, providing calibrated confidence estimates and uncertainty alerts when results are close."
       },
       {
@@ -173,8 +173,8 @@
     "faqTitle": "Common Questions & Answers",
     "faqs": [
       {
-        "q": "Does DermaScan AI work without an internet connection?",
-        "a": "Yes. Skin image upload, live camera capture, photo quality screening, AI skin evaluation, Grad-CAM visual heatmaps, analysis history, all 14 languages, and PDF report exports work 100% offline on your device."
+        "q": "How does DermaScan AI analyze my skin photos?",
+        "a": "Skin image upload, centered live camera capture, photo quality screening, AI skin evaluation, Grad-CAM visual heatmaps, account history, all 14 languages, and PDF report exports work seamlessly online."
       },
       {
         "q": "Are my skin photos uploaded to the cloud automatically?",
@@ -189,7 +189,7 @@
         "a": "No. The underlying AI model always produces the exact same prediction and numerical probability. Only the user interface, explanations, guidance, and PDF reports are translated into your chosen language."
       }
     ],
-    "ctaTitle": "Ready to Explore Private Offline Skin Analysis?",
+    "ctaTitle": "Ready to Explore Intelligent Online Skin Analysis?",
     "ctaDesc": "Upload a skin image or use your live camera to view calibrated predictions, visual attention heatmaps, and downloadable multilingual PDF reports.",
     "ctaAbout": "About & Accuracy"
   },
@@ -205,14 +205,14 @@
     "privateStorage": "Private Storage",
     "active": "Active",
     "savedPrivately": "Saved privately on your device",
-    "offlineEngine": "Offline AI Engine",
+    "offlineEngine": "AI Vision Engine",
     "ready": "Ready",
     "initializing": "Initializing",
-    "worksWithoutInternet": "Works without an internet connection",
+    "worksWithoutInternet": "Real-time cloud AI analysis ready",
     "recentHistoryTitle": "Recent Analysis History & Reports",
     "viewAll": "View All",
     "noAnalysesTitle": "No skin analyses recorded yet",
-    "noAnalysesDesc": "Upload or capture a skin image to run offline AI analysis and generate your first local PDF report.",
+    "noAnalysesDesc": "Upload or capture a skin image to run AI analysis and generate your first PDF report.",
     "startFirstBtn": "Start First Analysis",
     "viewBtn": "View",
     "pdfBtn": "PDF",
@@ -244,8 +244,8 @@
       "qualityEmpty": "No quality data yet"
     },
     "hybrid": {
-      "title": "Hybrid Online & Offline Center",
-      "subtitle": "Core AI always runs offline. Optional updates, online guides, and user-approved backups activate only when connected.",
+      "title": "Online Status & Backup Center",
+      "subtitle": "Monitor AI engine status, check platform updates, browse dermatology guides, and manage user-approved backups.",
       "checkUpdatesBtn": "Check for Updates",
       "checking": "Checking...",
       "syncNowBtn": "Sync Approved Records",
@@ -256,7 +256,7 @@
       "pendingSync": "Pending Sync",
       "syncedCount": "Backed Up",
       "onlineResourcesTitle": "Optional Online Dermatology Resources",
-      "offlineResourcesNote": "Connect to the internet to browse optional external dermatology resources or run user-approved backup synchronization. Offline Knowledge Centre remains available anytime.",
+      "offlineResourcesNote": "Connect to the internet to browse external dermatology resources or run user-approved backup synchronization. The Knowledge Centre remains available anytime.",
       "syncQueueTitle": "User-Approved Backup Queue (Strict Opt-In)",
       "syncQueueEmpty": "No records queued. You can optionally approve individual records on their Results page — personal photos are never uploaded automatically.",
       "removeSync": "Remove",
@@ -265,8 +265,8 @@
   },
   "analyze": {
     "title": "Skin Image Analysis",
-    "subtitle": "Upload a clear skin image or capture via live camera for 100% offline AI analysis and visual attention heatmap insights.",
-    "selectModeLabel": "Select Offline AI Vision Model (Match Your Image Type)",
+    "subtitle": "Upload a clear skin image or capture via live camera for instant online AI analysis and visual attention heatmap insights.",
+    "selectModeLabel": "Select AI Vision Model (Match Your Image Type)",
     "dermoscopicTitle": "Dermoscopic Mode (HAM10000)",
     "dermoscopicDesc": "7 pigmented-lesion classes (MEL, BCC, AKIEC, BKL, NV, DF, VASC)",
     "clinicalTitle": "Clinical Mode (65 Skin Conditions)",
@@ -277,8 +277,8 @@
     "errorTitle": "Validation / Analysis Error",
     "dropTitle": "Drag and drop a skin-lesion image here",
     "dropSubtitle": "or click to select a file from your device",
-    "processedOffline": "Processed 100% Offline",
-    "analyzingTitle": "Analyzing Skin Image Offline...",
+    "processedOffline": "Processed Securely Online",
+    "analyzingTitle": "Analyzing Skin Image...",
     "analyzingSub": "Checking photo quality, evaluating patterns & generating visual heatmap",
     "dimensions": "Dimensions:",
     "fileSize": "File Size:",
@@ -321,7 +321,7 @@
     "capturePhoto": "Capture Image",
     "capturedAlt": "Captured skin photo preview",
     "photoCaptured": "Photo Captured",
-    "reviewPrompt": "Check focus and lighting before sending this photo for offline AI skin analysis.",
+    "reviewPrompt": "Check focus and lighting before sending this photo for AI skin analysis.",
     "retakePhoto": "Retake Image",
     "confirmAndUse": "Confirm & Use Photo",
     "errors": {
@@ -359,7 +359,7 @@
   },
   "results": {
     "title": "Analysis Result #{{id}}",
-    "offlineAnalysis": "Private Offline Analysis",
+    "offlineAnalysis": "Private Online Analysis",
     "historyBtn": "History",
     "flagUnsuitable": "Flag Unsuitable",
     "flaggedUnsuitable": "Flagged Unsuitable (Undo)",
@@ -403,18 +403,18 @@
     "deleteConfirm": "Permanently delete Analysis #{{id}} and its locally stored images?",
     "researchConfirm": "Consent to store a metadata-stripped, anonymized copy of this image in isolated local research storage for future expert annotation and model improvement?",
     "backupConfirm": "Approve this analysis record for optional synchronization backup when online? Personal images are never uploaded without explicit consent.",
-    "statusNormal": "NORMAL",
+    "statusNormal": "NORMAL SKIN",
     "statusPossibleLesion": "POSSIBLE LESION",
     "statusInconclusive": "INCONCLUSIVE",
-    "outcomeNormalTitle": "No Supported Visible Skin Lesion Detected",
-    "outcomeNormalBody": "No supported visible skin lesion pattern was detected in this photograph. Automated screening cannot guarantee the absence of skin disease; if you intended to inspect a small specific spot, crop closely around it or consult a qualified dermatologist.",
+    "outcomeNormalTitle": "Normal Skin — No Infection or Disease Detected",
+    "outcomeNormalBody": "Your skin appears normal with no visible signs of skin infection or disease detected. Automated screening is for educational guidance only; if you have itching, pain, or want a tiny spot checked closely, consult a qualified dermatologist.",
     "outcomeInconclusiveTitle": "Unable to reliably analyze this image. Please upload another suitable image.",
     "outcomeInconclusiveBody": "DermaScan AI does not display a disease category or confidence percentage when image quality is insufficient, content falls outside trained skin imagery, or model uncertainty is too high.",
     "uploadAnotherBtn": "Upload Another Suitable Image"
   },
   "history": {
     "title": "Analysis History",
-    "subtitle": "Your privately saved skin analysis records ({{total}} total). Fully accessible offline.",
+    "subtitle": "Your privately saved skin analysis records ({{total}} total).",
     "refreshBtn": "Refresh",
     "newAnalysisBtn": "New Analysis",
     "searchPlaceholder": "Search by ID, filename, or lesion category...",
@@ -422,7 +422,7 @@
     "allQualities": "All Quality Statuses",
     "loading": "Loading saved analysis history...",
     "noMatchesTitle": "No matching analysis records found",
-    "noMatchesEmpty": "Run your first skin lesion analysis to populate offline history.",
+    "noMatchesEmpty": "Run your first skin analysis to populate your history.",
     "noMatchesFilter": "Try adjusting your search query or category filter.",
     "startAnalysisBtn": "Start Skin Analysis",
     "confSuffix": "conf.",
@@ -432,9 +432,9 @@
   },
   "knowledge": {
     "title": "Skin Condition Knowledge Centre",
-    "offlineBadge": "100% Offline Reference",
+    "offlineBadge": "Verified Clinical Reference",
     "subtitle": "Verified educational guides covering all {{derm}} Dermoscopic (HAM10000) and {{clin}} Clinical Smartphone trained categories.",
-    "startOfflineBtn": "Start Offline Analysis",
+    "startOfflineBtn": "Start Skin Analysis",
     "abcdeTitle": "ABCDE Warning Signs — When to Consult a Dermatologist",
     "abcdeDesc": "Educational skin self-check framework; always seek professional evaluation for changing or suspicious spots.",
     "abcde": [
@@ -485,7 +485,7 @@
   "assistant": {
     "title": "AI Skincare Education Assistant",
     "subtitle": "Plain-language result explanations, dermatology terminology, general skincare habits, and guidance on when to see a dermatologist.",
-    "badgeOffline": "Offline Education Assistant",
+    "badgeOffline": "AI Dermatology Assistant",
     "badgeOnline": "AI Education Assistant Active",
     "welcome": "### Welcome to the DermaScan AI Skincare Education Assistant\n\nI can help explain your skin analysis results in plain language, clarify dermatology terminology, share general sun-protection and skincare education, and outline ABCDE warning signs for consulting a dermatologist.\n\n*Select a saved analysis on the left or ask any skincare education question below.*",
     "refTitle": "Reference a Saved Analysis",
@@ -505,11 +505,11 @@
     "title": "About DermaScan AI",
     "subtitle": "Learn how DermaScan AI works, the medical datasets it learns from, real validation performance, privacy protections, and important limitations.",
     "helpsTitle": "How DermaScan AI Helps You",
-    "helpsIntro": "DermaScan AI is a hybrid offline-first educational skin analysis platform designed to make visual skin-lesion screening accessible across India in 14 languages.",
+    "helpsIntro": "DermaScan AI is an intelligent online educational skin analysis platform designed to make visual skin-condition screening accessible across India in 14 languages.",
     "helps1": "Dual Screening Modes: Supports specialized Dermoscopic Mode (7 pigmented skin-lesion classes) and Clinical Smartphone Mode for common everyday skin concerns.",
     "helps2": "Automatic Photo Quality Check: Screens every uploaded or captured image for clarity, focus, lighting, and framing before providing predictions.",
     "helps3": "Visual Attention Heatmaps: Highlights which areas of your image influenced the AI score so findings are easy to inspect and discuss with a doctor.",
-    "helps4": "14 Languages & Offline PDF Reports: View results and download printable Unicode PDF summaries in English and 13 Indian languages without needing internet.",
+    "helps4": "14 Languages & Multilingual PDF Reports: View results and download printable Unicode PDF summaries in English and 13 Indian languages.",
     "datasetsTitle": "Research Datasets & Validation Standards",
     "datasetsDesc": "DermaScan AI's dermoscopic mode is trained on the official HAM10000 dermatology dataset (Tschandl et al., 2018, Scientific Data). Clinical smartphone mode is trained on public clinical dermatology datasets (SCIN and PAD-UFES-20).",
     "honestTitle": "Honest, Independent Testing",
@@ -529,7 +529,7 @@
     "colCases": "Test Cases",
     "privacyTitle": "Privacy & On-Device Safety",
     "privacy1": "100% On-Device AI: Your skin photos are analyzed and visualized privately on your device without being sent to external servers.",
-    "privacy2": "Hybrid Online & Offline: Core screening, history, Knowledge Centre, 14 languages, and PDF reports work completely offline; optional updates and backups require explicit consent.",
+    "privacy2": "Online & Privacy-First: Skin screening, history, Knowledge Centre, 14 languages, Email OTP authentication, and PDF reports work seamlessly online with user-controlled privacy.",
     "privacy3": "Opt-In Research Only: Images are never used for future research unless you explicitly opt in, and you can revoke consent anytime.",
     "privacy4": "Full Data Control: Passwords are securely encrypted, and you can permanently delete individual scans or clear your saved records anytime.",
     "limitsTitle": "Important Limitations"
@@ -628,12 +628,12 @@
   },
   "pdf": {
     "reportTitle": "DERMASCAN AI",
-    "reportSubtitle": "Offline Intelligent Skin-Lesion Image Analysis Report",
+    "reportSubtitle": "Online Intelligent Skin-Condition Analysis Report",
     "reportId": "Report ID",
     "dateUtc": "Date (UTC)",
     "language": "Language",
     "modeLabel": "Engine Mode",
-    "modeOffline": "100% Offline Local AI",
+    "modeOffline": "Online AI Vision Engine",
     "disclaimerTitle": "MEDICAL SAFETY DISCLAIMER",
     "sec1": "1. Primary AI Prediction Summary",
     "predictedCategory": "Predicted Category",

@@ -43,12 +43,12 @@ from ml.personal_bot import BOT_DIR, SYSTEM_PROMPT, personal_bot_engine
 from ml.predict import lookup_category_info
 
 SUGGESTED_PROMPTS = [
-    "Explain my latest skin analysis result in simple terms",
-    "What are common symptoms and next steps for psoriasis or eczema?",
-    "What are the ABCDE warning signs of melanoma?",
-    "Write a short Python function to check if a number is prime",
-    "Explain why the sky is blue in simple terms",
-    "Give me 5 productivity tips for studying effectively",
+    "Explain my latest skin scan result in simple everyday words",
+    "What are the symptoms and next steps for psoriasis or eczema?",
+    "What are the ABCDE warning signs of skin cancer (melanoma)?",
+    "How do I recognize ringworm, shingles, or scabies simply?",
+    "How can I care for acne, dry skin, or daily sun protection (SPF)?",
+    "When should I see a dermatologist urgently for a rash or changing mole?",
 ]
 
 _PRESCRIPTION_PATTERNS = [

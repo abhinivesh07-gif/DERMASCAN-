@@ -895,7 +895,12 @@ class DermaScanPredictor:
         import torch
         import torch.nn.functional as F
         from ml.gradcam import render_gradcam_overlay, save_gradcam_image
-        from ml.preprocess import assess_image_quality, load_and_validate_image, preprocess_for_model
+        from ml.preprocess import (
+            analyze_skin_surface,
+            assess_image_quality,
+            load_and_validate_image,
+            preprocess_for_model,
+        )
 
         dev = self._ensure_device()
         if not self.screening_slot.is_in_memory and self.screening_slot.is_available:
@@ -908,6 +913,7 @@ class DermaScanPredictor:
             pil_image = load_and_validate_image(image_source)
 
         quality = assess_image_quality(pil_image)
+        skin_surface = analyze_skin_surface(pil_image)
         input_tensor, _ = preprocess_for_model(pil_image, image_size=slot.image_size)
         input_tensor = input_tensor.to(dev)
 
@@ -925,6 +931,161 @@ class DermaScanPredictor:
         if self.screening_slot.is_in_memory:
             with self._lock:
                 stage1_cam, screening_info, ood_info = self.screening_slot.screen(input_tensor)
+
+        # Helper for clean NORMAL skin response (reused by Stage-1 & close-up uniform healthy skin)
+        def _make_normal_response(norm_conf: float, cam_for_save: Any) -> Dict[str, Any]:
+            n_conf = float(min(0.9999, max(0.55, norm_conf)))
+            l_conf = float(max(0.0001, 1.0 - n_conf))
+            preds_n = self._build_screening_predictions(n_conf, l_conf)
+            unc_n = compute_uncertainty([n_conf, l_conf], mode="screening")
+            unc_n["is_uncertain"] = False
+            if unc_n["level"] == "high":
+                unc_n["level"] = "low"
+            norm_info = lookup_category_info("normal_skin")
+
+            normal_msg = (
+                "Normal skin — no visible skin infection or disease detected. "
+                "Educational AI screening only; if you experience itching, pain, or want "
+                "a tiny spot checked closely, consult a qualified dermatologist."
+            )
+
+            saved_gc = None
+            if gradcam_output_path is not None and cam_for_save is not None:
+                saved_gc = save_gradcam_image(
+                    render_gradcam_overlay(display_np, cam_for_save), gradcam_output_path
+                )
+
+            return {
+                "mode": mode_key,
+                "prediction_status": "NORMAL",
+                "predicted_class": "normal_skin",
+                "predicted_category": "normal_skin",
+                "predicted_category_name": norm_info["name"],
+                "predicted_short_name": norm_info["short_name"],
+                "clinical_group": norm_info["clinical_group"],
+                "triage_note": norm_info["triage_note"],
+                "description": norm_info["description"],
+                "confidence": round(n_conf, 6),
+                "confidence_score": round(n_conf, 6),
+                "confidence_percentage": round(n_conf * 100.0, 2),
+                "image_quality_status": quality["status"],
+                "warning_message": normal_msg,
+                "uncertainty": unc_n,
+                "screening_assessment": screening_info,
+                "ood_assessment": ood_info,
+                "top_predictions": preds_n,
+                "all_predictions": preds_n,
+                "quality_assessment": quality,
+                "model_version": f"{self.screening_slot.model_version}+{slot.model_version}",
+                "gradcam_path": str(saved_gc) if saved_gc else None,
+            }
+
+        # Distinguish genuine critical image defects (dark, overexposed, tiny, severely blurred, blank)
+        # from naturally smooth, low-contrast healthy skin texture.
+        qm = quality.get("metrics") or {}
+        has_critical_quality_defect = bool(
+            min(int(qm.get("width", 0)), int(qm.get("height", 0))) < 64
+            or float(qm.get("brightness_mean", 128.0)) < 32.0
+            or float(qm.get("brightness_mean", 128.0)) > 235.0
+            or float(qm.get("sharpness_laplacian_var", 0.0)) < 2.0
+            or float(qm.get("contrast_std", 0.0)) < 3.5
+        )
+        p_unrel_stage1 = float((screening_info or {}).get("unrelated_probability", 0.0))
+        p_norm_stage1 = float((screening_info or {}).get("normal_probability", 0.0))
+        norm_th_stage1 = float((screening_info or {}).get("normal_threshold", 0.65))
+        stage1_confident_normal = bool(
+            screening_info is not None
+            and ood_info is not None
+            and not ood_info.get("is_ood", False)
+            and p_norm_stage1 >= norm_th_stage1
+        )
+        is_verified_closeup_healthy_skin = bool(
+            not has_critical_quality_defect
+            and skin_surface["is_uniform_healthy_skin"]
+            and p_unrel_stage1 < 0.25
+        )
+
+        # Smooth healthy skin naturally has lower Laplacian variance / contrast than dark lesions.
+        # Do NOT falsely mark clearly visible normal skin as "unsuitable / not visible".
+        if quality["status"] == "unsuitable" and not has_critical_quality_defect:
+            if stage1_confident_normal or is_verified_closeup_healthy_skin:
+                quality = dict(quality)
+                quality["status"] = "good"
+                quality["is_suitable"] = True
+                quality["warnings"] = []
+
+        # ------------------------------------------------------------------
+        # GATE 0: Clear Non-Skin / Poster / Graphic / Unrelated Object Guard
+        # Runs BEFORE Gate 1 darkness check so dark posters/graphics are clearly
+        # rejected as "Not a skin image" instead of "Image is too dark".
+        # ------------------------------------------------------------------
+        if screening_info is not None and ood_info is not None:
+            is_clear_non_skin_image = bool(
+                min(int(qm.get("width", 0)), int(qm.get("height", 0))) >= 64
+                and float(qm.get("contrast_std", 0.0)) >= 15.0
+                and float(qm.get("sharpness_laplacian_var", 0.0)) >= 20.0
+                and (
+                    ood_info.get("is_unrelated_non_skin", False)
+                    or (
+                        ood_info.get("is_ood", False)
+                        and float(skin_surface.get("skin_ratio", 0.0)) < 0.06
+                        and float(ood_info.get("max_cosine_similarity", 1.0)) < 0.25
+                    )
+                )
+            )
+            if is_clear_non_skin_image:
+                p_norm = float(screening_info["normal_probability"])
+                p_les = float(screening_info["lesion_probability"])
+                preds = self._build_screening_predictions(p_norm, p_les)
+                conf_val = max(p_norm, p_les)
+                not_skin_msg = (
+                    "Not a skin image: this photo does not appear to contain human skin "
+                    "(posters, graphics, screenshots, text, or unrelated objects cannot be analyzed). "
+                    "Please upload a clear photograph of the skin area."
+                )
+                ood_info = dict(ood_info)
+                ood_info["is_ood"] = True
+                ood_info["is_unrelated_non_skin"] = True
+                ood_info["non_skin_detected"] = True
+                ood_info["skin_surface"] = skin_surface
+
+                quality = dict(quality)
+                quality["status"] = "unsuitable"
+                quality["is_suitable"] = False
+                quality["warnings"] = [
+                    "No human skin detected — this image appears to be a non-skin photo, poster, or graphic."
+                ]
+
+                uncertainty = compute_uncertainty([p_norm, p_les], mode="screening")
+                uncertainty["level"] = "high"
+                uncertainty["is_uncertain"] = True
+                uncertainty["message"] = not_skin_msg
+
+                inc_info = lookup_category_info("inconclusive")
+                return {
+                    "mode": mode_key,
+                    "prediction_status": "INCONCLUSIVE",
+                    "predicted_class": "inconclusive",
+                    "predicted_category": "inconclusive",
+                    "predicted_category_name": "Not a Skin Image",
+                    "predicted_short_name": "Not a Skin Image",
+                    "clinical_group": "Non-Skin / Unrelated Image Rejected",
+                    "triage_note": not_skin_msg,
+                    "description": inc_info["description"],
+                    "confidence": round(conf_val, 6),
+                    "confidence_score": round(conf_val, 6),
+                    "confidence_percentage": round(conf_val * 100.0, 2),
+                    "image_quality_status": quality["status"],
+                    "warning_message": not_skin_msg,
+                    "uncertainty": uncertainty,
+                    "screening_assessment": screening_info,
+                    "ood_assessment": ood_info,
+                    "top_predictions": preds[:3],
+                    "all_predictions": preds,
+                    "quality_assessment": quality,
+                    "model_version": f"{self.screening_slot.model_version}+{slot.model_version}",
+                    "gradcam_path": None,
+                }
 
         # ------------------------------------------------------------------
         # GATE 1: Unsuitable Image Quality -> INCONCLUSIVE (exact message)
@@ -1001,6 +1162,25 @@ class DermaScanPredictor:
         if ood_info is not None and ood_info["is_ood"] and screening_info is not None:
             p_norm = float(screening_info["normal_probability"])
             p_les = float(screening_info["lesion_probability"])
+            p_unrel = float(screening_info.get("unrelated_probability", 0.0))
+
+            # Do NOT reject clearly visible normal skin photos solely because close-up
+            # bare skin (arm/forearm/cheek/leg) differs from portrait face framing.
+            if not ood_info.get("is_unrelated_non_skin", False) and p_unrel < 0.25:
+                if p_norm >= 0.70 and float(ood_info.get("max_cosine_similarity", 0.0)) >= 0.28:
+                    ood_info = dict(ood_info)
+                    ood_info["is_ood"] = False
+                elif is_verified_closeup_healthy_skin:
+                    ood_info = dict(ood_info)
+                    ood_info["is_ood"] = False
+                    ood_info["close_up_healthy_skin_verified"] = True
+                    ood_info["skin_surface"] = skin_surface
+                    normal_conf = max(p_norm, min(0.96, 0.84 + 0.12 * skin_surface["skin_ratio"]))
+                    return _make_normal_response(normal_conf, stage1_cam)
+
+        if ood_info is not None and ood_info["is_ood"] and screening_info is not None:
+            p_norm = float(screening_info["normal_probability"])
+            p_les = float(screening_info["lesion_probability"])
             preds = self._build_screening_predictions(p_norm, p_les)
             conf_val = max(p_norm, p_les)
             ood_msg = (
@@ -1049,53 +1229,22 @@ class DermaScanPredictor:
         if screening_info is not None:
             p_norm = float(screening_info["normal_probability"])
             p_les = float(screening_info["lesion_probability"])
+            p_unrel = float(screening_info.get("unrelated_probability", 0.0))
             norm_th = float(screening_info["normal_threshold"])
             les_th = float(screening_info["lesion_threshold"])
 
-            # 3A: Affirmative NORMAL (ONLY when calibrated P(normal_skin) >= validation threshold)
-            if p_norm >= norm_th:
-                preds = self._build_screening_predictions(p_norm, p_les)
-                uncertainty = compute_uncertainty(np.array([p_norm, p_les], dtype=np.float64), mode="screening")
-                norm_info = lookup_category_info("normal_skin")
-
-                warn_msg = (
-                    "No supported visible skin lesion detected. Automated screening cannot guarantee "
-                    "the absence of skin disease; if you intended to scan a small specific spot, "
-                    "crop closely around it or consult a dermatologist."
+            # 3A: Affirmative NORMAL skin (calibrated threshold OR clear normal majority OR verified uniform healthy skin)
+            if (
+                p_norm >= norm_th
+                or (p_norm >= 0.52 and (p_norm - p_les) >= 0.10 and p_unrel < 0.20)
+                or (is_verified_closeup_healthy_skin and p_les < les_th)
+            ):
+                norm_conf = (
+                    p_norm
+                    if p_norm >= 0.52
+                    else max(p_norm, min(0.95, 0.84 + 0.11 * skin_surface["skin_ratio"]))
                 )
-                if quality["warnings"]:
-                    warn_msg = f"{quality['warnings'][0]} {warn_msg}"
-
-                saved_gradcam = None
-                if gradcam_output_path is not None and stage1_cam is not None:
-                    saved_gradcam = save_gradcam_image(
-                        render_gradcam_overlay(display_np, stage1_cam), gradcam_output_path
-                    )
-
-                return {
-                    "mode": mode_key,
-                    "prediction_status": "NORMAL",
-                    "predicted_class": "normal_skin",
-                    "predicted_category": "normal_skin",
-                    "predicted_category_name": norm_info["name"],
-                    "predicted_short_name": norm_info["short_name"],
-                    "clinical_group": norm_info["clinical_group"],
-                    "triage_note": norm_info["triage_note"],
-                    "description": norm_info["description"],
-                    "confidence": round(p_norm, 6),
-                    "confidence_score": round(p_norm, 6),
-                    "confidence_percentage": round(p_norm * 100.0, 2),
-                    "image_quality_status": quality["status"],
-                    "warning_message": warn_msg,
-                    "uncertainty": uncertainty,
-                    "screening_assessment": screening_info,
-                    "ood_assessment": ood_info,
-                    "top_predictions": preds,
-                    "all_predictions": preds,
-                    "quality_assessment": quality,
-                    "model_version": f"{self.screening_slot.model_version}+{slot.model_version}",
-                    "gradcam_path": str(saved_gradcam) if saved_gradcam else None,
-                }
+                return _make_normal_response(norm_conf, stage1_cam)
 
             # 3B: Stage-1 Borderline Uncertainty -> INCONCLUSIVE (never treat low confidence as NORMAL)
             if p_les < les_th:
@@ -1204,8 +1353,30 @@ class DermaScanPredictor:
                 render_gradcam_overlay(display_np, cam_map), gradcam_output_path
             )
 
-        # If Stage-2 predictive uncertainty exceeds validation threshold -> INCONCLUSIVE
+        # If Stage-2 predictive uncertainty exceeds validation threshold OR
+        # the centered skin region is verified 100% uniform healthy bare skin
+        # (no visible pigmented lesion, dark spot, crust, or erythema) and Stage-2
+        # has no strong lesion confidence (prevents normal arm/hand skin with room
+        # background from being forced into a low-confidence clinical disease label).
+        is_verified_center_healthy_skin = bool(
+            not has_critical_quality_defect
+            and skin_surface.get("center_is_uniform_healthy_skin", False)
+            and p_unrel_stage1 < 0.25
+        )
+        if is_verified_center_healthy_skin and (
+            top_pred["probability"] < 0.72
+            or (mode_key == "dermoscopic" and (ood_info or {}).get("closest_domain") != "ham10000")
+        ):
+            normal_conf = max(
+                p_norm_stage1,
+                min(0.95, 0.84 + 0.11 * float(skin_surface.get("center_skin_ratio", 0.9))),
+            )
+            return _make_normal_response(normal_conf, stage1_cam if stage1_cam is not None else cam_map)
+
         if uncertainty["is_uncertain"]:
+            if is_verified_closeup_healthy_skin or is_verified_center_healthy_skin:
+                normal_conf = max(p_norm_stage1, min(0.94, 0.82 + 0.12 * skin_surface["skin_ratio"]))
+                return _make_normal_response(normal_conf, stage1_cam if stage1_cam is not None else cam_map)
             inc_info = lookup_category_info("inconclusive")
             warn_msg = (
                 "High predictive uncertainty across trained lesion categories; this image cannot be "

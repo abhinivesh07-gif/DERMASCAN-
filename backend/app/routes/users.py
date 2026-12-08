@@ -27,6 +27,12 @@ from app.services.auth_service import (
     revoke_session_token,
     verify_password,
 )
+from app.services.otp_service import (
+    OtpError,
+    get_otp_provider_status,
+    issue_otp,
+    verify_otp_and_resolve_user,
+)
 
 router = APIRouter(tags=["Authentication & Local Users"])
 
@@ -44,6 +50,21 @@ class ForgotPasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     reset_token: str = Field(..., min_length=8, max_length=256)
     new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class OtpSendRequest(BaseModel):
+    channel: str = Field(default="email", description="'email'")
+    destination: str = Field(..., min_length=5, max_length=160)
+    purpose: str = Field(default="login", max_length=24)
+
+
+class OtpVerifyRequest(BaseModel):
+    channel: str = Field(default="email", description="'email'")
+    destination: str = Field(..., min_length=5, max_length=160)
+    code: str = Field(..., min_length=4, max_length=12)
+    purpose: str = Field(default="login", max_length=24)
+    username: Optional[str] = Field(default=None, max_length=64)
+    password: Optional[str] = Field(default=None, max_length=128)
 
 
 # --- Complete Authentication Endpoints (/api/auth/*) ---
@@ -137,6 +158,71 @@ def auth_reset_password(payload: ResetPasswordRequest, db: Session = Depends(get
         "status": "password_updated",
         "username": user.username,
         "message": "Password updated securely with bcrypt. You can now log in with your new password.",
+    }
+
+
+# --- Email & Mobile Number OTP Verification / Passwordless Auth Endpoints ---
+
+@router.get("/api/auth/otp/config")
+def auth_otp_config():
+    return get_otp_provider_status()
+
+
+@router.post("/api/auth/otp/send")
+def auth_otp_send(
+    payload: OtpSendRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
+    db: Session = Depends(get_db),
+):
+    current_uid: Optional[int] = None
+    if payload.purpose.strip().lower() == "verify":
+        user = resolve_user(db, user_id=x_user_id, authorization=authorization)
+        current_uid = user.id
+    try:
+        return issue_otp(
+            db=db,
+            channel=payload.channel,
+            destination=payload.destination,
+            purpose=payload.purpose,
+            user_id=current_uid,
+        )
+    except OtpError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@router.post("/api/auth/otp/verify")
+def auth_otp_verify(
+    payload: OtpVerifyRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
+    db: Session = Depends(get_db),
+):
+    current_user: Optional[User] = None
+    if payload.purpose.strip().lower() == "verify":
+        current_user = resolve_user(db, user_id=x_user_id, authorization=authorization)
+    try:
+        user, ch, dest = verify_otp_and_resolve_user(
+            db=db,
+            channel=payload.channel,
+            destination=payload.destination,
+            code=payload.code,
+            purpose=payload.purpose,
+            current_user=current_user,
+            username=payload.username,
+            password=payload.password,
+        )
+    except OtpError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+    return {
+        "status": "verified",
+        "verified_channel": ch,
+        "verified_destination": dest,
+        "access_token": create_session_token(user),
+        "token_type": "bearer",
+        "user": UserResponse.model_validate(user, from_attributes=True),
+        "message": f"Email verified successfully! Signed in as {user.username}.",
     }
 
 

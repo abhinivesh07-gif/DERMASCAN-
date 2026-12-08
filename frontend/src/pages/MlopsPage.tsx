@@ -161,7 +161,7 @@ export default function MlopsPage() {
       const mv = await triggerControlledRetrain({
         mode: retrainMode,
         epochs: Number(retrainEpochs),
-        notes: `Controlled offline fine-tune (${retrainEpochs} epochs)`,
+        notes: `Controlled fine-tune (${retrainEpochs} epochs)`,
       });
       flash(
         'success',
@@ -213,7 +213,7 @@ export default function MlopsPage() {
             <h1 className="text-2xl font-extrabold text-navy-900">
               Continuous Model Improvement &amp; Governance
             </h1>
-            <Badge variant="medical">Local Offline MLOps</Badge>
+            <Badge variant="medical">DermaScan AI MLOps</Badge>
           </div>
           <p className="text-sm text-slate-600">
             Explicit-consent anonymized research storage, expert annotation &amp; verification,
@@ -530,7 +530,7 @@ export default function MlopsPage() {
         <div className="space-y-5">
           <Card>
             <CardHeader>
-              <CardTitle>Controlled Offline Candidate Retraining (Zero Downtime)</CardTitle>
+              <CardTitle>Controlled Candidate Retraining (Zero Downtime)</CardTitle>
               <CardDescription>
                 Trains a new candidate checkpoint in the background while the active production model
                 continues serving predictions uninterrupted. Candidates are evaluated independently and

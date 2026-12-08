@@ -246,6 +246,335 @@
   -webkit-backdrop-filter: blur(14px);
 }
 
+.app-shell-bg {
+  background-color: #f4f8fc;
+}
+
+/* ==========================================================================
+   REALISTIC LUXURY MEDICAL DARK MODE (Default Theme, toggleable via header)
+   Deep midnight sapphire canvas, luminous glass hairline cards, high-contrast
+   soft-white typography, glowing medical cyan accents, zero visual glare.
+   ========================================================================== */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #060b16;
+  color: #e2e8f0;
+}
+
+html.dark .app-shell-bg {
+  background:
+    radial-gradient(ellipse 85% 42% at 50% -12%, rgba(14, 165, 233, 0.17), transparent 68%),
+    radial-gradient(ellipse 55% 35% at 88% 18%, rgba(6, 182, 212, 0.09), transparent 60%),
+    radial-gradient(ellipse 45% 35% at 10% 80%, rgba(59, 130, 246, 0.07), transparent 60%),
+    #060b16;
+}
+
+html.dark .app-header,
+html.dark header {
+  background-color: rgba(8, 14, 28, 0.84) !important;
+  border-color: rgba(148, 163, 184, 0.14) !important;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+}
+
+html.dark footer {
+  background-color: rgba(8, 14, 28, 0.92) !important;
+  border-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+html.dark .glass-panel {
+  background: rgba(13, 22, 41, 0.78);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+/* Elevated obsidian glass cards */
+html.dark .med-card,
+html.dark .med-card-hover,
+html.dark .bg-white,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90,
+html.dark .bg-white\/80 {
+  background-color: #0d1629 !important;
+  border-color: rgba(148, 163, 184, 0.15) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 12px 32px -10px rgba(0, 0, 0, 0.55);
+}
+
+html.dark .med-card-hover:hover {
+  border-color: rgba(56, 189, 248, 0.36) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 16px 36px -10px rgba(14, 165, 233, 0.2);
+}
+
+/* Nested / inset card panels */
+html.dark .bg-slate-50,
+html.dark .bg-slate-50\/60,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/80 {
+  background-color: #111d36 !important;
+}
+
+html.dark .bg-slate-100,
+html.dark .bg-slate-200 {
+  background-color: #162442 !important;
+}
+
+html.dark .bg-medical-50,
+html.dark .bg-medical-50\/80,
+html.dark .bg-medical-50\/75,
+html.dark .bg-medical-50\/70,
+html.dark .bg-medical-50\/60,
+html.dark .bg-medical-50\/40 {
+  background-color: rgba(14, 165, 233, 0.13) !important;
+}
+
+html.dark .bg-medical-100,
+html.dark .bg-medical-100\/75 {
+  background-color: rgba(14, 165, 233, 0.22) !important;
+}
+
+html.dark .bg-navy-50,
+html.dark .bg-navy-100 {
+  background-color: #16294a !important;
+  border-color: rgba(56, 189, 248, 0.25) !important;
+}
+
+html.dark .bg-cyan-50,
+html.dark .bg-cyan-50\/90,
+html.dark .bg-sky-50 {
+  background-color: rgba(6, 182, 212, 0.14) !important;
+}
+
+/* Semantic status surfaces in dark mode */
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/40,
+html.dark .bg-emerald-50\/95 {
+  background-color: rgba(16, 185, 129, 0.13) !important;
+}
+
+html.dark .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.22) !important;
+}
+
+html.dark .bg-amber-50,
+html.dark .bg-amber-50\/40,
+html.dark .bg-amber-50\/70,
+html.dark .bg-amber-50\/80,
+html.dark .bg-amber-50\/90,
+html.dark .bg-amber-50\/95 {
+  background-color: rgba(245, 158, 11, 0.13) !important;
+}
+
+html.dark .bg-amber-100,
+html.dark .bg-amber-200\/70 {
+  background-color: rgba(245, 158, 11, 0.22) !important;
+}
+
+html.dark .bg-red-50,
+html.dark .bg-red-50\/90,
+html.dark .bg-red-50\/95 {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+}
+
+/* Borders */
+html.dark .border-slate-100,
+html.dark .border-slate-200,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-200\/85,
+html.dark .border-slate-200\/90,
+html.dark .border-slate-300 {
+  border-color: rgba(148, 163, 184, 0.17) !important;
+}
+
+html.dark .border-medical-200,
+html.dark .border-medical-300 {
+  border-color: rgba(56, 189, 248, 0.3) !important;
+}
+
+html.dark .border-emerald-200,
+html.dark .border-emerald-300 {
+  border-color: rgba(52, 211, 153, 0.32) !important;
+}
+
+html.dark .border-amber-200,
+html.dark .border-amber-200\/80,
+html.dark .border-amber-300,
+html.dark .border-amber-300\/90 {
+  border-color: rgba(251, 191, 36, 0.34) !important;
+}
+
+html.dark .border-red-200,
+html.dark .border-red-300 {
+  border-color: rgba(248, 113, 113, 0.34) !important;
+}
+
+/* Crisp, readable dark-mode typography */
+html.dark .text-navy-900,
+html.dark .text-navy-900\/90,
+html.dark .text-navy-800,
+html.dark .text-navy-800\/90,
+html.dark .text-slate-900,
+html.dark .text-slate-800 {
+  color: #f1f5f9 !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+html.dark .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+html.dark .text-medical-700,
+html.dark .text-medical-800,
+html.dark .text-medical-600 {
+  color: #38bdf8 !important;
+}
+
+html.dark .text-emerald-700,
+html.dark .text-emerald-800,
+html.dark .text-emerald-900,
+html.dark .text-emerald-950 {
+  color: #6ee7b7 !important;
+}
+
+html.dark .text-amber-800,
+html.dark .text-amber-900,
+html.dark .text-amber-950,
+html.dark .text-amber-950\/90 {
+  color: #fde68a !important;
+}
+
+html.dark .text-red-700,
+html.dark .text-red-800,
+html.dark .text-red-900,
+html.dark .text-red-950 {
+  color: #fca5a5 !important;
+}
+
+/* Radiant primary action buttons & active nav pills in dark mode */
+html.dark .btn-primary,
+html.dark button.bg-navy-900,
+html.dark a.bg-navy-900,
+html.dark .header-nav-link.bg-navy-900 {
+  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 55%, #06b6d4 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  box-shadow: 0 4px 18px rgba(14, 165, 233, 0.28);
+}
+
+html.dark .btn-primary:hover,
+html.dark button.bg-navy-900:hover,
+html.dark a.bg-navy-900:hover {
+  filter: brightness(1.08);
+}
+
+html.dark .btn-medical {
+  background: linear-gradient(135deg, #0369a1 0%, #0284c7 55%, #0891b2 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(2, 132, 199, 0.3);
+}
+
+html.dark .btn-secondary {
+  background-color: #13203b !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #e2e8f0 !important;
+}
+
+html.dark .btn-secondary:hover {
+  background-color: #1a2d52 !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  color: #ffffff !important;
+}
+
+html.dark .btn-danger {
+  background-color: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(248, 113, 113, 0.38) !important;
+  color: #fca5a5 !important;
+}
+
+html.dark .btn-danger:hover {
+  background-color: rgba(239, 68, 68, 0.26) !important;
+}
+
+/* Hover states on dark lists/buttons */
+html.dark .hover\:bg-medical-50:hover,
+html.dark .hover\:bg-slate-100:hover,
+html.dark .hover\:bg-white:hover {
+  background-color: #18294a !important;
+}
+
+/* Form controls in dark mode */
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #081021 !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #64748b !important;
+}
+
+html.dark input:focus,
+html.dark select:focus,
+html.dark textarea:focus {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2) !important;
+}
+
+html.dark option {
+  background-color: #0d1629;
+  color: #f1f5f9;
+}
+
+/* Hero gradient panel in dark mode */
+html.dark .from-navy-950 {
+  --tw-gradient-from: #060e1f var(--tw-gradient-from-position);
+}
+
+/* Recharts dark-mode readability */
+html.dark .recharts-cartesian-axis-tick-value {
+  fill: #94a3b8 !important;
+}
+
+html.dark .recharts-cartesian-grid line {
+  stroke: rgba(148, 163, 184, 0.14) !important;
+}
+
+html.dark .recharts-default-tooltip {
+  background-color: #0d1629 !important;
+  border-color: rgba(56, 189, 248, 0.35) !important;
+  color: #f1f5f9 !important;
+  border-radius: 12px !important;
+}
+
+/* Subtle dark scrollbars */
+html.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+html.dark ::-webkit-scrollbar-track {
+  background: #081021;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #233554;
+  border-radius: 9999px;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #38bdf8;
+}
+
 @media print {
   header,
   footer,

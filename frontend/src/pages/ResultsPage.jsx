@@ -180,6 +180,11 @@ export default function ResultsPage({ onHybridChange }) {
       : analysis.predicted_category === 'inconclusive' || analysis.unsuitable_flag
         ? 'INCONCLUSIVE'
         : 'POSSIBLE LESION');
+  const isNotSkin = Boolean(
+    analysis.ood_assessment?.is_unrelated_non_skin ||
+    analysis.ood_assessment?.non_skin_detected ||
+    (analysis.warning_message || '').toLowerCase().includes('not a skin image')
+  );
 
   // Underlying ML prediction & numerical probabilities remain 100% unchanged;
   // display labels, simple disease names, symptoms & explanations localize to all 14 languages.
@@ -306,17 +311,19 @@ export default function ResultsPage({ onHybridChange }) {
 
       <MedicalDisclaimer />
 
-      {/* Three-Outcome Screening Status Banner: NORMAL | POSSIBLE LESION | INCONCLUSIVE */}
+      {/* Three-Outcome Screening Status Banner: NORMAL | POSSIBLE LESION | INCONCLUSIVE / NOT A SKIN IMAGE */}
       <div
         data-prediction-status={predStatus}
         className={`rounded-2xl border p-4 sm:p-5 space-y-2.5 ${
           predStatus === 'NORMAL'
             ? 'border-emerald-300 bg-emerald-50/95 text-emerald-950'
-            : predStatus === 'INCONCLUSIVE'
-              ? 'border-amber-300 bg-amber-50/95 text-amber-950'
-              : highRiskClass
-                ? 'border-red-300 bg-red-50/90 text-red-950'
-                : 'border-medical-300 bg-medical-50/80 text-navy-900'
+            : isNotSkin
+              ? 'border-red-300 bg-red-50/95 text-red-950'
+              : predStatus === 'INCONCLUSIVE'
+                ? 'border-amber-300 bg-amber-50/95 text-amber-950'
+                : highRiskClass
+                  ? 'border-red-300 bg-red-50/90 text-red-950'
+                  : 'border-medical-300 bg-medical-50/80 text-navy-900'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -325,25 +332,31 @@ export default function ResultsPage({ onHybridChange }) {
               className={`rounded-lg px-2.5 py-1 text-xs font-extrabold tracking-wide ${
                 predStatus === 'NORMAL'
                   ? 'bg-emerald-700 text-white'
-                  : predStatus === 'INCONCLUSIVE'
-                    ? 'bg-amber-600 text-white'
-                    : highRiskClass
-                      ? 'bg-red-700 text-white'
-                      : 'bg-navy-900 text-white'
+                  : isNotSkin
+                    ? 'bg-red-700 text-white'
+                    : predStatus === 'INCONCLUSIVE'
+                      ? 'bg-amber-600 text-white'
+                      : highRiskClass
+                        ? 'bg-red-700 text-white'
+                        : 'bg-navy-900 text-white'
               }`}
             >
               {predStatus === 'NORMAL'
                 ? t('results.statusNormal')
-                : predStatus === 'INCONCLUSIVE'
-                  ? t('results.statusInconclusive')
-                  : t('results.statusPossibleLesion')}
+                : isNotSkin
+                  ? 'NOT A SKIN IMAGE'
+                  : predStatus === 'INCONCLUSIVE'
+                    ? t('results.statusInconclusive')
+                    : t('results.statusPossibleLesion')}
             </span>
             <h2 className="text-sm sm:text-base font-extrabold leading-snug">
               {predStatus === 'NORMAL'
                 ? t('results.outcomeNormalTitle')
-                : predStatus === 'INCONCLUSIVE'
-                  ? t('results.outcomeInconclusiveTitle')
-                  : locPrimary.name}
+                : isNotSkin
+                  ? 'This photo is not a skin image. Please upload a valid skin photo.'
+                  : predStatus === 'INCONCLUSIVE'
+                    ? t('results.outcomeInconclusiveTitle')
+                    : locPrimary.name}
             </h2>
           </div>
           {predStatus === 'POSSIBLE LESION' && (
@@ -355,11 +368,13 @@ export default function ResultsPage({ onHybridChange }) {
         <p className="text-xs sm:text-sm leading-relaxed">
           {predStatus === 'NORMAL'
             ? t('results.outcomeNormalBody')
-            : predStatus === 'INCONCLUSIVE'
-              ? t('results.outcomeInconclusiveBody')
-              : analysis.warning_message}
+            : isNotSkin
+              ? analysis.warning_message
+              : predStatus === 'INCONCLUSIVE'
+                ? t('results.outcomeInconclusiveBody')
+                : analysis.warning_message}
         </p>
-        {predStatus === 'INCONCLUSIVE' && analysis.warning_message && (
+        {predStatus === 'INCONCLUSIVE' && !isNotSkin && analysis.warning_message && (
           <p className="text-xs font-semibold leading-relaxed opacity-90">
             {analysis.warning_message}
           </p>
@@ -368,13 +383,13 @@ export default function ResultsPage({ onHybridChange }) {
           <div className="pt-1 no-print">
             <Link to="/analyze" className="btn-primary px-4 py-2 text-xs">
               <ScanSearch className="h-4 w-4 shrink-0" />
-              {t('results.uploadAnotherBtn')}
+              {isNotSkin ? 'Upload a Skin Photo' : t('results.uploadAnotherBtn')}
             </Link>
           </div>
         )}
       </div>
 
-      {hasQualityIssues && (
+      {hasQualityIssues && !isNotSkin && (
         <div
           className={`rounded-2xl border p-4 space-y-2 ${
             analysis.unsuitable_flag || analysis.image_quality_status === 'unsuitable'
@@ -399,13 +414,15 @@ export default function ResultsPage({ onHybridChange }) {
         </div>
       )}
 
-      {/* Visual Comparison: Uploaded Image + Grad-CAM Heatmap */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* Visual Comparison: Uploaded Image + Grad-CAM Heatmap (hide fake Grad-CAM on non-skin uploads) */}
+      <div className={`grid gap-6 ${isNotSkin ? 'lg:grid-cols-1 max-w-xl' : 'lg:grid-cols-2'}`}>
         <div className="med-card overflow-hidden">
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
             <div className="flex items-center gap-2">
               <Eye className="h-4.5 w-4.5 text-medical-600" />
-              <h2 className="text-sm font-bold text-navy-900">{t('results.uploadedImage')}</h2>
+              <h2 className="text-sm font-bold text-navy-900">
+                {isNotSkin ? 'Uploaded Image (Not Skin)' : t('results.uploadedImage')}
+              </h2>
             </div>
             <QualityBadge
               status={analysis.image_quality_status}
@@ -449,32 +466,34 @@ export default function ResultsPage({ onHybridChange }) {
           )}
         </div>
 
-        <div className="med-card overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-            <div className="flex items-center gap-2">
-              <Layers className="h-4.5 w-4.5 text-medical-600" />
-              <h2 className="text-sm font-bold text-navy-900">{t('results.heatmapTitle')}</h2>
+        {!isNotSkin && (
+          <div className="med-card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <Layers className="h-4.5 w-4.5 text-medical-600" />
+                <h2 className="text-sm font-bold text-navy-900">{t('results.heatmapTitle')}</h2>
+              </div>
+              <span className="rounded-full bg-medical-100 px-2.5 py-0.5 text-[11px] font-bold text-medical-700">
+                {t('results.explainableAi')}
+              </span>
             </div>
-            <span className="rounded-full bg-medical-100 px-2.5 py-0.5 text-[11px] font-bold text-medical-700">
-              {t('results.explainableAi')}
-            </span>
+            <div className="bg-navy-950 p-4 flex items-center justify-center min-h-[280px]">
+              {analysis.gradcam_url ? (
+                <img
+                  src={getMediaUrl(analysis.gradcam_url)}
+                  alt={t('results.heatmapTitle')}
+                  className="max-h-[340px] w-auto rounded-xl object-contain"
+                />
+              ) : (
+                <p className="text-xs text-slate-300">{t('results.heatmapUnavailable')}</p>
+              )}
+            </div>
+            <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+              <strong className="text-navy-900">{t('results.heatmapGuideLabel')}</strong>{' '}
+              {t('results.heatmapGuideText')}
+            </div>
           </div>
-          <div className="bg-navy-950 p-4 flex items-center justify-center min-h-[280px]">
-            {analysis.gradcam_url ? (
-              <img
-                src={getMediaUrl(analysis.gradcam_url)}
-                alt={t('results.heatmapTitle')}
-                className="max-h-[340px] w-auto rounded-xl object-contain"
-              />
-            ) : (
-              <p className="text-xs text-slate-300">{t('results.heatmapUnavailable')}</p>
-            )}
-          </div>
-          <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-            <strong className="text-navy-900">{t('results.heatmapGuideLabel')}</strong>{' '}
-            {t('results.heatmapGuideText')}
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Primary Prediction + Top-Three Predictions (ONLY show disease names & confidence for POSSIBLE LESION) */}
@@ -727,13 +746,9 @@ export default function ResultsPage({ onHybridChange }) {
             )}
           </div>
         </div>
-      ) : (
+      ) : predStatus === 'NORMAL' ? (
         <div
-          className={`med-card p-6 space-y-4 ${
-            predStatus === 'NORMAL'
-              ? 'border-emerald-200 bg-emerald-50/40'
-              : 'border-amber-200 bg-amber-50/40'
-          }`}
+          className="med-card p-6 space-y-4 border-emerald-200 bg-emerald-50/40"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
@@ -772,9 +787,10 @@ export default function ResultsPage({ onHybridChange }) {
             <p>{locPrimary.triage}</p>
           </div>
         </div>
-      )}
+      ) : null}
 
-      {/* Recommendations & Precautions (localized) */}
+      {/* Recommendations & Precautions (localized; hidden when image is not skin) */}
+      {!isNotSkin && (
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="med-card p-5 space-y-2.5">
           <div className="flex items-center gap-2 text-navy-900">
@@ -840,6 +856,7 @@ export default function ResultsPage({ onHybridChange }) {
           </ul>
         </div>
       </div>
+      )}
 
       {/* Model Limitations Card */}
       <div className="med-card p-6 space-y-3">

@@ -79,8 +79,8 @@ def get_localized_suggested_prompts(lang: Optional[str]) -> List[str]:
         "What are the symptoms and next steps for psoriasis or eczema?",
         "What are the ABCDE warning signs of skin cancer (melanoma)?",
         "How do I recognize ringworm, shingles, or scabies simply?",
-        "Write a simple daily study plan to stay focused for exams",
-        "Explain why the sky is blue in easy words",
+        "How can I care for acne, dry skin, or daily sun protection (SPF)?",
+        "When should I see a dermatologist urgently for a rash or changing mole?",
     ]
 
 

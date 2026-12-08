@@ -48,7 +48,7 @@ export default function HistoryPage() {
       setItems(res.items || []);
       setTotal(res.total || 0);
     } catch (err) {
-      setError(err.message || 'Unable to load offline analysis history.');
+      setError(err.message || 'Unable to load analysis history.');
     } finally {
       setLoading(false);
     }

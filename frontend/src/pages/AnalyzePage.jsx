@@ -12,7 +12,7 @@ import {
   Sparkles,
   Info,
 } from 'lucide-react';
-import { analyzeImage } from '../services/api';
+import { analyzeImage, deleteAnalysis } from '../services/api';
 import CameraCapture from '../components/CameraCapture';
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
 
@@ -105,6 +105,21 @@ export default function AnalyzePage({ health }) {
     setError('');
     try {
       const result = await analyzeImage(selectedFile, analysisMode, researchConsent, i18n.language || 'en');
+      const isNonSkin = Boolean(
+        result?.ood_assessment?.is_unrelated_non_skin ||
+        result?.ood_assessment?.non_skin_detected ||
+        (result?.warning_message || '').toLowerCase().includes('not a skin image')
+      );
+      if (isNonSkin) {
+        if (result?.id) {
+          deleteAnalysis(result.id).catch(() => {});
+        }
+        setError(
+          result.warning_message ||
+            'Not a skin image: this photo does not appear to contain human skin. Please upload a clear photograph of the skin area.'
+        );
+        return;
+      }
       navigate(`/results/${result.id}`, { state: { analysis: result } });
     } catch (err) {
       const msg = err.message || '';

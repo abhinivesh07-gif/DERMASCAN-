@@ -32,11 +32,19 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     username = Column(String(64), unique=True, nullable=False, index=True)
     email = Column(String(120), unique=True, nullable=False, index=True)
+    phone_number = Column(String(32), unique=True, nullable=True, index=True)
+    email_verified = Column(Integer, nullable=False, default=0)
+    phone_verified = Column(Integer, nullable=False, default=0)
     password_hash = Column(String(255), nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)
 
     analyses = relationship(
         "AnalysisRecord",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+    conversations = relationship(
+        "AssistantConversation",
         back_populates="user",
         cascade="all, delete-orphan",
     )
@@ -226,4 +234,95 @@ class BotKnowledgeItem(Base):
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     topic = Column(String(120), nullable=False, index=True)
     instruction = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)
+
+
+class AssistantConversation(Base):
+    """
+    ChatGPT-style persistent AI Assistant conversation thread scoped to a user account.
+    Every prompt and assistant reply is stored permanently in SQLite under `user_id`
+    so users can revisit, continue, rename, or delete their past chats anytime.
+    """
+
+    __tablename__ = "assistant_conversations"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    title = Column(String(160), nullable=False, default="New Chat")
+    analysis_id = Column(
+        Integer,
+        ForeignKey("analysis_records.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    language = Column(String(16), nullable=False, default="en")
+    created_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False, index=True)
+
+    user = relationship("User", back_populates="conversations")
+    messages = relationship(
+        "AssistantMessage",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="AssistantMessage.id.asc()",
+    )
+
+
+class AssistantMessage(Base):
+    """Individual saved user prompt or AI assistant reply inside an AssistantConversation."""
+
+    __tablename__ = "assistant_messages"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    conversation_id = Column(
+        Integer,
+        ForeignKey("assistant_conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    role = Column(String(16), nullable=False)  # "user" | "assistant"
+    content = Column(Text, nullable=False)
+    mode = Column(String(64), nullable=True)
+    language = Column(String(16), nullable=False, default="en")
+    analysis_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False, index=True)
+
+    conversation = relationship("AssistantConversation", back_populates="messages")
+
+
+class OtpChallenge(Base):
+    """
+    Secure Email & Mobile Number 6-digit OTP verification challenge.
+    OTP codes are stored strictly as HMAC-SHA256 digests with expiry & attempt limits.
+    """
+
+    __tablename__ = "otp_challenges"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    channel = Column(String(16), nullable=False, index=True)  # "email" | "mobile"
+    destination = Column(String(160), nullable=False, index=True)
+    purpose = Column(String(24), nullable=False, default="login")  # "login" | "register" | "verify"
+    code_hash = Column(String(128), nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    max_attempts = Column(Integer, nullable=False, default=5)
+    used = Column(Integer, nullable=False, default=0, index=True)
+    delivery_mode = Column(String(32), nullable=False, default="local_demo")
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)

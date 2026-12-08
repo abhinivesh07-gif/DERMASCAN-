@@ -146,18 +146,18 @@ def get_category_label(code: str) -> str:
 SCREENING_OUTCOME_INFO: Dict[str, LesionCategoryInfo] = {
     "normal_skin": {
         "code": "normal_skin",
-        "name": "Normal / Unremarkable Skin",
+        "name": "Normal Skin — No Infection or Disease Detected",
         "short_name": "Normal Skin",
-        "clinical_group": "No Supported Visible Skin Lesion Detected",
+        "clinical_group": "Healthy / Unremarkable Skin (No Visible Disease)",
         "triage_note": (
-            "No supported skin lesion pattern was detected in this image. This result is NOT a medical "
-            "guarantee of healthy skin and cannot rule out subtle, early, or unsupported conditions. "
-            "If you intended to inspect a specific small spot or mole, zoom closely onto that spot or "
-            "consult a qualified dermatologist."
+            "Your skin appears normal with no visible signs of skin infection or disease detected. "
+            "This screening is educational and cannot replace an in-person clinical exam — if you "
+            "experience itching, pain, or notice a tiny spot not clearly visible in the photo, "
+            "please consult a qualified dermatologist."
         ),
         "description": (
-            "Stage-1 screening (trained on FairFace CC BY 4.0 normal face/facial skin images vs. "
-            "HAM10000 & clinical lesion datasets) found no supported visible skin lesion pattern."
+            "Stage-1 screening and skin-surface evaluation found normal, unremarkable skin with "
+            "no visible signs of skin infection, rash, or supported skin lesion."
         ),
         "dataset_count": 6160,
     },

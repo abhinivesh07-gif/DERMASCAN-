@@ -189,6 +189,119 @@ def assess_image_quality(pil_image: Image.Image) -> Dict[str, Any]:
     }
 
 
+def analyze_skin_surface(pil_image: Image.Image) -> Dict[str, Any]:
+    """
+    Evaluate whether an image shows uniform, unremarkable bare human skin
+    (covering Fitzpatrick I–VI skin tones) with no visible focal pigmented
+    lesion, dark spot, crust, or erythematous rash.
+
+    Used to prevent clear close-up photos of normal healthy skin (e.g., arm,
+    forearm, cheek, hand, leg) from being falsely rejected as blurry/low-contrast
+    or out-of-distribution simply because healthy skin has smooth uniform texture.
+    """
+    import cv2
+    import numpy as np
+
+    width, height = pil_image.size
+    rgb_224 = np.array(pil_image.resize((224, 224), Image.Resampling.BILINEAR), dtype=np.uint8)
+    gray_224 = cv2.cvtColor(rgb_224, cv2.COLOR_RGB2GRAY)
+    brightness_mean = float(np.mean(gray_224))
+    contrast_std = float(np.std(gray_224))
+    laplacian_var = float(cv2.Laplacian(gray_224, cv2.CV_64F).var())
+
+    ycrcb = cv2.cvtColor(rgb_224, cv2.COLOR_RGB2YCrCb)
+    Y, Cr, Cb = ycrcb[..., 0], ycrcb[..., 1], ycrcb[..., 2]
+    # Broad Fitzpatrick I–VI skin gamut in YCrCb
+    skin_mask = (Y >= 35) & (Y <= 245) & (Cr >= 130) & (Cr <= 180) & (Cb >= 75) & (Cb <= 135)
+    skin_ratio = float(np.mean(skin_mask))
+
+    lab = cv2.cvtColor(rgb_224, cv2.COLOR_RGB2LAB).astype(np.float32)
+    if skin_ratio >= 0.45:
+        sample_lab = lab[skin_mask]
+    else:
+        sample_lab = lab.reshape(-1, 3)
+
+    med = np.median(sample_lab, axis=0)
+    dist = np.linalg.norm(sample_lab - med, axis=1)
+    p95_lab = float(np.percentile(dist, 95))
+    p99_lab = float(np.percentile(dist, 99))
+
+    a_ch = sample_lab[:, 1]
+    a_spread = float(np.percentile(a_ch, 97) - np.percentile(a_ch, 50))
+    L_ch = sample_lab[:, 0]
+    dark_delta = float(np.percentile(L_ch, 50) - np.percentile(L_ch, 3))
+
+    # Strict criteria so real lesions (high p99_lab / dark_delta / redness),
+    # severely blurred images (lap < 3.5), blank canvases (std < 3.5), dark/bright
+    # photos, and non-skin photos (low skin_ratio) NEVER satisfy this check.
+    is_uniform_healthy_skin = bool(
+        min(width, height) >= 96
+        and 42.0 <= brightness_mean <= 232.0
+        and laplacian_var >= 3.5
+        and contrast_std >= 3.5
+        and skin_ratio >= 0.60
+        and p95_lab <= 22.0
+        and p99_lab <= 30.0
+        and a_spread <= 7.5
+        and dark_delta <= 22.0
+    )
+
+    # Also evaluate the centered 58% square region (handles normal arm/hand/wrist photos
+    # captured with room/wall background visible around the edges).
+    # Real skin lesions sit in the center and show strong local color/darkness/redness contrast.
+    c_side = int(min(width, height) * 0.58)
+    cx, cy = width // 2, height // 2
+    center_pil = pil_image.crop((
+        max(0, cx - c_side // 2),
+        max(0, cy - c_side // 2),
+        min(width, cx + c_side // 2),
+        min(height, cy + c_side // 2),
+    ))
+    c_rgb = np.array(center_pil.resize((160, 160), Image.Resampling.BILINEAR), dtype=np.uint8)
+    c_gray = cv2.cvtColor(c_rgb, cv2.COLOR_RGB2GRAY)
+    c_bright = float(np.mean(c_gray))
+    c_std = float(np.std(c_gray))
+    c_lap = float(cv2.Laplacian(c_gray, cv2.CV_64F).var())
+    c_ycrcb = cv2.cvtColor(c_rgb, cv2.COLOR_RGB2YCrCb)
+    cY, cCr, cCb = c_ycrcb[..., 0], c_ycrcb[..., 1], c_ycrcb[..., 2]
+    c_mask = (cY >= 35) & (cY <= 245) & (cCr >= 130) & (cCr <= 180) & (cCb >= 75) & (cCb <= 135)
+    c_skin_ratio = float(np.mean(c_mask))
+    c_lab = cv2.cvtColor(c_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    c_sample = c_lab[c_mask] if c_skin_ratio >= 0.70 else c_lab.reshape(-1, 3)
+    c_med = np.median(c_sample, axis=0)
+    c_dist = np.linalg.norm(c_sample - c_med, axis=1)
+    c_p95 = float(np.percentile(c_dist, 95))
+    c_p99 = float(np.percentile(c_dist, 99))
+    c_a_spread = float(np.percentile(c_sample[:, 1], 97) - np.percentile(c_sample[:, 1], 50))
+    c_dark_delta = float(np.percentile(c_sample[:, 0], 50) - np.percentile(c_sample[:, 0], 3))
+
+    center_is_uniform_healthy_skin = bool(
+        min(width, height) >= 96
+        and 42.0 <= c_bright <= 232.0
+        and c_lap >= 3.5
+        and c_std >= 3.5
+        and c_skin_ratio >= 0.85
+        and c_p95 <= 20.0
+        and c_p99 <= 28.0
+        and c_a_spread <= 6.5
+        and c_dark_delta <= 20.0
+    )
+
+    return {
+        "is_uniform_healthy_skin": is_uniform_healthy_skin,
+        "center_is_uniform_healthy_skin": center_is_uniform_healthy_skin,
+        "skin_ratio": round(skin_ratio, 4),
+        "center_skin_ratio": round(c_skin_ratio, 4),
+        "p95_lab": round(p95_lab, 2),
+        "p99_lab": round(p99_lab, 2),
+        "center_p95_lab": round(c_p95, 2),
+        "center_p99_lab": round(c_p99, 2),
+        "a_spread": round(a_spread, 2),
+        "dark_delta": round(dark_delta, 2),
+        "laplacian_224": round(laplacian_var, 2),
+    }
+
+
 def preprocess_for_model(pil_image: Image.Image, image_size: int = IMAGE_SIZE) -> Tuple[Any, Any]:
     """
     Resize and normalize an RGB PIL image for EfficientNet-B0 inference.

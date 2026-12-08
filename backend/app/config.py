@@ -106,6 +106,14 @@ class Settings:
     EXTERNAL_TELEMEDICINE_API_KEY: str = os.getenv("EXTERNAL_TELEMEDICINE_API_KEY", "")
     OPTIONAL_NOTIFICATION_WEBHOOK_KEY: str = os.getenv("OPTIONAL_NOTIFICATION_WEBHOOK_KEY", "")
 
+    # Real Email (SMTP) OTP delivery provider (Gmail App Password, Brevo, Outlook, etc.)
+    SMTP_HOST: str = os.getenv("SMTP_HOST", "")
+    SMTP_PORT: int = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USER: str = os.getenv("SMTP_USER", "")
+    SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD", "")
+    SMTP_FROM_EMAIL: str = os.getenv("SMTP_FROM_EMAIL", "")
+    SMTP_USE_SSL: bool = os.getenv("SMTP_USE_SSL", "false").strip().lower() in {"1", "true", "yes", "on"}
+
     MEDICAL_DISCLAIMER: str = (
         "DermaScan AI provides experimental AI-based image analysis and is not a "
         "substitute for professional medical diagnosis. Predictions may be inaccurate. "
@@ -137,6 +145,7 @@ class Settings:
             "huggingface_token_configured": bool(self.HF_TOKEN),
             "telemedicine_api_configured": bool(self.EXTERNAL_TELEMEDICINE_API_KEY),
             "notification_webhook_configured": bool(self.OPTIONAL_NOTIFICATION_WEBHOOK_KEY),
+            "email_otp_smtp_configured": bool(self.SMTP_HOST and self.SMTP_USER and self.SMTP_PASSWORD),
             "core_ai_requires_api_key": False,
         }
 

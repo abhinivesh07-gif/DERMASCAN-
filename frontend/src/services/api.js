@@ -210,11 +210,15 @@ export async function deleteUserRecords(userId) {
 
 // --- Enhanced Auth Endpoints (Register, Login, Logout, Forgot/Reset Password) ---
 
-export async function authRegister({ username, email, password }) {
+export async function authRegister({ username, email, password, phone_number = '' }) {
+  const payload = { username, email, password };
+  if (phone_number && phone_number.trim()) {
+    payload.phone_number = phone_number.trim();
+  }
   const res = await fetch(`${API_BASE}/api/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, email, password }),
+    body: JSON.stringify(payload),
   });
   const data = await handleResponse(res);
   saveAuthSession(data);
@@ -269,6 +273,46 @@ export async function authResetPassword({ reset_token, new_password }) {
   return handleResponse(res);
 }
 
+// --- Email & Mobile Number OTP Verification / Passwordless Auth ---
+
+export async function fetchOtpConfig() {
+  const res = await fetch(`${API_BASE}/api/auth/otp/config`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function sendAuthOtp({ destination, purpose = 'login' }) {
+  const res = await fetch(`${API_BASE}/api/auth/otp/send`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ channel: 'email', destination, purpose }),
+  });
+  return handleResponse(res);
+}
+
+export async function verifyAuthOtp({
+  destination,
+  code,
+  purpose = 'login',
+  username = '',
+  password = '',
+}) {
+  const body = { channel: 'email', destination, code, purpose };
+  if (username && username.trim()) body.username = username.trim();
+  if (password && password.trim()) body.password = password.trim();
+
+  const res = await fetch(`${API_BASE}/api/auth/otp/verify`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  const data = await handleResponse(res);
+  saveAuthSession(data);
+  return data;
+}
+
 // --- AI Skincare Assistant Endpoints ---
 
 export async function fetchAssistantPrompts(lang = 'en') {
@@ -278,11 +322,65 @@ export async function fetchAssistantPrompts(lang = 'en') {
   return handleResponse(res);
 }
 
-export async function chatWithAssistant({ message, analysis_id = null, language = 'en', history = [] }) {
+export async function chatWithAssistant({
+  message,
+  analysis_id = null,
+  conversation_id = null,
+  language = 'en',
+  history = [],
+}) {
   const res = await fetch(`${API_BASE}/api/assistant/chat`, {
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ message, analysis_id, language: language || 'en', history }),
+    body: JSON.stringify({
+      message,
+      analysis_id,
+      conversation_id,
+      language: language || 'en',
+      history,
+    }),
+  });
+  return handleResponse(res);
+}
+
+export async function fetchAssistantConversations(limit = 50) {
+  const res = await fetch(`${API_BASE}/api/assistant/conversations?limit=${limit}`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function fetchAssistantConversation(conversationId) {
+  const res = await fetch(`${API_BASE}/api/assistant/conversations/${conversationId}`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function createAssistantConversation({ title = null, analysis_id = null, language = 'en' } = {}) {
+  const res = await fetch(`${API_BASE}/api/assistant/conversations`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ title, analysis_id, language: language || 'en' }),
+  });
+  return handleResponse(res);
+}
+
+export async function renameAssistantConversation(conversationId, title) {
+  const res = await fetch(`${API_BASE}/api/assistant/conversations/${conversationId}`, {
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ title }),
+  });
+  return handleResponse(res);
+}
+
+export async function deleteAssistantConversation(conversationId) {
+  const res = await fetch(`${API_BASE}/api/assistant/conversations/${conversationId}`, {
+    method: 'DELETE',
+    headers: getHeaders(),
   });
   return handleResponse(res);
 }

@@ -119,6 +119,7 @@ class UserCreateRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=64)
     email: str = Field(..., min_length=5, max_length=120)
     password: str = Field(..., min_length=6, max_length=128)
+    phone_number: Optional[str] = Field(default=None, max_length=32)
 
     @field_validator("email")
     @classmethod
@@ -137,7 +138,15 @@ class UserResponse(BaseModel):
     id: int
     username: str
     email: str
+    phone_number: Optional[str] = None
+    email_verified: bool = False
+    phone_verified: bool = False
     created_at: datetime
+
+    @field_validator("email_verified", "phone_verified", mode="before")
+    @classmethod
+    def _coerce_bool(cls, v: Any) -> bool:
+        return bool(v)
 
 
 class HealthResponse(BaseModel):

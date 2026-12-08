@@ -63,13 +63,15 @@ function withTimeout(promise, ms) {
 export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) {
   const { t } = useTranslation();
   const videoRef = useRef(null);
+  const reticleRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const mountedRef = useRef(true);
 
   const [devices, setDevices] = useState([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
-  const [facingMode, setFacingMode] = useState('environment');
+  const [facingMode, setFacingMode] = useState('environment'); // 'environment' (rear) | 'user' (front)
+  const [activeFacing, setActiveFacing] = useState('environment');
   const [retryTick, setRetryTick] = useState(0);
 
   const [status, setStatus] = useState('initializing'); // 'initializing' | 'live' | 'captured' | 'error'
@@ -113,9 +115,17 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
   }, []);
 
   const acquireCameraStream = useCallback(async (deviceId, facing) => {
-    // Progressive constraint fallbacks for desktop webcams & mobile cameras
+    // Progressive high-resolution constraint fallbacks for mobile rear/front & desktop webcams
     const candidates = [];
     if (deviceId) {
+      candidates.push({
+        video: {
+          deviceId: { exact: deviceId },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: false,
+      });
       candidates.push({
         video: {
           deviceId: { exact: deviceId },
@@ -129,6 +139,23 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
         audio: false,
       });
     } else {
+      // Try exact facingMode first so Rear/Front switching always picks the requested mobile lens
+      candidates.push({
+        video: {
+          facingMode: { exact: facing },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: false,
+      });
+      candidates.push({
+        video: {
+          facingMode: { exact: facing },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
       candidates.push({
         video: {
           facingMode: { ideal: facing },
@@ -213,11 +240,24 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
         streamRef.current = stream;
 
         // Enumerate devices now that permission is granted so labels appear
-        const videoInputs = await refreshDevices();
+        await refreshDevices();
         const activeTrack = stream.getVideoTracks()[0];
         const activeSettings = activeTrack?.getSettings?.() || {};
-        if (activeSettings.deviceId && !selectedDeviceId && videoInputs.length > 0 && mountedRef.current) {
-          setSelectedDeviceId(activeSettings.deviceId);
+        if (mountedRef.current) {
+          if (activeSettings.facingMode === 'user' || activeSettings.facingMode === 'environment') {
+            setActiveFacing(activeSettings.facingMode);
+          } else {
+            setActiveFacing(facingMode);
+          }
+        }
+        // Enable continuous autofocus on mobile cameras when supported for sharper skin focus
+        try {
+          const caps = activeTrack?.getCapabilities?.();
+          if (caps && Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+            await activeTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+          }
+        } catch {
+          // ignore if browser/device does not support focusMode constraint
         }
 
         const video = videoRef.current;
@@ -275,20 +315,68 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
     const canvas = canvasRef.current;
     if (!video || !canvas || status !== 'live') return;
 
-    const w = video.videoWidth || 1280;
-    const h = video.videoHeight || 720;
-    canvas.width = w;
-    canvas.height = h;
+    const vw = video.videoWidth || 1280;
+    const vh = video.videoHeight || 720;
+
+    // Crop ONLY the centered capture frame visible inside the guide box (excludes room background!)
+    let sx = 0;
+    let sy = 0;
+    let sw = vw;
+    let sh = vh;
+
+    const reticleEl = reticleRef.current;
+    if (reticleEl) {
+      const vRect = video.getBoundingClientRect();
+      const rRect = reticleEl.getBoundingClientRect();
+      if (vRect.width > 0 && vRect.height > 0 && rRect.width > 0 && rRect.height > 0) {
+        const coverScale = Math.max(vRect.width / vw, vRect.height / vh);
+        const drawnW = vw * coverScale;
+        const drawnH = vh * coverScale;
+        const offsetX = (vRect.width - drawnW) / 2;
+        const offsetY = (vRect.height - drawnH) / 2;
+
+        const rx = rRect.left - vRect.left;
+        const ry = rRect.top - vRect.top;
+
+        const candSx = Math.max(0, Math.round((rx - offsetX) / coverScale));
+        const candSy = Math.max(0, Math.round((ry - offsetY) / coverScale));
+        const candSw = Math.min(vw - candSx, Math.round(rRect.width / coverScale));
+        const candSh = Math.min(vh - candSy, Math.round(rRect.height / coverScale));
+        if (candSw >= 64 && candSh >= 64) {
+          sx = candSx;
+          sy = candSy;
+          sw = candSw;
+          sh = candSh;
+        }
+      }
+    }
+
+    // Fallback to centered 65% square if DOM measurement wasn't available
+    if (sw === vw && sh === vh) {
+      const side = Math.max(64, Math.round(Math.min(vw, vh) * 0.65));
+      sx = Math.round((vw - side) / 2);
+      sy = Math.round((vh - side) / 2);
+      sw = side;
+      sh = side;
+    }
+
+    // Preserve native clarity (at least 512x512 for sharp skin texture)
+    const outW = Math.max(sw, 512);
+    const outH = Math.max(sh, 512);
+    canvas.width = outW;
+    canvas.height = outH;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.drawImage(video, 0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
 
     canvas.toBlob(
       (blob) => {
         if (!blob || !mountedRef.current) return;
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const file = new File([blob], `dermascan-camera-${timestamp}.png`, {
-          type: 'image/png',
+        const file = new File([blob], `dermascan-camera-${timestamp}.jpg`, {
+          type: 'image/jpeg',
         });
         if (capturedUrl) URL.revokeObjectURL(capturedUrl);
         const preview = URL.createObjectURL(blob);
@@ -297,7 +385,7 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
         setCapturedUrl(preview);
         setStatus('captured');
       },
-      'image/png',
+      'image/jpeg',
       0.95
     );
   };
@@ -316,15 +404,27 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
     onCapture(capturedFile);
   };
 
+  const handleSelectFacing = (targetFacing) => {
+    setSelectedDeviceId('');
+    setFacingMode(targetFacing);
+    setRetryTick((n) => n + 1);
+  };
+
   const handleFlipCamera = () => {
+    const nextFacing = facingMode === 'environment' ? 'user' : 'environment';
+    // Match labeled front/back device if multiple devices exist and user is on desktop/mobile
     if (devices.length > 1) {
-      const idx = devices.findIndex((d) => d.deviceId === selectedDeviceId);
-      const next = devices[(idx + 1) % devices.length];
-      setSelectedDeviceId(next.deviceId);
-    } else {
-      setSelectedDeviceId('');
-      setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'));
+      const keywords = nextFacing === 'user' ? ['front', 'user', 'facetime', 'selfie'] : ['back', 'rear', 'environment'];
+      const match = devices.find((d) =>
+        keywords.some((kw) => (d.label || '').toLowerCase().includes(kw))
+      );
+      if (match) {
+        setSelectedDeviceId(match.deviceId);
+        setFacingMode(nextFacing);
+        return;
+      }
     }
+    handleSelectFacing(nextFacing);
   };
 
   const handleClose = () => {
@@ -431,20 +531,61 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
         {/* Live Video Stream View */}
         {(status === 'initializing' || status === 'live') && (
           <div className="space-y-4">
+            {/* Front / Rear Camera Switcher Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={status !== 'live'}
+                  onClick={() => handleSelectFacing('environment')}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
+                    facingMode === 'environment'
+                      ? 'bg-navy-900 text-white shadow-sm'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  Rear Camera
+                </button>
+                <button
+                  type="button"
+                  disabled={status !== 'live'}
+                  onClick={() => handleSelectFacing('user')}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
+                    facingMode === 'user'
+                      ? 'bg-navy-900 text-white shadow-sm'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  Front Camera
+                </button>
+              </div>
+              <span className="text-[11px] font-semibold text-medical-700">
+                Center frame only • Auto-cropped for accuracy
+              </span>
+            </div>
+
             <div className="relative overflow-hidden rounded-2xl bg-navy-950 aspect-[4/3] max-h-[380px] mx-auto border border-slate-200">
               <video
                 ref={videoRef}
                 autoPlay
                 playsInline
                 muted
-                className="h-full w-full object-cover"
+                className={`h-full w-full object-cover ${activeFacing === 'user' ? 'scale-x-[-1]' : ''}`}
               />
-              {/* Framing reticle */}
+              {/* Centered square capture reticle: ONLY this centered box is captured */}
               {status === 'live' && (
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <div className="h-48 w-48 rounded-full border-2 border-dashed border-cyan-300/85 shadow-[0_0_0_9999px_rgba(7,23,44,0.28)]" />
-                  <span className="mt-3 rounded-full bg-navy-950/75 px-3 py-1 text-[11px] font-semibold text-cyan-100">
-                    {t('camera.frameHint')}
+                  <div
+                    ref={reticleRef}
+                    className="h-52 w-52 sm:h-60 sm:w-60 rounded-2xl border-2 border-cyan-300 shadow-[0_0_0_9999px_rgba(7,23,44,0.62)] relative"
+                  >
+                    <span className="absolute -top-1 -start-1 h-5 w-5 border-t-4 border-s-4 border-white rounded-tl-lg" />
+                    <span className="absolute -top-1 -end-1 h-5 w-5 border-t-4 border-e-4 border-white rounded-tr-lg" />
+                    <span className="absolute -bottom-1 -start-1 h-5 w-5 border-b-4 border-s-4 border-white rounded-bl-lg" />
+                    <span className="absolute -bottom-1 -end-1 h-5 w-5 border-b-4 border-e-4 border-white rounded-br-lg" />
+                  </div>
+                  <span className="mt-3 rounded-full bg-navy-950/85 px-3 py-1 text-[11px] font-semibold text-cyan-100">
+                    Place skin inside the centered box — only this center area is captured
                   </span>
                 </div>
               )}
@@ -494,15 +635,15 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
         {/* Captured Photo Review (Retake or Confirm) */}
         {status === 'captured' && capturedUrl && (
           <div className="space-y-4">
-            <div className="relative overflow-hidden rounded-2xl bg-navy-950 aspect-[4/3] max-h-[380px] mx-auto border border-emerald-300">
+            <div className="relative overflow-hidden rounded-2xl bg-navy-950 aspect-square max-w-[340px] mx-auto border-2 border-emerald-400">
               <img
                 src={capturedUrl}
                 alt={t('camera.capturedAlt')}
-                className="h-full w-full object-contain"
+                className="h-full w-full object-cover"
               />
               <span className="absolute top-3 start-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-600/95 px-3 py-1 text-xs font-bold text-white shadow">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                {t('camera.photoCaptured')}
+                Centered Skin Captured
               </span>
             </div>
 
