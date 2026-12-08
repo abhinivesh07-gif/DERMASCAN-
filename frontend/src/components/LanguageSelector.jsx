@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Globe, Check, ChevronDown } from 'lucide-react';
 import { LANGUAGES, getLanguageMeta, switchLanguage } from '../i18n';
 
@@ -54,62 +55,69 @@ export default function LanguageSelector({ compact = false }) {
         />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          aria-label={t('nav.selectLanguage')}
-          className="absolute end-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[75vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl z-50"
-        >
-          <div className="px-2.5 py-2 border-b border-slate-100 mb-1 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-extrabold text-navy-900 truncate">
-              {t('nav.selectLanguage')}
-            </span>
-            <span className="shrink-0 rounded-md bg-medical-100 px-1.5 py-0.5 text-[10px] font-bold text-medical-700 bidi-isolate">
-              14
-            </span>
-          </div>
-          <div className="grid gap-0.5">
-            {LANGUAGES.map((lang) => {
-              const active = lang.code === current.code;
-              return (
-                <button
-                  key={lang.code}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  onClick={() => handleSelect(lang.code)}
-                  className={`flex min-h-[36px] w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-start text-xs leading-normal transition-colors ${
-                    active
-                      ? 'bg-navy-900 text-white font-bold'
-                      : 'text-slate-700 hover:bg-medical-50 hover:text-navy-900 font-medium'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      lang={lang.code}
-                      dir={lang.dir}
-                      className="text-[13px] leading-snug truncate"
-                    >
-                      {lang.nativeName}
-                    </span>
-                    {lang.code !== 'en' && (
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="listbox"
+            data-lenis-prevent
+            aria-label={t('nav.selectLanguage')}
+            initial={{ opacity: 0, y: -8, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+            className="absolute end-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[75vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl z-50 origin-top-right"
+          >
+            <div className="px-2.5 py-2 border-b border-slate-100 mb-1 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold text-navy-900 truncate">
+                {t('nav.selectLanguage')}
+              </span>
+              <span className="shrink-0 rounded-md bg-medical-100 px-1.5 py-0.5 text-[10px] font-bold text-medical-700 bidi-isolate">
+                14
+              </span>
+            </div>
+            <div className="grid gap-0.5">
+              {LANGUAGES.map((lang) => {
+                const active = lang.code === current.code;
+                return (
+                  <button
+                    key={lang.code}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onClick={() => handleSelect(lang.code)}
+                    className={`flex min-h-[38px] w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-start text-xs leading-normal transition-colors ${
+                      active
+                        ? 'bg-navy-900 text-white font-bold'
+                        : 'text-slate-700 hover:bg-medical-50 hover:text-navy-900 font-medium'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
                       <span
-                        dir="ltr"
-                        className={`text-[10px] shrink-0 ${
-                          active ? 'text-cyan-200' : 'text-slate-400'
-                        }`}
+                        lang={lang.code}
+                        dir={lang.dir}
+                        className="text-[13px] leading-snug truncate"
                       >
-                        {lang.englishName}
+                        {lang.nativeName}
                       </span>
-                    )}
-                  </div>
-                  {active && <Check className="h-3.5 w-3.5 shrink-0 text-cyan-300" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                      {lang.code !== 'en' && (
+                        <span
+                          dir="ltr"
+                          className={`text-[10px] shrink-0 ${
+                            active ? 'text-cyan-200' : 'text-slate-400'
+                          }`}
+                        >
+                          {lang.englishName}
+                        </span>
+                      )}
+                    </div>
+                    {active && <Check className="h-3.5 w-3.5 shrink-0 text-cyan-300" />}
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

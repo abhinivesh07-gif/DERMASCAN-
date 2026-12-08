@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Home,
   LayoutDashboard,
@@ -28,6 +29,7 @@ export default function Layout({
   currentUser,
 }) {
   const { t } = useTranslation();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState(() => {
     try {
@@ -67,6 +69,14 @@ export default function Layout({
     { to: '/assistant', label: t('nav.assistant'), icon: Bot },
     { to: '/history', label: t('nav.history'), icon: History },
     { to: '/about', label: t('nav.about'), icon: Info },
+  ];
+
+  const mobileDockItems = [
+    { to: '/', label: t('nav.home'), icon: Home, end: true },
+    { to: '/analyze', label: t('nav.analyze'), icon: ScanSearch },
+    { to: '/assistant', label: t('nav.assistant'), icon: Bot },
+    { to: '/history', label: t('nav.history'), icon: History },
+    { to: '/auth', label: t('nav.account'), icon: UserCircle2 },
   ];
 
   return (
@@ -174,67 +184,75 @@ export default function Layout({
           </div>
         </div>
 
-        {/* Tablet / Mobile Navigation Drawer (shown cleanly below 1280px) */}
-        {mobileOpen && (
-          <div className="border-t border-slate-200 bg-white px-4 py-3.5 xl:hidden space-y-3 shadow-lg">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-              <OfflineIndicator
-                health={health}
-                isBrowserOnline={isBrowserOnline}
-                pendingSyncCount={pendingSyncCount}
-                compact
-              />
-              <LanguageSelector />
-            </div>
-            <nav className="grid gap-1 sm:grid-cols-2">
-              {navItems.map(({ to, label, icon: Icon, end }) => (
+        {/* Tablet / Mobile Navigation Drawer (spring-animated below 1280px) */}
+        <AnimatePresence>
+          {mobileOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+              className="border-t border-slate-200 bg-white px-4 py-3.5 xl:hidden space-y-3 shadow-lg"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <OfflineIndicator
+                  health={health}
+                  isBrowserOnline={isBrowserOnline}
+                  pendingSyncCount={pendingSyncCount}
+                  compact
+                />
+                <LanguageSelector />
+              </div>
+              <nav className="grid gap-1.5 sm:grid-cols-2">
+                {navItems.map(({ to, label, icon: Icon, end }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={end}
+                    onClick={() => setMobileOpen(false)}
+                    className={({ isActive }) =>
+                      `flex min-h-[44px] items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-semibold leading-normal ${
+                        isActive
+                          ? 'bg-navy-900 text-white'
+                          : 'text-slate-700 hover:bg-medical-50'
+                      }`
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </NavLink>
+                ))}
                 <NavLink
-                  key={to}
-                  to={to}
-                  end={end}
+                  to="/auth"
                   onClick={() => setMobileOpen(false)}
                   className={({ isActive }) =>
-                    `flex min-h-[42px] items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-semibold leading-normal ${
+                    `flex min-h-[44px] items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-semibold leading-normal ${
                       isActive
                         ? 'bg-navy-900 text-white'
                         : 'text-slate-700 hover:bg-medical-50'
                     }`
                   }
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{label}</span>
+                  <UserCircle2 className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    {currentUser && currentUser.username !== 'local_user'
+                      ? `${t('nav.account')} (${currentUser.username})`
+                      : t('nav.signInRegister')}
+                  </span>
                 </NavLink>
-              ))}
-              <NavLink
-                to="/auth"
-                onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `flex min-h-[42px] items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-semibold leading-normal ${
-                    isActive
-                      ? 'bg-navy-900 text-white'
-                      : 'text-slate-700 hover:bg-medical-50'
-                  }`
-                }
-              >
-                <UserCircle2 className="h-4 w-4 shrink-0" />
-                <span className="truncate">
-                  {currentUser && currentUser.username !== 'local_user'
-                    ? `${t('nav.account')} (${currentUser.username})`
-                    : t('nav.signInRegister')}
-                </span>
-              </NavLink>
-            </nav>
-          </div>
-        )}
+              </nav>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-24 md:pb-6 sm:px-6 lg:px-8">
         {children}
       </main>
 
       {/* Persistent Clinical Footer */}
-      <footer className="mt-10 border-t border-slate-200 bg-white">
+      <footer className="mt-10 border-t border-slate-200 bg-white pb-20 md:pb-0">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <div className="flex items-center gap-2 text-xs text-slate-600 leading-relaxed">
             <Lock className="h-3.5 w-3.5 text-medical-600 shrink-0" />
@@ -245,6 +263,45 @@ export default function Layout({
           <p className="text-xs text-slate-500">{t('nav.footerTitle')}</p>
         </div>
       </footer>
+
+      {/* Authentic Native-Style Touch Bottom Dock (Mobile / Touch viewports < md) */}
+      <nav
+        aria-label="Mobile Quick Navigation"
+        className="mobile-touch-dock fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/90 backdrop-blur-xl md:hidden no-print"
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-5 gap-1 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          {mobileDockItems.map(({ to, label, icon: Icon, end }) => {
+            const isActive = end
+              ? location.pathname === to
+              : location.pathname.startsWith(to);
+            return (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                onClick={() => setMobileOpen(false)}
+                className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 text-[10.5px] font-bold transition-colors ${
+                  isActive
+                    ? 'text-medical-700 dark:text-cyan-300'
+                    : 'text-slate-500 hover:text-navy-900'
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="mobileDockActivePill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="absolute inset-0 rounded-2xl bg-medical-100/80 dark:bg-cyan-500/15 ring-1 ring-medical-300/60 dark:ring-cyan-400/30"
+                  />
+                )}
+                <Icon className="relative z-10 h-5 w-5 shrink-0" />
+                <span className="relative z-10 max-w-full truncate leading-tight">
+                  {label}
+                </span>
+              </NavLink>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

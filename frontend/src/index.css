@@ -21,8 +21,44 @@
   html {
     scroll-behavior: smooth;
     overflow-x: clip;
+    overscroll-behavior-y: auto;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Lenis inertial smooth-scroll compatibility */
+  html.lenis,
+  html.lenis body {
+    height: auto;
+  }
+
+  html.lenis.lenis-smooth,
+  html.lenis-smooth-active {
+    scroll-behavior: auto !important;
+  }
+
+  html.lenis.lenis-smooth [data-lenis-prevent] {
+    overscroll-behavior: contain;
+  }
+
+  /* Native zero-delay touch interaction across buttons, links, and form controls */
+  a,
+  button,
+  [role="button"],
+  input,
+  select,
+  textarea,
+  label {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* Smooth momentum inside nested scrollable panels (chat history, modals, dropdowns) */
+  .overflow-y-auto,
+  .overflow-auto {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
   }
 
   /* Prevent Windows desktop layout shift between short & tall pages across Chrome, Edge, Firefox */
@@ -588,5 +624,154 @@ html.dark ::-webkit-scrollbar-thumb:hover {
     box-shadow: none !important;
     border-color: #cbd5e1 !important;
     break-inside: avoid;
+  }
+}
+
+/* ==========================================================================
+   AUTHENTIC TACTILE TOUCH PHYSICS, SPRING PRESS & SCROLL DEPTH
+   ========================================================================== */
+
+/* Tactile spring compression & rebound on mouse + touch pointerdown */
+button:not(:disabled),
+a[href],
+[role="button"],
+.header-nav-link,
+.btn-primary,
+.btn-medical,
+.btn-secondary,
+.btn-danger,
+.btn-danger-solid,
+.tactile-target {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 180ms ease;
+}
+
+[data-pressed="true"] {
+  transform: scale(0.968) !important;
+  transition-duration: 90ms !important;
+}
+
+/* Pointer-origin luminous touch ripple */
+.tactile-ripple-host {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.tactile-ripple-clip {
+  overflow: hidden;
+}
+
+.touch-ripple-wave {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 20;
+  transform: scale(0);
+  opacity: 0.52;
+  background: radial-gradient(
+    circle,
+    rgba(14, 165, 233, 0.42) 0%,
+    rgba(56, 189, 248, 0.18) 48%,
+    transparent 72%
+  );
+  animation: touchRippleExpand 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+html.dark .touch-ripple-wave {
+  background: radial-gradient(
+    circle,
+    rgba(125, 211, 252, 0.42) 0%,
+    rgba(56, 189, 248, 0.18) 50%,
+    transparent 74%
+  );
+}
+
+@keyframes touchRippleExpand {
+  0% {
+    transform: scale(0);
+    opacity: 0.58;
+  }
+  100% {
+    transform: scale(1.15);
+    opacity: 0;
+  }
+}
+
+/* Dynamic header elevation on scroll */
+.app-header {
+  transition:
+    background-color 260ms ease,
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 260ms ease;
+}
+
+html[data-scrolled="true"] .app-header {
+  box-shadow: 0 10px 30px -12px rgba(15, 36, 61, 0.14);
+}
+
+html.dark[data-scrolled="true"] .app-header {
+  background-color: rgba(6, 11, 22, 0.92) !important;
+  border-color: rgba(56, 189, 248, 0.22) !important;
+  box-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(56, 189, 248, 0.12);
+}
+
+/* Subtle cursor-tracking specular glass sheen on interactive dark cards */
+.med-card-hover {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .med-card-hover:hover {
+    transform: translateY(-2px);
+  }
+
+  html.dark .med-card-hover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 280ms ease;
+    background: radial-gradient(
+      300px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(56, 189, 248, 0.11),
+      transparent 65%
+    );
+  }
+
+  html.dark .med-card-hover:hover::after {
+    opacity: 1;
+  }
+}
+
+/* Dark mode styling for native-feel Mobile Touch Bottom Dock */
+html.dark .mobile-touch-dock {
+  background-color: rgba(8, 14, 28, 0.9) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45);
+}
+
+/* Respect user reduced-motion preference cleanly */
+@media (prefers-reduced-motion: reduce) {
+  [data-pressed="true"] {
+    transform: none !important;
+  }
+  .touch-ripple-wave {
+    display: none !important;
+  }
+  .med-card-hover:hover {
+    transform: none !important;
   }
 }

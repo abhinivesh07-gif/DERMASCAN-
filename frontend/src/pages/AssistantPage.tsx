@@ -675,7 +675,10 @@ export default function AssistantPage() {
             </span>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/60">
+          <div
+            data-lenis-prevent
+            className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/60"
+          >
             {messages.map((msg, idx) => (
               <div
                 key={idx}

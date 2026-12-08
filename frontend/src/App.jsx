@@ -1,6 +1,8 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import Layout from './components/Layout';
+import AuthenticMotionProvider from './components/AuthenticMotionProvider';
 import HomePage from './pages/HomePage';
 import { authMe, fetchHealth, fetchHybridStatus } from './services/api';
 
@@ -13,6 +15,73 @@ const AssistantPage = lazy(() => import('./pages/AssistantPage'));
 const AuthPage = lazy(() => import('./pages/AuthPage'));
 const MlopsPage = lazy(() => import('./pages/MlopsPage'));
 const KnowledgePage = lazy(() => import('./pages/KnowledgePage'));
+
+function AnimatedRoutes({
+  health,
+  isBrowserOnline,
+  pendingSyncCount,
+  currentUser,
+  hybridStatus,
+  refreshHybridStatus,
+  setCurrentUser,
+}) {
+  const location = useLocation();
+
+  return (
+    <motion.div
+      key={location.pathname}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+      className="will-change-transform"
+    >
+      <Routes location={location}>
+        <Route
+          path="/"
+          element={
+            <HomePage
+              health={health}
+              isBrowserOnline={isBrowserOnline}
+              pendingSyncCount={pendingSyncCount}
+            />
+          }
+        />
+        <Route
+          path="/dashboard"
+          element={
+            <DashboardPage
+              health={health}
+              currentUser={currentUser}
+              isBrowserOnline={isBrowserOnline}
+              hybridStatus={hybridStatus}
+              onHybridChange={refreshHybridStatus}
+            />
+          }
+        />
+        <Route path="/analyze" element={<AnalyzePage health={health} />} />
+        <Route path="/knowledge" element={<KnowledgePage />} />
+        <Route
+          path="/results/:id"
+          element={<ResultsPage onHybridChange={refreshHybridStatus} />}
+        />
+        <Route path="/history" element={<HistoryPage />} />
+        <Route path="/assistant" element={<AssistantPage />} />
+        <Route path="/mlops" element={<MlopsPage />} />
+        <Route
+          path="/auth"
+          element={
+            <AuthPage
+              currentUser={currentUser}
+              onUserChange={(u) => setCurrentUser(u)}
+            />
+          }
+        />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </motion.div>
+  );
+}
 
 export default function App() {
   const [health, setHealth] = useState(null);
@@ -81,65 +150,32 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <Layout
-        health={health}
-        isBrowserOnline={isBrowserOnline}
-        pendingSyncCount={pendingSyncCount}
-        currentUser={currentUser}
-      >
-        <Suspense
-          fallback={
-            <div className="med-card p-10 text-center text-sm font-semibold text-slate-500">
-              Loading...
-            </div>
-          }
+      <AuthenticMotionProvider>
+        <Layout
+          health={health}
+          isBrowserOnline={isBrowserOnline}
+          pendingSyncCount={pendingSyncCount}
+          currentUser={currentUser}
         >
-        <Routes>
-          <Route
-            path="/"
-            element={
-              <HomePage
-                health={health}
-                isBrowserOnline={isBrowserOnline}
-                pendingSyncCount={pendingSyncCount}
-              />
+          <Suspense
+            fallback={
+              <div className="med-card p-10 text-center text-sm font-semibold text-slate-500">
+                Loading...
+              </div>
             }
-          />
-          <Route
-            path="/dashboard"
-            element={
-              <DashboardPage
-                health={health}
-                currentUser={currentUser}
-                isBrowserOnline={isBrowserOnline}
-                hybridStatus={hybridStatus}
-                onHybridChange={refreshHybridStatus}
-              />
-            }
-          />
-          <Route path="/analyze" element={<AnalyzePage health={health} />} />
-          <Route path="/knowledge" element={<KnowledgePage />} />
-          <Route
-            path="/results/:id"
-            element={<ResultsPage onHybridChange={refreshHybridStatus} />}
-          />
-          <Route path="/history" element={<HistoryPage />} />
-          <Route path="/assistant" element={<AssistantPage />} />
-          <Route path="/mlops" element={<MlopsPage />} />
-          <Route
-            path="/auth"
-            element={
-              <AuthPage
-                currentUser={currentUser}
-                onUserChange={(u) => setCurrentUser(u)}
-              />
-            }
-          />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-        </Suspense>
-      </Layout>
+          >
+            <AnimatedRoutes
+              health={health}
+              isBrowserOnline={isBrowserOnline}
+              pendingSyncCount={pendingSyncCount}
+              currentUser={currentUser}
+              hybridStatus={hybridStatus}
+              refreshHybridStatus={refreshHybridStatus}
+              setCurrentUser={setCurrentUser}
+            />
+          </Suspense>
+        </Layout>
+      </AuthenticMotionProvider>
     </BrowserRouter>
   );
 }
