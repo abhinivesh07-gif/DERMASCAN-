@@ -1,5 +1,11 @@
 # DermaScan AI — Online 65+ Condition Skin AI, Dark Mode UI & 14-Language Assistant
 
+### 🌐 Live Public Website — Try It Now (Desktop & Mobile)
+> **Live App URL:** **[https://dermascan-ai-b5kx.onrender.com](https://dermascan-ai-b5kx.onrender.com)**
+>
+> Hosted live on **Render** with a persistent **Neon Cloud PostgreSQL** database (`sslmode=require`), **Real Gmail Email OTP** authentication, **Photo Quality & Lighting Coach**, and **Mobile-First Touch UI**.
+> *(Note: On Render's free tier, the first visit after 15 minutes of inactivity may take ~30–50 seconds to wake up.)*
+
 > **Medical Safety Disclaimer:** *DermaScan AI is an educational and research-grade AI screening tool and is **not** a substitute for professional medical diagnosis or treatment. Predictions may be inaccurate and never represent a confirmed medical diagnosis. Always consult a qualified dermatologist for clinical evaluation.*
 
 **DermaScan AI** is a full-stack **online** dermatology AI platform (Dark-Mode Web App with Lenis smooth-scroll & Framer Motion tactile physics, Render 512 MB-optimized FastAPI Backend, and Flutter Android App) supporting **65+ clinical skin conditions**, **7 dermoscopic pigmented-lesion categories (HAM10000)**, **Stage-1 Normal-Skin & Non-Skin screening**, **real-time Photo Quality & Lighting Coach**, **Grad-CAM visual explainability**, **14 languages**, **Real Email OTP authentication**, **ChatGPT-style per-user saved assistant chats**, and **centered-frame live camera capture**.
@@ -8,6 +14,8 @@
 
 ## What's New (Latest Updates)
 
+- **Live Public Cloud Deployment + Free Neon Cloud PostgreSQL (`https://dermascan-ai-b5kx.onrender.com`):** Upgraded the database engine (`backend/app/database/db.py`, `backend/app/config.py`, `backend/requirements.txt`) with `psycopg[binary]`, automatic `postgres://` / `postgresql://` URL normalization, SSL & serverless connection pooling (`pool_pre_ping`, `pool_recycle=300`), and PostgreSQL-safe migrations — deployed live on Render Free Tier with persistent Neon PostgreSQL storage and Gmail Email OTP enabled.
+- **Mobile-First `360px` Smartphone Optimization:** Audited and polished every page on narrow mobile screens (`360×800`) — responsive header spacing so the menu button never clips, stacked mobile validation metric cards on `/about`, clipped-free Recharts date & category margins on `/dashboard`, full-wrapping chat headers on `/assistant`, high-contrast frosted thumbnail badges on `/history`, and a native-style Mobile Touch Bottom Dock.
 - **Account Settings & Privacy Controls (inside `/auth`):** Signed-in users can now edit their display name & email (`PATCH /api/auth/profile` with automatic token rotation), change or set their password (`POST /api/auth/change-password`, supporting both password accounts and verified Email-OTP accounts), download a complete portable JSON archive of their profile, skin scan history & saved AI assistant chats (`GET /api/auth/export`), or permanently erase their account, uploaded images, Grad-CAM heatmaps, and chat history with `DELETE` confirmation (`DELETE /api/auth/account`), covered by automated tests in `tests/test_account_settings_privacy.py`.
 - **Photo Quality & Lighting Coach (Pre-Scan Computer Vision Check):** Added a zero-latency client-side pre-scan quality engine (`frontend/src/utils/imageQualityCoach.js`, `frontend/src/components/PhotoQualityCoach.jsx`, integrated into `AnalyzePage.jsx` & `CameraCapture.jsx`) with Fitzpatrick I–VI skin-tone-fair lighting thresholds:
   - Evaluates **Focus & Sharpness** (central 3×3 Laplacian variance + gradient energy), **Lighting & Glare** (luminance, flash glare clip, shadow clip, quadrant uniformity), **Framing & Distance** (central skin-tone coverage & aspect ratio), and **Resolution**.

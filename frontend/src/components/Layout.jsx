@@ -83,20 +83,20 @@ export default function Layout({
     <div className="min-h-screen flex flex-col app-shell-bg overflow-x-clip">
       {/* Top Navigation Header — fixed uniform height & zero overflow across all 14 scripts */}
       <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur app-header">
-        <div className="mx-auto flex h-[68px] max-w-[1560px] items-center justify-between gap-2 px-3 sm:px-5">
+        <div className="mx-auto flex h-[64px] sm:h-[68px] max-w-[1560px] items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-5">
           {/* Start Zone: Brand Logo + Name */}
-          <Link to="/" className="flex items-center gap-2 shrink-0 min-w-0 group">
+          <Link to="/" className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0 group">
             <img
               src={logoImg}
               alt="DermaScan AI"
-              className="h-9 w-9 shrink-0 rounded-xl shadow-md ring-1 ring-cyan-400/30"
+              className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-xl shadow-md ring-1 ring-cyan-400/30"
             />
             <div className="min-w-0 leading-tight">
-              <div className="flex items-center gap-1.5" dir="ltr">
-                <span className="text-[15px] font-extrabold tracking-tight text-navy-900 whitespace-nowrap">
+              <div className="flex items-center gap-1 sm:gap-1.5" dir="ltr">
+                <span className="text-[14px] sm:text-[15px] font-extrabold tracking-tight text-navy-900 whitespace-nowrap">
                   DermaScan
                 </span>
-                <span className="rounded-md bg-medical-100 px-1.5 py-0.5 text-[10.5px] font-extrabold text-medical-700 leading-none">
+                <span className="rounded-md bg-medical-100 px-1.5 py-0.5 text-[10px] sm:text-[10.5px] font-extrabold text-medical-700 leading-none">
                   AI
                 </span>
               </div>
@@ -128,7 +128,7 @@ export default function Layout({
           </nav>
 
           {/* End Zone: Theme Toggle + Language Selector + Online Status Pill + Account + Drawer Toggle */}
-          <div className="flex items-center justify-end gap-1.5 shrink-0">
+          <div className="flex items-center justify-end gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}

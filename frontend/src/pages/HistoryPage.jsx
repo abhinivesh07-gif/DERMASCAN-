@@ -217,7 +217,7 @@ export default function HistoryPage() {
                       #{item.id} • {item.predicted_category.toUpperCase()}
                     </span>
                   </div>
-                  <div className="absolute top-2.5 end-2.5 max-w-[58%]">
+                  <div className="absolute top-2.5 end-2.5 max-w-[58%] rounded-full bg-slate-950/75 backdrop-blur-md p-0.5 shadow-md">
                     <QualityBadge
                       status={item.image_quality_status}
                       unsuitable={item.unsuitable_flag}

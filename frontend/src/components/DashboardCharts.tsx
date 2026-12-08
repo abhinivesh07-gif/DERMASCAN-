@@ -76,16 +76,16 @@ export default function DashboardCharts({ trends, categories, quality }: Dashboa
   return (
     <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-12">
       {/* Analysis Trends Over Time */}
-      <Card className="md:col-span-2 lg:col-span-5">
+      <Card className="min-w-0 overflow-hidden md:col-span-2 lg:col-span-5">
         <CardHeader>
           <CardTitle>{t('dashboard.charts.trendsTitle')}</CardTitle>
           <CardDescription>{t('dashboard.charts.trendsDesc')}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-3 sm:px-6">
           {trends && trends.length > 0 ? (
             <div className="h-60 w-full min-h-[240px]" dir="ltr">
               <ResponsiveContainer width="100%" height={240}>
-                <AreaChart data={trends} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <AreaChart data={trends} margin={{ top: 8, right: 24, left: -14, bottom: 4 }}>
                   <defs>
                     <linearGradient id="dermaAreaGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#0e96e3" stopOpacity={0.35} />
@@ -93,8 +93,16 @@ export default function DashboardCharts({ trends, categories, quality }: Dashboa
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#475569' }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
+                  <XAxis
+                    dataKey="date"
+                    interval="preserveStartEnd"
+                    padding={{ left: 6, right: 12 }}
+                    tickFormatter={(v) =>
+                      typeof v === 'string' && v.length === 10 ? v.slice(5) : v
+                    }
+                    tick={{ fontSize: 10.5, fill: '#475569' }}
+                  />
+                  <YAxis allowDecimals={false} width={36} tick={{ fontSize: 10.5, fill: '#475569' }} />
                   <Tooltip
                     contentStyle={{
                       borderRadius: '12px',
@@ -122,25 +130,26 @@ export default function DashboardCharts({ trends, categories, quality }: Dashboa
       </Card>
 
       {/* Predicted Category Distribution BarChart */}
-      <Card className="lg:col-span-4">
+      <Card className="min-w-0 overflow-hidden lg:col-span-4">
         <CardHeader>
           <CardTitle>{t('dashboard.charts.categoryTitle')}</CardTitle>
           <CardDescription>{t('dashboard.charts.categoryDesc')}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-3 sm:px-6">
           <div className="h-60 w-full min-h-[240px]" dir="ltr">
             <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={categoryChartData} margin={{ top: 8, right: 8, left: -20, bottom: 16 }}>
+              <BarChart data={categoryChartData} margin={{ top: 8, right: 20, left: -16, bottom: 18 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                 <XAxis
                   dataKey="code"
                   interval={0}
-                  angle={-28}
+                  angle={-30}
                   textAnchor="end"
-                  height={44}
-                  tick={{ fontSize: 10, fill: '#334155', fontWeight: 600 }}
+                  height={48}
+                  padding={{ left: 6, right: 12 }}
+                  tick={{ fontSize: 9.5, fill: '#334155', fontWeight: 600 }}
                 />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
+                <YAxis allowDecimals={false} width={34} tick={{ fontSize: 10.5, fill: '#475569' }} />
                 <Tooltip
                   formatter={(value: any, _name: any, props: any) => [value, props.payload.name]}
                   contentStyle={{

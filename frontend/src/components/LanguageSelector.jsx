@@ -41,12 +41,12 @@ export default function LanguageSelector({ compact = false }) {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={t('nav.selectLanguage')}
-        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-medical-200 bg-medical-50/75 dark:bg-[#11213d] dark:border-sky-400/30 px-2.5 text-xs font-bold leading-normal text-navy-900 hover:border-medical-400 hover:bg-medical-100/75 dark:hover:bg-[#182f54] transition-colors whitespace-nowrap"
+        className="inline-flex h-9 items-center justify-center gap-1 sm:gap-1.5 rounded-xl border border-medical-200 bg-medical-50/75 dark:bg-[#11213d] dark:border-sky-400/30 px-2 sm:px-2.5 text-xs font-bold leading-normal text-navy-900 hover:border-medical-400 hover:bg-medical-100/75 dark:hover:bg-[#182f54] transition-colors whitespace-nowrap"
       >
         <Globe className="h-3.5 w-3.5 text-medical-600 shrink-0" />
         <span
           lang={current.code}
-          className={compact ? 'max-w-[78px] truncate' : 'max-w-[112px] truncate'}
+          className={compact ? 'max-w-[54px] sm:max-w-[78px] truncate' : 'max-w-[112px] truncate'}
         >
           {current.nativeName}
         </span>

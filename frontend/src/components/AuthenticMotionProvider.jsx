@@ -333,9 +333,9 @@ export default function AuthenticMotionProvider({ children }) {
               whileTap={{ scale: 0.92 }}
               aria-label="Scroll back to top"
               title="Back to top"
-              className="fixed bottom-20 md:bottom-6 end-4 sm:end-6 z-40 inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-cyan-400/35 bg-navy-900/90 text-cyan-300 shadow-[0_10px_28px_rgba(2,132,199,0.38)] backdrop-blur-md hover:border-cyan-300 hover:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400 no-print"
+              className="fixed bottom-[76px] md:bottom-6 end-3 sm:end-6 z-40 inline-flex h-9 w-9 md:h-11 md:w-11 items-center justify-center rounded-2xl border border-cyan-400/35 bg-navy-900/85 text-cyan-300 opacity-85 hover:opacity-100 shadow-[0_10px_28px_rgba(2,132,199,0.38)] backdrop-blur-md hover:border-cyan-300 hover:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400 no-print"
             >
-              <ArrowUp className="h-5 w-5" />
+              <ArrowUp className="h-4 w-4 md:h-5 md:w-5" />
             </motion.button>
           )}
         </AnimatePresence>

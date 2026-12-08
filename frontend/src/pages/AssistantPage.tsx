@@ -657,16 +657,16 @@ export default function AssistantPage() {
         </div>
 
         <Card className="lg:col-span-8 min-w-0 flex flex-col h-[520px] sm:h-[580px] overflow-hidden">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-navy-900 px-5 py-3.5 text-white">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-navy-900 px-4 sm:px-5 py-3 text-white">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-medical-500/25 text-medical-300">
                 <Bot className="h-4.5 w-4.5" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold truncate">
+                <p className="text-sm font-bold leading-snug break-words">
                   {activeConversationTitle || t('assistant.chatHeader')}
                 </p>
-                <p className="text-[11px] text-medical-200 truncate">{t('assistant.chatSub')}</p>
+                <p className="text-[11px] text-medical-200 leading-snug">{t('assistant.chatSub')}</p>
               </div>
             </div>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200">
