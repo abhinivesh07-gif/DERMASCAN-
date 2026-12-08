@@ -177,9 +177,13 @@ def get_bot_status(db: Session) -> Dict[str, Any]:
     except Exception:
         memory_count = 0
 
+    bot_enabled = settings.is_personal_bot_enabled()
+    translator_enabled = settings.is_offline_translator_enabled()
     return {
         "local_llm_trained": personal_bot_engine.artifacts_exist,
+        "local_llm_enabled": bot_enabled,
         "local_llm_loaded": personal_bot_engine.is_loaded,
+        "offline_translator_enabled": translator_enabled,
         "cloud_llm_configured": bool(settings.LLM_API_KEY or os.getenv("GEMINI_API_KEY")),
         "bot_version": metrics.get("bot_version", "dermascan_personal_bot_offline_v2.0"),
         "base_model": metrics.get("base_model", "Qwen/Qwen2.5-1.5B-Instruct"),
@@ -466,14 +470,18 @@ def generate_assistant_response(
             "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
         }
 
-    # 3. Locally trained Personal Bot LLM (Qwen2.5-1.5B-Instruct + DermaScan LoRA + Offline NLLB-200 14-Lang Bridge)
-    local_llm_reply = personal_bot_engine.generate(
-        message=message,
-        analysis_context=context_str,
-        custom_memories=custom_memories,
-        history=history or [],
-        language=effective_lang,
-        pretranslated_english_message=message_en,
+    # 3. Locally trained Personal Bot LLM (disabled by default in 512 MB production; enabled locally)
+    local_llm_reply = (
+        personal_bot_engine.generate(
+            message=message,
+            analysis_context=context_str,
+            custom_memories=custom_memories,
+            history=history or [],
+            language=effective_lang,
+            pretranslated_english_message=message_en,
+        )
+        if settings.is_personal_bot_enabled()
+        else None
     )
     if local_llm_reply:
         if record is not None and f"#{record.id}" not in local_llm_reply and any(

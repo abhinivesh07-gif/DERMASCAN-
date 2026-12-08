@@ -18,8 +18,7 @@ import re
 import threading
 from typing import Dict, List, Optional, Tuple
 
-import torch
-
+from app.config import settings
 from ml.condition_translations import normalize_lang
 
 NLLB_MODEL_ID = "facebook/nllb-200-distilled-600M"
@@ -113,8 +112,12 @@ class OfflineMultilingualTranslator:
     def is_loaded(self) -> bool:
         return self._model is not None and self._tokenizer is not None
 
+    @property
+    def is_enabled(self) -> bool:
+        return settings.is_offline_translator_enabled()
+
     def _ensure_loaded(self) -> bool:
-        if os.getenv("DERMASCAN_DISABLE_TRANSLATOR", "").strip().lower() in {"1", "true", "yes"}:
+        if not self.is_enabled:
             return False
         if self._model is not None:
             return True
@@ -127,6 +130,7 @@ class OfflineMultilingualTranslator:
             try:
                 os.environ.setdefault("HF_HUB_OFFLINE", "1")
                 os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+                import torch
                 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
                 tok = AutoTokenizer.from_pretrained(self.model_id, local_files_only=True)
@@ -171,6 +175,8 @@ class OfflineMultilingualTranslator:
         results: List[str] = []
         batch_size = 8
         with self._lock:
+            import torch
+
             tok = self._tokenizer
             model = self._model
             if tok is None or model is None:

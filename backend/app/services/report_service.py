@@ -25,9 +25,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from fpdf import FPDF
-from PIL import Image as PILImage
-
 from app.config import PROJECT_ROOT, settings
 from app.models.tables import AnalysisRecord
 from ml.predict import lookup_category_info
@@ -129,6 +126,8 @@ def _safe_image_for_fpdf(src_path: Optional[Path]) -> Optional[Path]:
     if not src_path or not src_path.exists():
         return None
     try:
+        from PIL import Image as PILImage
+
         with PILImage.open(src_path) as im:
             im.verify()
         return src_path
@@ -137,6 +136,8 @@ def _safe_image_for_fpdf(src_path: Optional[Path]) -> Optional[Path]:
 
 
 def _fit_dims(path: Path, max_w: float, max_h: float) -> Tuple[float, float]:
+    from PIL import Image as PILImage
+
     with PILImage.open(path) as im:
         w, h = im.size
     if w <= 0 or h <= 0:
@@ -178,6 +179,8 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
     fonts = _ensure_unicode_fonts()
     font_reg_path, font_bold_path = fonts["urdu"] if is_rtl else fonts["indic"]
     font_family = "DermaUrdu" if is_rtl else "DermaIndic"
+
+    from fpdf import FPDF
 
     pdf = FPDF(orientation="P", unit="mm", format="A4")
     pdf.set_auto_page_break(auto=True, margin=14)

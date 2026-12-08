@@ -20,16 +20,14 @@ Local offline models (`pretrained=False`, ZERO internet calls at startup or infe
 
 from __future__ import annotations
 
+import gc
 import json
 import math
+import os
 import threading
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
-
-import numpy as np
-from PIL import Image
-import torch
-import torch.nn.functional as F
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from ml.categories import (
     CATEGORY_INFO as DERM_CATEGORY_INFO,
@@ -40,23 +38,32 @@ from ml.categories import (
 )
 from ml.clinical_categories import (
     CLINICAL_CATEGORY_INFO,
+    CLINICAL_CLASSES,
     CLINICAL_DATASET_CITATION,
     CLINICAL_MODEL_LIMITATIONS,
     LEGACY_CLINICAL_CATEGORY_INFO,
 )
-from ml.gradcam import EfficientNetGradCAM, render_gradcam_overlay, save_gradcam_image
-from ml.preprocess import (
-    IMAGE_SIZE,
-    assess_image_quality,
-    load_and_validate_image,
-    preprocess_for_model,
-)
-from ml.train import MODEL_FILENAME as DERM_MODEL_FILENAME, build_efficientnet_b0
-from ml.train_clinical import CLINICAL_MODEL_FILENAME
-from ml.train_normal_vs_lesion import (
-    NORMAL_VS_LESION_CLASSES,
-    SCREENING_MODEL_FILENAME,
-)
+
+IMAGE_SIZE = 224
+DERM_MODEL_FILENAME = "efficientnet_b0_ham10000.pt"
+CLINICAL_MODEL_FILENAME = "efficientnet_b0_clinical.pt"
+SCREENING_MODEL_FILENAME = "efficientnet_b0_normal_vs_lesion.pt"
+NORMAL_VS_LESION_CLASSES = ["normal_skin", "supported_lesion", "unrelated_non_skin"]
+
+
+def _build_efficientnet_b0(num_classes: int = 7, pretrained: bool = False):
+    """Lazily construct EfficientNet-B0 only when loading a model checkpoint into RAM."""
+    import torch.nn as nn
+    from torchvision import models
+
+    weights = models.EfficientNet_B0_Weights.IMAGENET1K_V1 if pretrained else None
+    model = models.efficientnet_b0(weights=weights)
+    in_features = model.classifier[1].in_features
+    model.classifier = nn.Sequential(
+        nn.Dropout(p=0.35, inplace=True),
+        nn.Linear(in_features, num_classes),
+    )
+    return model
 
 INSUFFICIENT_QUALITY_MESSAGE = (
     "Image quality is insufficient for reliable analysis. Please upload a clearer image."
@@ -67,22 +74,22 @@ class ModelNotReadyError(RuntimeError):
     """Raised when a requested trained local model artifact is missing."""
 
 
-def compute_uncertainty(probs: np.ndarray, mode: str = "dermoscopic") -> Dict[str, Any]:
+def compute_uncertainty(probs: Sequence[float], mode: str = "dermoscopic") -> Dict[str, Any]:
     """
-    Compute honest predictive uncertainty metrics from calibrated softmax probabilities:
+    Pure-Python predictive uncertainty metrics (zero numpy/torch startup overhead):
       - normalized_entropy in [0, 1] (0 = peaked, 1 = uniform uncertainty)
       - top2_margin = p1 - p2 in [0, 1]
       - level: "low" | "moderate" | "high"
       - is_uncertain: True when confidence is below validation threshold or entropy is high
     """
-    p = np.clip(probs.astype(np.float64), 1e-12, 1.0)
+    p = [min(1.0, max(1e-12, float(x))) for x in probs]
     num_classes = len(p)
-    entropy = float(-np.sum(p * np.log(p)))
+    entropy = float(-sum(x * math.log(x) for x in p))
     max_entropy = math.log(max(num_classes, 2))
-    norm_entropy = float(np.clip(entropy / max_entropy, 0.0, 1.0))
+    norm_entropy = float(min(1.0, max(0.0, entropy / max_entropy)))
 
-    sorted_p = np.sort(p)[::-1]
-    top1 = float(sorted_p[0])
+    sorted_p = sorted(p, reverse=True)
+    top1 = float(sorted_p[0]) if sorted_p else 0.0
     top2 = float(sorted_p[1]) if len(sorted_p) > 1 else 0.0
     margin = float(top1 - top2)
 
@@ -244,10 +251,10 @@ def lookup_category_info(code: str, mode: str = "dermoscopic") -> Dict[str, Any]
 class _ScreeningModelSlot:
     """
     Offline Stage-1 Normal-vs-Supported-Lesion EfficientNet-B0 + 1280-D feature-space
-    Out-of-Distribution (OOD) detector.
+    Out-of-Distribution (OOD) detector with strict lazy loading.
     """
 
-    def __init__(self, model_dir: Path, device: torch.device):
+    def __init__(self, model_dir: Path, device: Any = None):
         self.model_dir = Path(model_dir)
         self.checkpoint_path = self.model_dir / SCREENING_MODEL_FILENAME
         self.metadata_path = self.model_dir / "normal_vs_lesion_model_metadata.json"
@@ -255,8 +262,8 @@ class _ScreeningModelSlot:
         self.cm_filename = "normal_vs_lesion_confusion_matrix.png"
         self.device = device
 
-        self.model: Optional[torch.nn.Module] = None
-        self.gradcam: Optional[EfficientNetGradCAM] = None
+        self.model: Optional[Any] = None
+        self.gradcam: Optional[Any] = None
         self.classes: List[str] = list(NORMAL_VS_LESION_CLASSES)
         self.image_size: int = IMAGE_SIZE
         self.temperature: float = 1.0
@@ -265,18 +272,68 @@ class _ScreeningModelSlot:
         self.lesion_threshold: float = 0.55
         self.unrelated_threshold: float = 0.40
         self.ood_domains: List[str] = []
-        self.ood_prototypes: Optional[torch.Tensor] = None
+        self.ood_prototypes: Optional[Any] = None
         self.ood_min_cosine: float = 0.30
         self.ood_max_energy: float = 10.0
+        self._load_metadata_only()
+
+    def _load_metadata_only(self) -> None:
+        """Populate lightweight metadata from JSON at startup without importing PyTorch."""
+        if self.metadata_path.exists():
+            try:
+                md = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+                self.model_version = md.get("model_version") or self.model_version
+                if md.get("classes"):
+                    self.classes = list(md["classes"])
+                if md.get("temperature"):
+                    self.temperature = float(md["temperature"])
+                th = md.get("thresholds") or {}
+                if "normal_threshold" in th:
+                    self.normal_threshold = float(th["normal_threshold"])
+                if "lesion_threshold" in th:
+                    self.lesion_threshold = float(th["lesion_threshold"])
+                if "unrelated_threshold" in th:
+                    self.unrelated_threshold = float(th["unrelated_threshold"])
+            except Exception:
+                pass
+        if not self.model_version and self.checkpoint_path.exists():
+            self.model_version = "efficientnet_b0_normal_vs_lesion_v2.0"
+
+    @property
+    def is_in_memory(self) -> bool:
+        return self.model is not None
+
+    @property
+    def is_available(self) -> bool:
+        return self.checkpoint_path.exists()
 
     @property
     def is_loaded(self) -> bool:
-        return self.model is not None
+        return self.is_in_memory or self.is_available
 
-    def try_load(self) -> bool:
+    def unload(self) -> None:
+        if self.gradcam is not None:
+            self.gradcam.remove_hooks()
+        self.gradcam = None
+        self.model = None
+        self.ood_prototypes = None
+        gc.collect()
+
+    def try_load(self, device: Any = None) -> bool:
+        if device is not None:
+            self.device = device
+        if self.model is not None:
+            return True
         if not self.checkpoint_path.exists():
             self.model = None
             return False
+
+        import torch
+        import torch.nn.functional as F
+        from ml.gradcam import EfficientNetGradCAM
+
+        if self.device is None:
+            self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         ckpt = torch.load(self.checkpoint_path, map_location="cpu", weights_only=False)
         self.classes = list(ckpt.get("classes", NORMAL_VS_LESION_CLASSES))
@@ -300,8 +357,9 @@ class _ScreeningModelSlot:
         self.ood_min_cosine = float(ood_cfg.get("ood_min_cosine", 0.30))
         self.ood_max_energy = float(ood_cfg.get("ood_max_energy", 10.0))
 
-        model = build_efficientnet_b0(num_classes=len(self.classes), pretrained=False)
+        model = _build_efficientnet_b0(num_classes=len(self.classes), pretrained=False)
         model.load_state_dict(ckpt["state_dict"])
+        del ckpt
         model.to(self.device)
         model.eval()
 
@@ -309,13 +367,18 @@ class _ScreeningModelSlot:
             self.gradcam.remove_hooks()
         self.model = model
         self.gradcam = EfficientNetGradCAM(model=self.model, target_layer=model.features[-1])
+        gc.collect()
         return True
 
-    def screen(self, input_tensor: torch.Tensor) -> Tuple[np.ndarray, Dict[str, Any], Dict[str, Any]]:
+    def screen(self, input_tensor: Any) -> Tuple[Any, Dict[str, Any], Dict[str, Any]]:
         """
         Execute Stage-1 screening + 1280-D feature-space OOD check + Stage-1 Grad-CAM.
         Caller holds inference lock.
         """
+        import numpy as np
+        import torch
+        import torch.nn.functional as F
+
         assert self.model is not None and self.gradcam is not None
         cam_map, logits = self.gradcam.generate(input_tensor)
 
@@ -416,7 +479,7 @@ class _LoadedModelSlot:
         metadata_path: Path,
         metrics_path: Path,
         cm_filename: str,
-        device: torch.device,
+        device: Any = None,
     ):
         self.mode = mode
         self.checkpoint_path = checkpoint_path
@@ -425,24 +488,75 @@ class _LoadedModelSlot:
         self.cm_filename = cm_filename
         self.device = device
 
-        self.model: Optional[torch.nn.Module] = None
-        self.gradcam: Optional[EfficientNetGradCAM] = None
-        self.classes: List[str] = []
+        self.model: Optional[Any] = None
+        self.gradcam: Optional[Any] = None
+        self.classes: List[str] = list(HAM10000_CLASSES if mode == "dermoscopic" else CLINICAL_CLASSES)
         self.image_size: int = IMAGE_SIZE
         self.temperature: float = 1.0
         self.model_version: Optional[str] = None
         self.architecture: str = "EfficientNet-B0"
-        self.ood_centroids: Optional[torch.Tensor] = None
+        self.ood_centroids: Optional[Any] = None
         self.ood_min_cosine: Optional[float] = None
+        self.last_used_ts: float = 0.0
+        self._load_metadata_only()
+
+    def _load_metadata_only(self) -> None:
+        """Read lightweight JSON metadata at startup so PyTorch stays unloaded until first scan."""
+        for p in (self.metadata_path, self.metrics_path):
+            if p.exists():
+                try:
+                    data = json.loads(p.read_text(encoding="utf-8"))
+                    if data.get("model_version") and not self.model_version:
+                        self.model_version = str(data["model_version"])
+                    if data.get("architecture"):
+                        self.architecture = str(data["architecture"])
+                    if data.get("classes"):
+                        self.classes = list(data["classes"])
+                    if data.get("temperature"):
+                        self.temperature = float(data["temperature"])
+                    elif data.get("calibration_temperature"):
+                        self.temperature = float(data["calibration_temperature"])
+                except Exception:
+                    pass
+        if not self.model_version and self.checkpoint_path.exists():
+            self.model_version = f"efficientnet_b0_{self.mode}_v1.0"
+
+    @property
+    def is_in_memory(self) -> bool:
+        return self.model is not None
+
+    @property
+    def is_available(self) -> bool:
+        return self.checkpoint_path.exists()
 
     @property
     def is_loaded(self) -> bool:
-        return self.model is not None
+        return self.is_in_memory or self.is_available
 
-    def try_load(self) -> bool:
+    def unload(self) -> None:
+        """Release PyTorch model weights & Grad-CAM hooks from RAM/VRAM cleanly."""
+        if self.gradcam is not None:
+            self.gradcam.remove_hooks()
+        self.gradcam = None
+        self.model = None
+        self.ood_centroids = None
+        gc.collect()
+
+    def try_load(self, device: Any = None) -> bool:
+        if device is not None:
+            self.device = device
+        if self.model is not None:
+            self.last_used_ts = time.monotonic()
+            return True
         if not self.checkpoint_path.exists():
             self.model = None
             return False
+
+        import torch
+        from ml.gradcam import EfficientNetGradCAM
+
+        if self.device is None:
+            self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         ckpt = torch.load(self.checkpoint_path, map_location="cpu", weights_only=False)
         self.classes = list(ckpt.get("classes", HAM10000_CLASSES if self.mode == "dermoscopic" else []))
@@ -459,8 +573,9 @@ class _LoadedModelSlot:
             self.ood_centroids = None
             self.ood_min_cosine = None
 
-        model = build_efficientnet_b0(num_classes=len(self.classes), pretrained=False)
+        model = _build_efficientnet_b0(num_classes=len(self.classes), pretrained=False)
         model.load_state_dict(ckpt["state_dict"])
+        del ckpt
         model.to(self.device)
         model.eval()
 
@@ -468,6 +583,8 @@ class _LoadedModelSlot:
             self.gradcam.remove_hooks()
         self.model = model
         self.gradcam = EfficientNetGradCAM(model=self.model, target_layer=model.features[-1])
+        self.last_used_ts = time.monotonic()
+        gc.collect()
         return True
 
     def get_info(self) -> Dict[str, Any]:
@@ -495,13 +612,14 @@ class _LoadedModelSlot:
         return {
             "mode": self.mode,
             "model_loaded": self.is_loaded,
+            "model_in_memory": self.is_in_memory,
             "model_version": self.model_version,
             "architecture": self.architecture,
             "framework": "PyTorch / torchvision",
             "input_dimensions": f"{self.image_size}x{self.image_size}x3 (RGB, ImageNet normalized)",
             "explainability": "Grad-CAM (final EfficientNet-B0 convolutional block)",
             "calibration_temperature": self.temperature,
-            "inference_device": str(self.device),
+            "inference_device": str(self.device or "cpu"),
             "offline_capable": True,
             "requires_api_key": False,
             "supported_categories": supported_categories,
@@ -519,14 +637,29 @@ class _LoadedModelSlot:
 
 
 class DermaScanPredictor:
-    """Thread-safe offline two-stage predictor (Stage-1 Screening + Stage-2 Dermoscopic/Clinical)."""
+    """
+    Thread-safe offline two-stage predictor (Stage-1 Screening + Stage-2 Dermoscopic/Clinical)
+    with strict lazy loading and LRU RAM caching for 512 MB Render compatibility.
+    """
 
-    def __init__(self, model_dir: Path):
+    def __init__(
+        self,
+        model_dir: Path,
+        lazy: Optional[bool] = None,
+        max_cached_models: Optional[int] = None,
+    ):
         self.model_dir = Path(model_dir)
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self._torch_device: Any = None
         self._lock = threading.Lock()
 
-        self.screening_slot = _ScreeningModelSlot(model_dir=self.model_dir, device=self.device)
+        env_lazy = os.getenv("LAZY_LOAD_MODELS", "true").strip().lower() in {"1", "true", "yes", "on"}
+        self.lazy = env_lazy if lazy is None else bool(lazy)
+
+        is_prod = os.getenv("APP_ENV", "development").strip().lower() in {"production", "prod"}
+        default_cap = int(os.getenv("MAX_CACHED_VISION_MODELS", "1" if is_prod else "2"))
+        self.max_cached_models = max(1, default_cap if max_cached_models is None else int(max_cached_models))
+
+        self.screening_slot = _ScreeningModelSlot(model_dir=self.model_dir, device=None)
         self.slots: Dict[str, _LoadedModelSlot] = {
             "dermoscopic": _LoadedModelSlot(
                 mode="dermoscopic",
@@ -534,7 +667,7 @@ class DermaScanPredictor:
                 metadata_path=self.model_dir / "model_metadata.json",
                 metrics_path=self.model_dir / "evaluation_metrics.json",
                 cm_filename="confusion_matrix.png",
-                device=self.device,
+                device=None,
             ),
             "clinical": _LoadedModelSlot(
                 mode="clinical",
@@ -542,11 +675,28 @@ class DermaScanPredictor:
                 metadata_path=self.model_dir / "clinical_model_metadata.json",
                 metrics_path=self.model_dir / "clinical_evaluation_metrics.json",
                 cm_filename="clinical_confusion_matrix.png",
-                device=self.device,
+                device=None,
             ),
         }
 
-        self.try_load()
+        if not self.lazy:
+            self.try_load()
+
+    def _ensure_device(self):
+        if self._torch_device is None:
+            import torch
+
+            threads = max(1, int(os.getenv("TORCH_NUM_THREADS", "1")))
+            try:
+                torch.set_num_threads(threads)
+            except Exception:
+                pass
+            self._torch_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        return self._torch_device
+
+    @property
+    def device(self):
+        return self._torch_device if self._torch_device is not None else "cpu"
 
     @property
     def is_loaded(self) -> bool:
@@ -561,12 +711,78 @@ class DermaScanPredictor:
         return self.screening_slot.is_loaded
 
     @property
+    def models_in_memory(self) -> List[str]:
+        loaded: List[str] = []
+        if self.screening_slot.is_in_memory:
+            loaded.append("normal_vs_lesion")
+        for mode_name, slot in self.slots.items():
+            if slot.is_in_memory:
+                loaded.append(mode_name)
+        return loaded
+
+    @property
     def model_version(self) -> Optional[str]:
         return self.slots["dermoscopic"].model_version
 
     @property
     def available_modes(self) -> List[str]:
         return [m for m, slot in self.slots.items() if slot.is_loaded]
+
+    def _ensure_slot_loaded(self, mode_key: str) -> _LoadedModelSlot:
+        """Lazily load ONLY the requested Stage-2 model, evicting LRU slots if above cap."""
+        slot = self.slots[mode_key]
+        if slot.is_in_memory:
+            slot.last_used_ts = time.monotonic()
+            return slot
+
+        with self._lock:
+            if slot.is_in_memory:
+                slot.last_used_ts = time.monotonic()
+                return slot
+            # Evict least-recently-used other Stage-2 model(s) before loading to cap peak RAM
+            in_mem_others = [
+                s for m, s in self.slots.items() if m != mode_key and s.is_in_memory
+            ]
+            in_mem_others.sort(key=lambda s: s.last_used_ts)
+            while len(in_mem_others) >= self.max_cached_models:
+                victim = in_mem_others.pop(0)
+                victim.unload()
+            dev = self._ensure_device()
+            if not slot.try_load(device=dev):
+                raise ModelNotReadyError(
+                    f"Trained '{mode_key}' model checkpoint not found at '{slot.checkpoint_path}'."
+                )
+        return slot
+
+    def configure_mode_checkpoint(
+        self,
+        mode: str,
+        checkpoint_path: Path,
+        metrics_path: Optional[Path] = None,
+        version_tag: Optional[str] = None,
+    ) -> bool:
+        """
+        Update active checkpoint path & metadata WITHOUT eagerly loading PyTorch weights.
+        Used at startup to restore promoted/rolled-back models while staying lazy.
+        """
+        mode_key = (mode or "dermoscopic").strip().lower()
+        if mode_key not in self.slots:
+            raise ValueError(f"Unknown model mode '{mode}'.")
+        ckpt_p = Path(checkpoint_path)
+        if not ckpt_p.exists():
+            return False
+        with self._lock:
+            slot = self.slots[mode_key]
+            if slot.checkpoint_path != ckpt_p:
+                slot.unload()
+            slot.checkpoint_path = ckpt_p
+            if metrics_path is not None:
+                slot.metrics_path = Path(metrics_path)
+            if version_tag:
+                slot.model_version = str(version_tag)
+            else:
+                slot._load_metadata_only()
+        return True
 
     def reload_mode_checkpoint(
         self,
@@ -581,6 +797,10 @@ class DermaScanPredictor:
         if not ckpt_p.exists():
             raise FileNotFoundError(f"Checkpoint file not found: {ckpt_p}")
 
+        import torch
+        from ml.gradcam import EfficientNetGradCAM
+
+        dev = self._ensure_device()
         ckpt = torch.load(ckpt_p, map_location="cpu", weights_only=False)
         classes = list(ckpt.get("classes", HAM10000_CLASSES if mode_key == "dermoscopic" else []))
         image_size = int(ckpt.get("image_size", IMAGE_SIZE))
@@ -588,9 +808,10 @@ class DermaScanPredictor:
         model_version = str(ckpt.get("model_version", ckpt_p.stem))
         architecture = str(ckpt.get("architecture", "EfficientNet-B0"))
 
-        new_model = build_efficientnet_b0(num_classes=len(classes), pretrained=False)
+        new_model = _build_efficientnet_b0(num_classes=len(classes), pretrained=False)
         new_model.load_state_dict(ckpt["state_dict"])
-        new_model.to(self.device)
+        del ckpt
+        new_model.to(dev)
         new_model.eval()
         new_gradcam = EfficientNetGradCAM(model=new_model, target_layer=new_model.features[-1])
 
@@ -605,16 +826,20 @@ class DermaScanPredictor:
             slot.temperature = temperature
             slot.model_version = model_version
             slot.architecture = architecture
+            slot.device = dev
             slot.model = new_model
             slot.gradcam = new_gradcam
+            slot.last_used_ts = time.monotonic()
             if old_gradcam is not None:
                 old_gradcam.remove_hooks()
+        gc.collect()
         return True
 
     def try_load(self) -> bool:
-        self.screening_slot.try_load()
-        derm_ok = self.slots["dermoscopic"].try_load()
-        self.slots["clinical"].try_load()
+        dev = self._ensure_device()
+        self.screening_slot.try_load(device=dev)
+        derm_ok = self.slots["dermoscopic"].try_load(device=dev)
+        self.slots["clinical"].try_load(device=dev)
         return derm_ok
 
     def get_model_info(self) -> Dict[str, Any]:
@@ -623,6 +848,8 @@ class DermaScanPredictor:
         screening_info = self.screening_slot.get_info()
         result = dict(derm_info)
         result["available_modes"] = self.available_modes
+        result["lazy_loading"] = self.lazy
+        result["models_in_memory"] = self.models_in_memory
         result["screening_model"] = screening_info
         result["models"] = {
             "dermoscopic": derm_info,
@@ -649,7 +876,7 @@ class DermaScanPredictor:
 
     def predict(
         self,
-        image_source: Union[bytes, str, Path, Image.Image],
+        image_source: Union[bytes, str, Path, Any],
         gradcam_output_path: Optional[Path] = None,
         mode: str = "dermoscopic",
     ) -> Dict[str, Any]:
@@ -658,14 +885,22 @@ class DermaScanPredictor:
             raise ValueError(f"Unsupported analysis mode '{mode}'. Valid modes: {list(self.slots.keys())}")
 
         slot = self.slots[mode_key]
-        if not slot.is_loaded or slot.model is None or slot.gradcam is None:
-            if not slot.try_load():
-                raise ModelNotReadyError(
-                    f"Trained '{mode_key}' model checkpoint not found at '{slot.checkpoint_path}'."
-                )
+        if not slot.is_available and not slot.is_in_memory:
+            raise ModelNotReadyError(
+                f"Trained '{mode_key}' model checkpoint not found at '{slot.checkpoint_path}'."
+            )
 
-        if not self.screening_slot.is_loaded:
-            self.screening_slot.try_load()
+        import numpy as np
+        from PIL import Image
+        import torch
+        import torch.nn.functional as F
+        from ml.gradcam import render_gradcam_overlay, save_gradcam_image
+        from ml.preprocess import assess_image_quality, load_and_validate_image, preprocess_for_model
+
+        dev = self._ensure_device()
+        if not self.screening_slot.is_in_memory and self.screening_slot.is_available:
+            with self._lock:
+                self.screening_slot.try_load(device=dev)
 
         if isinstance(image_source, Image.Image):
             pil_image = image_source.convert("RGB")
@@ -674,7 +909,7 @@ class DermaScanPredictor:
 
         quality = assess_image_quality(pil_image)
         input_tensor, _ = preprocess_for_model(pil_image, image_size=slot.image_size)
-        input_tensor = input_tensor.to(self.device)
+        input_tensor = input_tensor.to(dev)
 
         display_img = pil_image.copy()
         display_img.thumbnail((512, 512), Image.Resampling.LANCZOS)
@@ -687,7 +922,7 @@ class DermaScanPredictor:
         ood_info: Optional[Dict[str, Any]] = None
         stage1_cam: Optional[np.ndarray] = None
 
-        if self.screening_slot.is_loaded:
+        if self.screening_slot.is_in_memory:
             with self._lock:
                 stage1_cam, screening_info, ood_info = self.screening_slot.screen(input_tensor)
 
@@ -700,13 +935,14 @@ class DermaScanPredictor:
                 p_les = float(screening_info["lesion_probability"])
                 preds = self._build_screening_predictions(p_norm, p_les)
                 conf_val = max(p_norm, p_les)
-                uncertainty = compute_uncertainty(np.array([p_norm, p_les], dtype=np.float64), mode="screening")
+                uncertainty = compute_uncertainty([p_norm, p_les], mode="screening")
                 uncertainty["level"] = "high"
                 uncertainty["is_uncertain"] = True
                 uncertainty["message"] = INSUFFICIENT_QUALITY_MESSAGE
                 cam_for_save = stage1_cam
                 mv = f"{self.screening_slot.model_version}+{slot.model_version}"
             else:
+                slot = self._ensure_slot_loaded(mode_key)
                 with self._lock:
                     cam_for_save, logits = slot.gradcam.generate(input_tensor)
                 probs = torch.softmax(logits.float() / max(slot.temperature, 1e-4), dim=1)[0].cpu().numpy().astype(np.float64)
@@ -909,7 +1145,9 @@ class DermaScanPredictor:
 
         # ------------------------------------------------------------------
         # STAGE 2: Supported Lesion Category Classification (HAM10000 / Clinical 50+)
+        # Lazily load ONLY the requested Stage-2 model here (skipped for NORMAL/OOD/unsuitable!)
         # ------------------------------------------------------------------
+        slot = self._ensure_slot_loaded(mode_key)
         stage2_ood_cosine: Optional[float] = None
         is_stage2_ood = False
         with self._lock:
@@ -1030,3 +1268,12 @@ class DermaScanPredictor:
             "model_version": slot.model_version,
             "gradcam_path": str(saved_gradcam) if saved_gradcam else None,
         }
+
+
+def __getattr__(name: str):
+    """PEP 562 lazy attribute export so legacy imports stay compatible without eager cv2/torch load."""
+    if name in {"assess_image_quality", "load_and_validate_image", "preprocess_for_model"}:
+        from ml import preprocess
+
+        return getattr(preprocess, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

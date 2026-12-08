@@ -18,7 +18,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
-import httpx
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -123,6 +122,8 @@ def check_updates_and_resources(predictor, online_requested: bool = True) -> Dic
     if online_requested:
         # Lightweight non-mandatory reachability probe with strict short timeout (never blocks AI)
         try:
+            import httpx
+
             with httpx.Client(timeout=2.5) as client:
                 resp = client.head("https://api.isic-archive.com/api/v2/")
                 internet_reachable = resp.status_code < 500
@@ -298,6 +299,8 @@ def run_pending_sync(db: Session, is_online: bool = True) -> Dict[str, Any]:
                     "Content-Type": "application/json",
                     "Prefer": "return=minimal",
                 }
+                import httpx
+
                 with httpx.Client(timeout=5.0) as client:
                     resp = client.post(endpoint, headers=headers, json=payload)
                     if resp.status_code < 300:

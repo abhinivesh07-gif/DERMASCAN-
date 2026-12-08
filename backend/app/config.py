@@ -19,6 +19,13 @@ if ENV_PATH.exists():
     load_dotenv(dotenv_path=ENV_PATH)
 
 
+def _parse_bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _resolve_path(raw: str, default_rel: str) -> Path:
     p = Path(raw) if raw else Path(default_rel)
     if not p.is_absolute():
@@ -29,8 +36,38 @@ def _resolve_path(raw: str, default_rel: str) -> Path:
 class Settings:
     APP_NAME: str = os.getenv("APP_NAME", "DermaScan AI")
     APP_ENV: str = os.getenv("APP_ENV", "development")
+    IS_PRODUCTION: bool = APP_ENV.strip().lower() in {"production", "prod"}
     HOST: str = os.getenv("HOST", "127.0.0.1")
     PORT: int = int(os.getenv("PORT", "8000"))
+
+    # Render 512 MB RAM & Lazy-Loading Controls
+    LAZY_LOAD_MODELS: bool = _parse_bool_env("LAZY_LOAD_MODELS", True)
+    MAX_CACHED_VISION_MODELS: int = max(
+        1, int(os.getenv("MAX_CACHED_VISION_MODELS", "1" if IS_PRODUCTION else "2"))
+    )
+    ENABLE_PERSONAL_BOT: bool = _parse_bool_env("ENABLE_PERSONAL_BOT", not IS_PRODUCTION)
+    ENABLE_OFFLINE_TRANSLATOR: bool = _parse_bool_env("ENABLE_OFFLINE_TRANSLATOR", not IS_PRODUCTION)
+    TORCH_NUM_THREADS: int = max(1, int(os.getenv("TORCH_NUM_THREADS", "1" if IS_PRODUCTION else "2")))
+
+    def is_personal_bot_enabled(self) -> bool:
+        """Dynamic runtime check so env overrides (e.g. production or tests) apply immediately."""
+        if os.getenv("DERMASCAN_DISABLE_LOCAL_LLM", "").strip().lower() in {"1", "true", "yes"}:
+            return False
+        raw = os.getenv("ENABLE_PERSONAL_BOT")
+        if raw is not None and raw.strip() != "":
+            return raw.strip().lower() in {"1", "true", "yes", "on"}
+        env_now = os.getenv("APP_ENV", self.APP_ENV).strip().lower()
+        return env_now not in {"production", "prod"}
+
+    def is_offline_translator_enabled(self) -> bool:
+        """Dynamic runtime check so NLLB-200 stays disabled by default in 512 MB production."""
+        if os.getenv("DERMASCAN_DISABLE_TRANSLATOR", "").strip().lower() in {"1", "true", "yes"}:
+            return False
+        raw = os.getenv("ENABLE_OFFLINE_TRANSLATOR")
+        if raw is not None and raw.strip() != "":
+            return raw.strip().lower() in {"1", "true", "yes", "on"}
+        env_now = os.getenv("APP_ENV", self.APP_ENV).strip().lower()
+        return env_now not in {"production", "prod"}
 
     DATABASE_PATH: Path = _resolve_path(os.getenv("DATABASE_PATH", ""), "database/dermascan.db")
     MODEL_DIR: Path = _resolve_path(os.getenv("MODEL_DIR", ""), "backend/saved_model")

@@ -25,9 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import numpy as np
 from fastapi import HTTPException
-from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -39,10 +37,12 @@ from app.models.tables import (
 )
 from ml.categories import HAM10000_CLASSES
 from ml.clinical_categories import CLINICAL_CLASSES
-from ml.predict import DermaScanPredictor, lookup_category_info
-from ml.retrain_candidate import run_controlled_retrain
-from ml.train import MODEL_FILENAME as DERM_MODEL_FILENAME
-from ml.train_clinical import CLINICAL_MODEL_FILENAME
+from ml.predict import (
+    CLINICAL_MODEL_FILENAME,
+    DERM_MODEL_FILENAME,
+    DermaScanPredictor,
+    lookup_category_info,
+)
 
 CONSENT_VERSION = "research_consent_v1.0"
 
@@ -55,7 +55,7 @@ def _allowed_classes_for_mode(mode: str) -> List[str]:
     return list(CLINICAL_CLASSES) if mode == "clinical" else list(HAM10000_CLASSES)
 
 
-def anonymize_and_store_research_image(pil_image: Image.Image) -> tuple[Path, str]:
+def anonymize_and_store_research_image(pil_image: Any) -> tuple[Path, str]:
     """
     Create a fully anonymized copy of an image in isolated research storage:
       - Re-encodes pure RGB pixel array into a brand-new PIL.Image (strips ALL
@@ -63,6 +63,9 @@ def anonymize_and_store_research_image(pil_image: Image.Image) -> tuple[Path, st
       - Saves under a non-traceable random UUID filename in `research_storage/pending/`.
       - Returns (saved_path, sha256_hex).
     """
+    import numpy as np
+    from PIL import Image
+
     settings.ensure_directories()
     rgb_arr = np.array(pil_image.convert("RGB"), dtype=np.uint8)
     clean_img = Image.fromarray(rgb_arr, mode="RGB")
@@ -79,7 +82,7 @@ def anonymize_and_store_research_image(pil_image: Image.Image) -> tuple[Path, st
 
 def create_research_contribution(
     db: Session,
-    pil_image: Image.Image,
+    pil_image: Any,
     analysis_mode: str,
     ai_suggested_category: Optional[str],
     analysis_id: Optional[int] = None,
@@ -128,6 +131,8 @@ def contribute_existing_analysis(db: Session, analysis_id: int) -> ResearchContr
     src_path = Path(record.image_path)
     if not src_path.exists():
         raise HTTPException(status_code=404, detail="Original analysis image no longer exists on disk.")
+
+    from PIL import Image
 
     mode = "clinical" if (record.model_version and "clinical" in record.model_version.lower()) else "dermoscopic"
     with Image.open(src_path) as im:
@@ -472,6 +477,8 @@ def trigger_controlled_retrain(
         "version_tag": version_tag,
         "epochs": max(1, min(epochs, 10)),
     }
+
+    from ml.retrain_candidate import run_controlled_retrain
 
     if run_async:
         t = threading.Thread(target=run_controlled_retrain, kwargs=kwargs, daemon=True)

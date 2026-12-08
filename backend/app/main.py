@@ -36,18 +36,24 @@ from ml.predict import DermaScanPredictor
 async def lifespan(app: FastAPI):
     settings.ensure_directories()
     init_db()
-    predictor = DermaScanPredictor(model_dir=settings.MODEL_DIR)
-    # Restore whichever model versions are marked active in SQLite (supports promoted & rolled-back models across restarts)
+    # Strict lazy initialization: reads only tiny JSON metadata at startup (0 PyTorch weights loaded)
+    predictor = DermaScanPredictor(
+        model_dir=settings.MODEL_DIR,
+        lazy=settings.LAZY_LOAD_MODELS,
+        max_cached_models=settings.MAX_CACHED_VISION_MODELS,
+    )
+    # Restore active SQLite checkpoint paths lazily (supports promoted & rolled-back models without eager RAM load)
     db = SessionLocal()
     try:
         active_rows = db.query(ModelVersion).filter(ModelVersion.is_active == 1).all()
         for row in active_rows:
             ckpt_p = Path(row.checkpoint_path)
             if ckpt_p.exists():
-                predictor.reload_mode_checkpoint(
+                predictor.configure_mode_checkpoint(
                     mode=row.mode,
                     checkpoint_path=ckpt_p,
                     metrics_path=Path(row.metrics_path) if row.metrics_path else None,
+                    version_tag=row.version_tag,
                 )
     finally:
         db.close()

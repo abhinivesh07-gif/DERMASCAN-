@@ -12,14 +12,18 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Tuple, Union
 
-import cv2
-import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
-import torch
+
+class _FloatTuple(tuple):
+    """Lightweight float tuple with `.tolist()` compatibility (avoids eager numpy import)."""
+
+    def tolist(self) -> List[float]:
+        return list(self)
+
 
 IMAGE_SIZE = 224
-IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+IMAGENET_MEAN = _FloatTuple((0.485, 0.456, 0.406))
+IMAGENET_STD = _FloatTuple((0.229, 0.224, 0.225))
 
 
 class InvalidImageError(ValueError):
@@ -77,6 +81,9 @@ def assess_image_quality(pil_image: Image.Image) -> Dict[str, Any]:
       - warnings: list[str]
       - metrics: dict of quantitative measurements
     """
+    import cv2
+    import numpy as np
+
     width, height = pil_image.size
     rgb_np = np.array(pil_image, dtype=np.uint8)
     gray_full = cv2.cvtColor(rgb_np, cv2.COLOR_RGB2GRAY)
@@ -182,7 +189,7 @@ def assess_image_quality(pil_image: Image.Image) -> Dict[str, Any]:
     }
 
 
-def preprocess_for_model(pil_image: Image.Image, image_size: int = IMAGE_SIZE) -> Tuple[torch.Tensor, np.ndarray]:
+def preprocess_for_model(pil_image: Image.Image, image_size: int = IMAGE_SIZE) -> Tuple[Any, Any]:
     """
     Resize and normalize an RGB PIL image for EfficientNet-B0 inference.
 
@@ -190,11 +197,17 @@ def preprocess_for_model(pil_image: Image.Image, image_size: int = IMAGE_SIZE) -
       - input_tensor: float32 tensor of shape (1, 3, image_size, image_size)
       - resized_rgb: uint8 numpy array of shape (image_size, image_size, 3) for Grad-CAM overlay
     """
+    import numpy as np
+    import torch
+
+    mean = np.array(IMAGENET_MEAN, dtype=np.float32)
+    std = np.array(IMAGENET_STD, dtype=np.float32)
+
     resized = pil_image.resize((image_size, image_size), Image.Resampling.BILINEAR)
     resized_rgb = np.array(resized, dtype=np.uint8)
 
     img_float = resized_rgb.astype(np.float32) / 255.0
-    normalized = (img_float - IMAGENET_MEAN) / IMAGENET_STD
+    normalized = (img_float - mean) / std
     chw = np.transpose(normalized, (2, 0, 1))
     tensor = torch.from_numpy(chw).unsqueeze(0).float()
     return tensor, resized_rgb

@@ -1,0 +1,21 @@
+# Optional Heavy Packages for Local Desktop / GPU Offline Personal Bot,
+# Offline 14-Language NLLB-200 Translator, Model Training/Retraining, & Automated Tests.
+# NOT required on Render 512 MB production (where ENABLE_PERSONAL_BOT=false by default).
+#
+# Install locally alongside requirements.txt:
+#   pip install -r backend/requirements.txt -r backend/requirements-optional.txt
+
+# Offline Local Personal Bot (Qwen2.5-1.5B INT8 + LoRA) & NLLB-200 14-Language Translator
+transformers>=4.46.0
+safetensors>=0.4.5
+accelerate>=1.0.0
+sentencepiece>=0.2.0
+peft>=0.13.0
+
+# Model Training, Evaluation, & MLOps Candidate Retraining
+pandas>=2.2.0
+scikit-learn>=1.5.0
+matplotlib>=3.9.0
+
+# Automated Testing
+pytest>=8.3.0

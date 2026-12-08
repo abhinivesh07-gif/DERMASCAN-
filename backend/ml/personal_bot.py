@@ -15,8 +15,7 @@ import threading
 from pathlib import Path
 from typing import Dict, List, Optional
 
-import torch
-
+from app.config import settings
 from ml.condition_translations import SUPPORTED_LANGUAGE_META, normalize_lang
 from ml.offline_translator import detect_message_language, is_mostly_latin, offline_translator
 
@@ -61,8 +60,12 @@ class LocalPersonalBot:
     def is_loaded(self) -> bool:
         return self._model is not None and self._tokenizer is not None
 
+    @property
+    def is_enabled(self) -> bool:
+        return settings.is_personal_bot_enabled()
+
     def _ensure_loaded(self) -> bool:
-        if os.getenv("DERMASCAN_DISABLE_LOCAL_LLM", "").strip().lower() in {"1", "true", "yes"}:
+        if not self.is_enabled:
             return False
         if self._model is not None:
             return True
@@ -75,6 +78,7 @@ class LocalPersonalBot:
             try:
                 os.environ.setdefault("HF_HUB_OFFLINE", "1")
                 os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+                import torch
                 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
                 tok_dir = self.lora_dir if (self.lora_dir / "tokenizer.json").exists() else self.base_dir
@@ -217,6 +221,8 @@ class LocalPersonalBot:
         effective_tokens = min(max_new_tokens, 210) if target_lang != "en" else max_new_tokens
 
         with self._lock:
+            import torch
+
             tok = self._tokenizer
             model = self._model
             if tok is None or model is None:

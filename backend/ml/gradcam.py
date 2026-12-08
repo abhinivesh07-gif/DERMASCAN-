@@ -9,12 +9,12 @@ Gradient-based Localization. ICCV 2017.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Tuple
+from typing import TYPE_CHECKING, Tuple
 
-import cv2
-import numpy as np
-import torch
-import torch.nn as nn
+if TYPE_CHECKING:
+    import numpy as np
+    import torch
+    import torch.nn as nn
 
 
 class EfficientNetGradCAM:
@@ -52,6 +52,9 @@ class EfficientNetGradCAM:
         Hooks are registered only for the duration of this pass and cleared immediately
         so zero activation/gradient tensors linger in GPU VRAM.
         """
+        import numpy as np
+        import torch
+
         self.model.eval()
         self.model.zero_grad(set_to_none=True)
         self.remove_hooks()
@@ -102,6 +105,9 @@ def render_gradcam_overlay(
     Blend a [0, 1] Grad-CAM activation map onto an RGB uint8 image using an
     intuitive medical-style Turbo/Jet colormap. Returns RGB uint8 overlay image.
     """
+    import cv2
+    import numpy as np
+
     h, w = original_rgb.shape[:2]
     cam_resized = cv2.resize(cam_map, (w, h), interpolation=cv2.INTER_CUBIC)
     cam_resized = np.clip(cam_resized, 0.0, 1.0)
@@ -119,6 +125,8 @@ def render_gradcam_overlay(
 
 def save_gradcam_image(overlay_rgb: np.ndarray, output_path: Path) -> Path:
     """Save RGB overlay image to disk (compressed JPEG quality=85 for .jpg, or PNG)."""
+    import cv2
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     bgr = cv2.cvtColor(overlay_rgb, cv2.COLOR_RGB2BGR)
     params = [cv2.IMWRITE_JPEG_QUALITY, 85] if output_path.suffix.lower() in {".jpg", ".jpeg"} else []

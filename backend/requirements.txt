@@ -1,39 +1,31 @@
+# CPU-only PyTorch index (eliminates ~2.5 GB of NVIDIA CUDA/cuDNN bloat on Render/CPU hosts)
+--extra-index-url https://download.pytorch.org/whl/cpu
+
 # Web API & Server
-fastapi>=0.115.0
-uvicorn[standard]>=0.30.0
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
 python-multipart>=0.0.9
-pydantic>=2.7.0
+pydantic>=2.7.0,<3.0.0
 python-dotenv>=1.0.1
+httpx>=0.27.0
 
 # Database & Security
-SQLAlchemy>=2.0.30
+SQLAlchemy>=2.0.30,<3.0.0
 bcrypt>=4.1.3
 
-# Deep Learning & Computer Vision
-# For NVIDIA CUDA GPUs, install torch/torchvision with --index-url https://download.pytorch.org/whl/cu126
-torch>=2.5.0
-torchvision>=0.20.0
+# CPU-Only Deep Learning & Computer Vision (verified cp311/cp312/cp313 Linux & Windows wheels)
+torch==2.7.1+cpu
+torchvision==0.22.1+cpu
 opencv-python-headless>=4.10.0
 Pillow>=10.4.0
-numpy>=1.26.0
-pandas>=2.2.0
-scikit-learn>=1.5.0
-matplotlib>=3.9.0
+numpy>=1.26.0,<3.0.0
 
 # Offline Multilingual PDF Report Generation (Indic & RTL Unicode Shaping)
-reportlab>=4.2.0
 fpdf2>=2.8.0
 uharfbuzz>=0.45.0
 arabic-reshaper>=3.0.0
 python-bidi>=0.6.0
 
-# Offline Personal AI Bot (INT8 Qwen2.5-1.5B + LoRA) & 14-Language Offline Translator (NLLB-200)
-transformers>=4.46.0
-safetensors>=0.4.5
-accelerate>=1.0.0
-sentencepiece>=0.2.0
-peft>=0.13.0
-
-# Testing
-pytest>=8.3.0
-httpx>=0.27.0
+# NOTE: Heavy optional local LLM / offline NLLB-200 translator / training packages
+# (transformers, peft, safetensors, accelerate, sentencepiece, pandas, scikit-learn, matplotlib)
+# are separated into `backend/requirements-optional.txt` so Render 512 MB production deploys stay lean.

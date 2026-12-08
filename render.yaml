@@ -3,15 +3,31 @@ services:
     name: dermascan-ai-backend
     runtime: python
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    buildCommand: pip install --no-cache-dir -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
     envVars:
       - key: APP_ENV
         value: production
       - key: PYTHON_VERSION
         value: "3.13"
+      - key: PYTHONUNBUFFERED
+        value: "1"
       - key: MAX_UPLOAD_MB
         value: "10"
+      - key: LAZY_LOAD_MODELS
+        value: "true"
+      - key: MAX_CACHED_VISION_MODELS
+        value: "1"
+      - key: ENABLE_PERSONAL_BOT
+        value: "false"
+      - key: ENABLE_OFFLINE_TRANSLATOR
+        value: "false"
+      - key: TORCH_NUM_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: MKL_NUM_THREADS
+        value: "1"
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS

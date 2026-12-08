@@ -14,7 +14,6 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session, joinedload
 
-import numpy as np
 from app.config import settings
 from app.models.tables import AnalysisRecord, PredictionDetail
 from app.services.auth_service import resolve_user
@@ -34,7 +33,6 @@ from ml.predict import (
     compute_uncertainty,
     lookup_category_info,
 )
-from ml.preprocess import InvalidImageError, load_and_validate_image
 
 
 def _to_upload_url(file_path: Optional[str]) -> Optional[str]:
@@ -188,7 +186,7 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
             "percentage": round(prob_val * 100.0, 2),
         })
 
-    uncertainty = compute_uncertainty(np.array(probs_list, dtype=np.float64), mode=mode) if probs_list else None
+    uncertainty = compute_uncertainty(probs_list, mode=mode) if probs_list else None
     extracted = _extract_stored_outcome_meta(record)
     quality_data = extracted["quality_data"]
     prediction_status = extracted["prediction_status"]
@@ -355,7 +353,9 @@ async def process_image_analysis(
             detail=f"File exceeds maximum allowed size of {settings.MAX_UPLOAD_MB} MB.",
         )
 
-    # Validate actual image bytes via PIL (prevents disguised non-image uploads)
+    # Validate actual image bytes via PIL (lazily imported only during image analysis)
+    from ml.preprocess import InvalidImageError, load_and_validate_image
+
     try:
         pil_image = load_and_validate_image(raw_bytes)
     except InvalidImageError as exc:
