@@ -101,20 +101,37 @@ export async function fetchStatistics(lang = 'en') {
 }
 
 export async function analyzeImage(file, mode = 'dermoscopic', researchConsent = false, lang = 'en') {
-  const formData = new FormData();
-  formData.append('file', file);
-
   const params = new URLSearchParams({
     mode,
     research_consent: researchConsent ? 'true' : 'false',
     lang: lang || 'en',
   });
-  const res = await fetch(`${API_BASE}/api/analyze?${params.toString()}`, {
-    method: 'POST',
-    headers: getHeaders(),
-    body: formData,
-  });
-  return handleResponse(res);
+  const url = `${API_BASE}/api/analyze?${params.toString()}`;
+
+  // Retry once automatically if cloud host returns transient 502/503/504 during cold wake-up
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: formData,
+      });
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        continue;
+      }
+      return handleResponse(res);
+    } catch (err) {
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('Analysis request could not be completed. Please try again.');
 }
 
 export async function fetchHistory({ category = '', quality = '', limit = 100, offset = 0, lang = 'en' } = {}) {

@@ -380,12 +380,22 @@ class _ScreeningModelSlot:
         import torch.nn.functional as F
 
         assert self.model is not None and self.gradcam is not None
-        cam_map, logits = self.gradcam.generate(input_tensor)
-
+        self.model.eval()
         with torch.no_grad():
             feat_map = self.model.features(input_tensor)
-            pooled = self.model.avgpool(feat_map).flatten(1).float().cpu()
-            norm_feat = F.normalize(pooled, p=2, dim=1)
+            pooled = self.model.avgpool(feat_map).flatten(1)
+            logits = self.model.classifier(pooled)
+            target_cls = int(torch.argmax(logits, dim=1).item())
+            linear_head = self.model.classifier[-1]
+            weights = linear_head.weight[target_cls].detach().float().view(1, -1, 1, 1)
+            cam = torch.relu((weights * feat_map.detach().float()).sum(dim=1, keepdim=True))
+            cam_map = cam.squeeze().cpu().numpy().astype(np.float32)
+            c_min, c_max = float(cam_map.min()), float(cam_map.max())
+            if c_max - c_min > 1e-8:
+                cam_map = (cam_map - c_min) / (c_max - c_min)
+            else:
+                cam_map = np.zeros_like(cam_map, dtype=np.float32)
+            norm_feat = F.normalize(pooled.float().cpu(), p=2, dim=1)
 
         logits_cpu = logits.float().cpu()
         temp = max(self.temperature, 1e-4)

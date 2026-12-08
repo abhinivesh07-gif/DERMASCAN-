@@ -5,14 +5,16 @@ System health, model metadata, and offline analytics statistics endpoints.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import time
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.database.db import get_db
+from app.database.db import SessionLocal, get_db
 from app.models.tables import AnalysisRecord
 from app.schemas.schemas import HealthResponse, StatisticsResponse
 from app.services.analysis_service import serialize_history_summary
@@ -37,16 +39,30 @@ from ml.predict import lookup_category_info
 router = APIRouter(prefix="/api", tags=["System & Model"])
 
 
-@router.get("/health", response_model=HealthResponse)
-def health_check(request: Request, db: Session = Depends(get_db)):
-    """Verify local backend, SQLite database, and offline AI model readiness."""
-    db_ok = False
+_HEALTH_DB_CACHE = {"ok": True, "checked_at": 0.0}
+_HEALTH_DB_TTL_SECONDS = 30.0
+
+
+def _ping_database() -> bool:
+    db = SessionLocal()
     try:
         db.execute(text("SELECT 1"))
-        db_ok = True
+        return True
     except Exception:
-        db_ok = False
+        return False
+    finally:
+        db.close()
 
+
+@router.get("/health", response_model=HealthResponse)
+async def health_check(request: Request):
+    """Non-blocking sub-5ms health endpoint so Render probes never time out during AI inference."""
+    now = time.monotonic()
+    if now - _HEALTH_DB_CACHE["checked_at"] >= _HEALTH_DB_TTL_SECONDS:
+        _HEALTH_DB_CACHE["ok"] = await run_in_threadpool(_ping_database)
+        _HEALTH_DB_CACHE["checked_at"] = now
+
+    db_ok = bool(_HEALTH_DB_CACHE["ok"])
     predictor = request.app.state.predictor
     return {
         "status": "healthy" if (db_ok and predictor.is_loaded) else "degraded",

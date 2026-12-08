@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
@@ -357,7 +358,7 @@ async def process_image_analysis(
     from ml.preprocess import InvalidImageError, load_and_validate_image
 
     try:
-        pil_image = load_and_validate_image(raw_bytes)
+        pil_image = await run_in_threadpool(load_and_validate_image, raw_bytes)
     except InvalidImageError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -366,10 +367,15 @@ async def process_image_analysis(
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     image_path = settings.UPLOAD_DIR / f"scan_{unique_id}.jpg"
     gradcam_path = settings.UPLOAD_DIR / f"gradcam_{unique_id}.jpg"
-    pil_image.save(image_path, format="JPEG", quality=85, optimize=True)
+    await run_in_threadpool(pil_image.save, image_path, format="JPEG", quality=85, optimize=True)
 
     try:
-        result = predictor.predict(pil_image, gradcam_output_path=gradcam_path, mode=mode)
+        result = await run_in_threadpool(
+            predictor.predict,
+            pil_image,
+            gradcam_output_path=gradcam_path,
+            mode=mode,
+        )
     except ValueError as exc:
         image_path.unlink(missing_ok=True)
         gradcam_path.unlink(missing_ok=True)
