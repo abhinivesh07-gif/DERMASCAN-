@@ -53,7 +53,11 @@ def health_check(request: Request, db: Session = Depends(get_db)):
         "app_name": settings.APP_NAME,
         "offline_ready": db_ok and predictor.is_loaded,
         "database_connected": db_ok,
-        "database_path": str(settings.DATABASE_PATH),
+        "database_path": (
+            "postgresql (cloud)"
+            if settings.database_backend == "postgresql"
+            else str(settings.DATABASE_PATH)
+        ),
         "model_loaded": predictor.is_loaded,
         "model_version": predictor.model_version,
         "device": str(predictor.device),

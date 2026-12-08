@@ -1,15 +1,17 @@
 services:
   - type: web
-    name: dermascan-ai-backend
+    name: dermascan-ai
     runtime: python
+    plan: free
     rootDir: backend
     buildCommand: pip install --no-cache-dir -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /api/health
     envVars:
       - key: APP_ENV
         value: production
       - key: PYTHON_VERSION
-        value: "3.13"
+        value: "3.12.7"
       - key: PYTHONUNBUFFERED
         value: "1"
       - key: MAX_UPLOAD_MB
@@ -30,6 +32,8 @@ services:
         value: "1"
       - key: SECRET_KEY
         generateValue: true
+      - key: DATABASE_URL
+        sync: false
       - key: CORS_ORIGINS
         sync: false
       - key: SUPABASE_URL
@@ -39,7 +43,7 @@ services:
       - key: LLM_API_KEY
         sync: false
       - key: SMTP_HOST
-        sync: false
+        value: smtp.gmail.com
       - key: SMTP_PORT
         value: "587"
       - key: SMTP_USER

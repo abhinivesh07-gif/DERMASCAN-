@@ -132,14 +132,28 @@ class Settings:
 
     @property
     def database_url(self) -> str:
-        if self.DATABASE_URL_OVERRIDE:
-            return self.DATABASE_URL_OVERRIDE
+        raw = (self.DATABASE_URL_OVERRIDE or "").strip().strip('"').strip("'")
+        if raw:
+            # Normalize Neon / Supabase / Render postgres URLs for SQLAlchemy + psycopg3
+            if raw.startswith("postgres://"):
+                return "postgresql+psycopg://" + raw[len("postgres://") :]
+            if raw.startswith("postgresql://") and "+psycopg" not in raw.split("://", 1)[0]:
+                return "postgresql+psycopg://" + raw[len("postgresql://") :]
+            return raw
         return f"sqlite:///{self.DATABASE_PATH.as_posix()}"
+
+    @property
+    def database_backend(self) -> str:
+        url = self.database_url.lower()
+        if url.startswith("postgresql"):
+            return "postgresql"
+        return "sqlite"
 
     @property
     def optional_external_integrations(self) -> dict[str, bool]:
         """Expose only boolean configuration status — never secret key values."""
         return {
+            "cloud_postgres_configured": self.database_backend == "postgresql",
             "supabase_configured": bool(self.SUPABASE_URL and self.SUPABASE_ANON_KEY),
             "llm_assistant_api_configured": bool(self.LLM_API_KEY),
             "huggingface_token_configured": bool(self.HF_TOKEN),

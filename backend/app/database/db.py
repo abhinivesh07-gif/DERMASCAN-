@@ -1,5 +1,9 @@
 """
-SQLite Database configuration and automatic initialization via SQLAlchemy.
+Database configuration and automatic initialization via SQLAlchemy.
+
+Supports:
+  - Local SQLite (zero-setup development)
+  - Cloud PostgreSQL (Neon / Supabase via DATABASE_URL with SSL & serverless pooling)
 """
 
 from sqlalchemy import create_engine, event
@@ -8,20 +12,37 @@ from typing import Generator
 
 from app.config import settings
 
-# SQLite offline engine with check_same_thread=False for FastAPI concurrency
-engine = create_engine(
-    settings.database_url,
-    connect_args={"check_same_thread": False},
-    echo=False,
-)
+_db_url = settings.database_url
+_is_sqlite = _db_url.startswith("sqlite")
 
+if _is_sqlite:
+    engine = create_engine(
+        _db_url,
+        connect_args={"check_same_thread": False},
+        echo=False,
+    )
 
-@event.listens_for(engine, "connect")
-def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
-    """Ensure SQLite enforces ON DELETE CASCADE and foreign key integrity."""
-    cursor = dbapi_connection.cursor()
-    cursor.execute("PRAGMA foreign_keys=ON")
-    cursor.close()
+    @event.listens_for(engine, "connect")
+    def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+        """Ensure SQLite enforces ON DELETE CASCADE and foreign key integrity."""
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+else:
+    # Cloud PostgreSQL (Neon / Supabase) with serverless-safe pre-ping & connection recycling
+    _pg_connect_args = {}
+    if "sslmode=" not in _db_url and "localhost" not in _db_url and "127.0.0.1" not in _db_url:
+        _pg_connect_args["sslmode"] = "require"
+
+    engine = create_engine(
+        _db_url,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        pool_size=5,
+        max_overflow=10,
+        connect_args=_pg_connect_args,
+        echo=False,
+    )
 
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -37,21 +58,30 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def _ensure_user_otp_columns() -> None:
-    """Idempotently add OTP verification columns to existing SQLite `users` tables."""
-    if not str(engine.url).startswith("sqlite"):
-        return
-    with engine.begin() as conn:
-        cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
-        if "phone_number" not in cols:
-            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN phone_number VARCHAR(32)")
+    """Idempotently add OTP verification columns to existing `users` tables (SQLite & PostgreSQL)."""
+    url_str = str(engine.url)
+    if url_str.startswith("sqlite"):
+        with engine.begin() as conn:
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
+            if "phone_number" not in cols:
+                conn.exec_driver_sql("ALTER TABLE users ADD COLUMN phone_number VARCHAR(32)")
+                conn.exec_driver_sql(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_phone_number ON users (phone_number) "
+                    "WHERE phone_number IS NOT NULL"
+                )
+            if "email_verified" not in cols:
+                conn.exec_driver_sql("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
+            if "phone_verified" not in cols:
+                conn.exec_driver_sql("ALTER TABLE users ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0")
+    elif url_str.startswith("postgresql"):
+        with engine.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number VARCHAR(32)")
             conn.exec_driver_sql(
-                "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_phone_number ON users (phone_number) "
-                "WHERE phone_number IS NOT NULL"
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0"
             )
-        if "email_verified" not in cols:
-            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
-        if "phone_verified" not in cols:
-            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0")
+            conn.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified INTEGER NOT NULL DEFAULT 0"
+            )
 
 
 def init_db() -> None:
