@@ -58,12 +58,12 @@ function AnimatedRoutes({
     // Phase 2: Mount the destination page seamlessly behind the frosted curtain
     const swapTimer = window.setTimeout(() => {
       setDisplayedLocation(location);
-    }, 280);
+    }, 580);
 
     // Phase 3: Dissolve curtain to smoothly reveal the opened page
     const revealTimer = window.setTimeout(() => {
       setCurtainState((prev) => ({ ...prev, visible: false }));
-    }, 620);
+    }, 1180);
 
     return () => {
       window.clearTimeout(swapTimer);
@@ -80,13 +80,13 @@ function AnimatedRoutes({
 
       <motion.div
         key={displayedLocation.pathname}
-        initial={{ opacity: 0, y: 20, scale: 0.988 }}
+        initial={{ opacity: 0, y: 22, scale: 0.985 }}
         animate={{
-          opacity: curtainState.visible ? 0.35 : 1,
-          y: curtainState.visible ? 10 : 0,
-          scale: curtainState.visible ? 0.992 : 1,
+          opacity: curtainState.visible ? 0.25 : 1,
+          y: curtainState.visible ? 12 : 0,
+          scale: curtainState.visible ? 0.99 : 1,
         }}
-        transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.58, ease: [0.22, 1, 0.36, 1] }}
         className="will-change-transform"
       >
         <Routes location={displayedLocation}>

@@ -136,16 +136,16 @@ export default function PageOpeningCurtain({ visible, pathname }) {
           data-page-opening-curtain="true"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.03 }}
-          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          exit={{ opacity: 0, scale: 1.035 }}
+          transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
           className="page-opening-curtain fixed inset-0 z-[70] flex items-center justify-center px-6 pointer-events-none select-none no-print"
         >
           {/* Ambient radial glow */}
           <motion.div
             initial={{ scale: 0.65, opacity: 0 }}
-            animate={{ scale: 1.15, opacity: 1 }}
-            exit={{ scale: 1.35, opacity: 0 }}
-            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+            animate={{ scale: 1.18, opacity: 1 }}
+            exit={{ scale: 1.38, opacity: 0 }}
+            transition={{ duration: 0.95, ease: [0.16, 1, 0.3, 1] }}
             className="pointer-events-none absolute h-80 w-80 rounded-full blur-3xl"
             style={{
               background: `radial-gradient(circle, ${meta.glow} 0%, transparent 70%)`,
@@ -154,35 +154,35 @@ export default function PageOpeningCurtain({ visible, pathname }) {
 
           {/* Center Biometric Scanner Opening Card */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.86, y: 18 }}
+            initial={{ opacity: 0, scale: 0.88, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 1.04, y: -12 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            exit={{ opacity: 0, scale: 1.04, y: -14 }}
+            transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
             className="relative flex flex-col items-center text-center max-w-sm w-full"
           >
             {/* Diagnostic Scanner Reticle + Expanding Pulse Rings */}
             <div className="relative flex h-28 w-28 items-center justify-center mb-5">
               {/* Outer expanding pulse ring */}
               <motion.span
-                initial={{ scale: 0.72, opacity: 0.75 }}
-                animate={{ scale: 1.45, opacity: 0 }}
-                transition={{ duration: 0.72, ease: [0.16, 1, 0.3, 1] }}
+                initial={{ scale: 0.72, opacity: 0.8 }}
+                animate={{ scale: 1.55, opacity: 0 }}
+                transition={{ duration: 1.15, ease: [0.16, 1, 0.3, 1] }}
                 className="absolute inset-0 rounded-[30px] border border-cyan-400/70"
               />
 
               {/* Rotating subtle dashed telemetry ring */}
               <motion.span
                 initial={{ rotate: -25, scale: 0.85, opacity: 0 }}
-                animate={{ rotate: 45, scale: 1.12, opacity: 0.65 }}
-                transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+                animate={{ rotate: 65, scale: 1.14, opacity: 0.68 }}
+                transition={{ duration: 1.25, ease: [0.22, 1, 0.36, 1] }}
                 className="absolute -inset-2 rounded-full border border-dashed border-sky-400/45"
               />
 
               {/* Four scanner corner brackets */}
               <motion.div
-                initial={{ scale: 1.22, opacity: 0 }}
+                initial={{ scale: 1.24, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                transition={{ type: 'spring', stiffness: 380, damping: 26 }}
+                transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
                 className="absolute inset-0"
               >
                 <span className="absolute top-0 start-0 h-5 w-5 rounded-tl-xl border-t-[2.5px] border-s-[2.5px] border-cyan-400" />
@@ -196,18 +196,17 @@ export default function PageOpeningCurtain({ visible, pathname }) {
                 {/* Sweeping horizontal laser scan line */}
                 <motion.div
                   initial={{ y: '-140%', opacity: 0.9 }}
-                  animate={{ y: '180%', opacity: 0.9 }}
-                  transition={{ duration: 0.56, ease: 'easeInOut' }}
+                  animate={{ y: '185%', opacity: 0.9 }}
+                  transition={{ duration: 1.05, ease: 'easeInOut' }}
                   className="pointer-events-none absolute inset-x-0 h-6 bg-gradient-to-b from-transparent via-cyan-300/45 to-transparent"
                 />
                 <motion.div
-                  initial={{ scale: 0.7, opacity: 0 }}
+                  initial={{ scale: 0.72, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
                   transition={{
-                    delay: 0.06,
-                    type: 'spring',
-                    stiffness: 420,
-                    damping: 22,
+                    delay: 0.14,
+                    duration: 0.42,
+                    ease: [0.22, 1, 0.36, 1],
                   }}
                 >
                   <Icon className="h-9 w-9 text-cyan-400 drop-shadow-[0_0_14px_rgba(56,189,248,0.6)]" />
@@ -217,9 +216,9 @@ export default function PageOpeningCurtain({ visible, pathname }) {
 
             {/* Brand micro-pill */}
             <motion.div
-              initial={{ opacity: 0, y: 6 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.05, duration: 0.25 }}
+              transition={{ delay: 0.12, duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
               className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-3 py-1"
             >
               <img
@@ -237,9 +236,9 @@ export default function PageOpeningCurtain({ visible, pathname }) {
 
             {/* Destination Page Title */}
             <motion.h2
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.08, duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ delay: 0.18, duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
               className="page-opening-title text-2xl sm:text-3xl font-black tracking-tight"
             >
               {meta.title}
@@ -247,20 +246,20 @@ export default function PageOpeningCurtain({ visible, pathname }) {
 
             {/* Subtitle */}
             <motion.p
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.12, duration: 0.28 }}
+              transition={{ delay: 0.26, duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
               className="page-opening-subtitle mt-1 text-xs sm:text-sm font-medium"
             >
               {meta.subtitle}
             </motion.p>
 
             {/* Smooth Glowing Opening Progress Bar */}
-            <div className="mt-5 h-1.5 w-48 overflow-hidden rounded-full bg-slate-500/20">
+            <div className="mt-5 h-1.5 w-52 overflow-hidden rounded-full bg-slate-500/20">
               <motion.div
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
-                transition={{ duration: 0.56, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 1.08, ease: [0.25, 0.85, 0.35, 1] }}
                 className={`h-full w-full origin-left rounded-full bg-gradient-to-r ${meta.accent} shadow-[0_0_12px_rgba(56,189,248,0.8)]`}
               />
             </div>
