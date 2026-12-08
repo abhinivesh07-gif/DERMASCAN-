@@ -156,24 +156,24 @@ export default function AboutPage() {
             </div>
 
             {/* Mobile-Friendly Stacked Metric Cards (< sm: zero horizontal clipping on 360px phones) */}
-            <div className="grid gap-2.5 sm:hidden">
+            <div className="grid gap-2.5 sm:hidden min-w-0">
               {evalMetrics.classes.map((c) => {
                 const pc = evalMetrics.per_class[c];
                 const loc = getLocalizedCategory(c, { name: pc.short_name });
                 return (
                   <div
                     key={c}
-                    className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2"
+                    className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0 flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+                      <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
                         <span
                           dir="ltr"
-                          className="bidi-isolate shrink-0 rounded bg-navy-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-navy-800"
+                          className="bidi-isolate max-w-full break-all rounded bg-navy-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-navy-800"
                         >
                           {c}
                         </span>
-                        <span className="truncate text-xs font-bold text-navy-900">
+                        <span className="min-w-0 break-words text-xs font-bold text-navy-900">
                           {loc.name}
                         </span>
                       </div>
@@ -184,20 +184,20 @@ export default function AboutPage() {
                         {pc.support} {t('about.colCases')}
                       </span>
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
-                      <div className="rounded-lg bg-white/80 border border-slate-200/70 px-1.5 py-1.5">
+                    <div className="grid grid-cols-3 gap-1.5 text-center min-w-0">
+                      <div className="min-w-0 rounded-lg bg-white/80 border border-slate-200/70 px-1 py-1.5">
                         <p className="text-[10px] text-slate-500 truncate">{t('about.colPrecision')}</p>
                         <p dir="ltr" className="bidi-isolate text-xs font-extrabold text-navy-900 tabular-nums">
                           {(pc.precision * 100).toFixed(1)}%
                         </p>
                       </div>
-                      <div className="rounded-lg bg-white/80 border border-slate-200/70 px-1.5 py-1.5">
+                      <div className="min-w-0 rounded-lg bg-white/80 border border-slate-200/70 px-1 py-1.5">
                         <p className="text-[10px] text-slate-500 truncate">{t('about.colSensitivity')}</p>
                         <p dir="ltr" className="bidi-isolate text-xs font-extrabold text-navy-900 tabular-nums">
                           {((pc.sensitivity ?? pc.recall) * 100).toFixed(1)}%
                         </p>
                       </div>
-                      <div className="rounded-lg bg-white/80 border border-slate-200/70 px-1.5 py-1.5">
+                      <div className="min-w-0 rounded-lg bg-white/80 border border-slate-200/70 px-1 py-1.5">
                         <p className="text-[10px] text-slate-500 truncate">{t('about.colSpecificity')}</p>
                         <p dir="ltr" className="bidi-isolate text-xs font-extrabold text-navy-900 tabular-nums">
                           {pc.specificity != null ? `${(pc.specificity * 100).toFixed(1)}%` : '—'}
