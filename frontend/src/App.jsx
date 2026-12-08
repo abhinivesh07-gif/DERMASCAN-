@@ -1,8 +1,9 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import Layout from './components/Layout';
 import AuthenticMotionProvider from './components/AuthenticMotionProvider';
+import PageOpeningCurtain from './components/PageOpeningCurtain';
 import HomePage from './pages/HomePage';
 import { authMe, fetchHealth, fetchHybridStatus } from './services/api';
 
@@ -26,60 +27,114 @@ function AnimatedRoutes({
   setCurrentUser,
 }) {
   const location = useLocation();
+  const [displayedLocation, setDisplayedLocation] = useState(location);
+  const [curtainState, setCurtainState] = useState({
+    visible: false,
+    pathname: location.pathname,
+  });
+  const prevPathRef = useRef(location.pathname);
+
+  useEffect(() => {
+    // Only trigger cinematic opening visual when switching between distinct pages
+    if (location.pathname === prevPathRef.current) {
+      setDisplayedLocation(location);
+      return;
+    }
+
+    prevPathRef.current = location.pathname;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      setDisplayedLocation(location);
+      return;
+    }
+
+    // Phase 1: Immediately show biometric opening visual curtain
+    setCurtainState({ visible: true, pathname: location.pathname });
+
+    // Phase 2: Mount the destination page seamlessly behind the frosted curtain
+    const swapTimer = window.setTimeout(() => {
+      setDisplayedLocation(location);
+    }, 280);
+
+    // Phase 3: Dissolve curtain to smoothly reveal the opened page
+    const revealTimer = window.setTimeout(() => {
+      setCurtainState((prev) => ({ ...prev, visible: false }));
+    }, 620);
+
+    return () => {
+      window.clearTimeout(swapTimer);
+      window.clearTimeout(revealTimer);
+    };
+  }, [location]);
 
   return (
-    <motion.div
-      key={location.pathname}
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-      className="will-change-transform"
-    >
-      <Routes location={location}>
-        <Route
-          path="/"
-          element={
-            <HomePage
-              health={health}
-              isBrowserOnline={isBrowserOnline}
-              pendingSyncCount={pendingSyncCount}
-            />
-          }
-        />
-        <Route
-          path="/dashboard"
-          element={
-            <DashboardPage
-              health={health}
-              currentUser={currentUser}
-              isBrowserOnline={isBrowserOnline}
-              hybridStatus={hybridStatus}
-              onHybridChange={refreshHybridStatus}
-            />
-          }
-        />
-        <Route path="/analyze" element={<AnalyzePage health={health} />} />
-        <Route path="/knowledge" element={<KnowledgePage />} />
-        <Route
-          path="/results/:id"
-          element={<ResultsPage onHybridChange={refreshHybridStatus} />}
-        />
-        <Route path="/history" element={<HistoryPage />} />
-        <Route path="/assistant" element={<AssistantPage />} />
-        <Route path="/mlops" element={<MlopsPage />} />
-        <Route
-          path="/auth"
-          element={
-            <AuthPage
-              currentUser={currentUser}
-              onUserChange={(u) => setCurrentUser(u)}
-            />
-          }
-        />
-        <Route path="/about" element={<AboutPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </motion.div>
+    <>
+      <PageOpeningCurtain
+        visible={curtainState.visible}
+        pathname={curtainState.pathname}
+      />
+
+      <motion.div
+        key={displayedLocation.pathname}
+        initial={{ opacity: 0, y: 20, scale: 0.988 }}
+        animate={{
+          opacity: curtainState.visible ? 0.35 : 1,
+          y: curtainState.visible ? 10 : 0,
+          scale: curtainState.visible ? 0.992 : 1,
+        }}
+        transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
+        className="will-change-transform"
+      >
+        <Routes location={displayedLocation}>
+          <Route
+            path="/"
+            element={
+              <HomePage
+                health={health}
+                isBrowserOnline={isBrowserOnline}
+                pendingSyncCount={pendingSyncCount}
+              />
+            }
+          />
+          <Route
+            path="/dashboard"
+            element={
+              <DashboardPage
+                health={health}
+                currentUser={currentUser}
+                isBrowserOnline={isBrowserOnline}
+                hybridStatus={hybridStatus}
+                onHybridChange={refreshHybridStatus}
+              />
+            }
+          />
+          <Route path="/analyze" element={<AnalyzePage health={health} />} />
+          <Route path="/knowledge" element={<KnowledgePage />} />
+          <Route
+            path="/results/:id"
+            element={<ResultsPage onHybridChange={refreshHybridStatus} />}
+          />
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/assistant" element={<AssistantPage />} />
+          <Route path="/mlops" element={<MlopsPage />} />
+          <Route
+            path="/auth"
+            element={
+              <AuthPage
+                currentUser={currentUser}
+                onUserChange={(u) => setCurrentUser(u)}
+              />
+            }
+          />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </motion.div>
+    </>
   );
 }
 
