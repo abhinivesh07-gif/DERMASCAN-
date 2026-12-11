@@ -1,10 +1,17 @@
 """
-Real Email (SMTP) 6-Digit OTP Verification & Passwordless Auth Service.
+Real Email (HTTPS API Relay + SMTP) 6-Digit OTP Verification & Passwordless Auth Service.
 
 Security guarantees:
 - Cryptographically secure 6-digit OTPs stored strictly as HMAC-SHA256 digests
-  (never stored in plaintext in SQLite and NEVER returned in HTTP responses).
-- Real email delivery ONLY via SMTP (Gmail App Password, Brevo, Outlook, etc.).
+  (never stored in plaintext in the database and NEVER returned in HTTP responses).
+- Multi-transport delivery:
+  1. HTTPS Port 443 Transactional Relays (works reliably on Render Free Tier where
+     outbound SMTP ports 25/465/587 are blocked):
+     - EMAIL_WEBHOOK_URL (Google Apps Script / custom HTTPS mail relay)
+     - BREVO_API_KEY (Brevo Transactional Email API)
+     - RESEND_API_KEY (Resend Email API)
+  2. IPv4-first SMTP (Gmail App Password, Brevo SMTP, Outlook) for local/VPS hosts,
+     with automatic 587 STARTTLS -> 465 SSL fallback.
 - 5-minute expiration, 20-second resend cooldown, 5-attempt lockout, single-use.
 """
 
@@ -18,6 +25,7 @@ import os
 import re
 import secrets
 import smtplib
+import socket
 from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy.orm import Session
@@ -98,43 +106,39 @@ def _as_utc(dt: datetime) -> datetime:
 
 
 def get_otp_provider_status() -> Dict[str, Any]:
+    webhook_ready = bool(_env("EMAIL_WEBHOOK_URL"))
+    brevo_ready = bool(_env("BREVO_API_KEY"))
+    resend_ready = bool(_env("RESEND_API_KEY"))
     smtp_ready = bool(_env("SMTP_HOST") and _env("SMTP_USER") and _env("SMTP_PASSWORD"))
+    any_ready = webhook_ready or brevo_ready or resend_ready or smtp_ready
+    mode = (
+        "https_webhook"
+        if webhook_ready
+        else "brevo_api"
+        if brevo_ready
+        else "resend_api"
+        if resend_ready
+        else "smtp"
+        if smtp_ready
+        else "not_configured"
+    )
     return {
-        "email_smtp_configured": smtp_ready,
-        "email_delivery_mode": "smtp" if smtp_ready else "not_configured",
+        "email_smtp_configured": any_ready,
+        "email_delivery_mode": mode,
         "otp_ttl_seconds": OTP_TTL_SECONDS,
         "resend_cooldown_seconds": OTP_RESEND_COOLDOWN_SECONDS,
         "max_attempts": OTP_MAX_ATTEMPTS,
     }
 
 
-def _send_email_smtp(to_email: str, code: str, purpose: str) -> str:
-    smtp_host = _env("SMTP_HOST")
-    smtp_port = int(_env("SMTP_PORT", "587") or "587")
-    smtp_user = _env("SMTP_USER")
-    smtp_password = _env("SMTP_PASSWORD")
-    if "gmail.com" in smtp_host.lower():
-        smtp_password = smtp_password.replace(" ", "")
-    smtp_from = _env("SMTP_FROM_EMAIL") or smtp_user
-    use_ssl = _env("SMTP_USE_SSL", "false").lower() in {"1", "true", "yes", "on"}
-
-    if not (smtp_host and smtp_user and smtp_password):
-        raise OtpError(
-            "Email OTP delivery is not configured yet. Add SMTP_HOST, SMTP_PORT, SMTP_USER, "
-            "and SMTP_PASSWORD in your environment variables to send real OTP emails.",
-            status_code=503,
-        )
-
-    msg = EmailMessage()
-    msg["Subject"] = f"DermaScan AI — Your Verification Code: {code}"
-    msg["From"] = smtp_from
-    msg["To"] = to_email
-    msg.set_content(
+def _build_otp_bodies(code: str, purpose: str) -> Tuple[str, str, str]:
+    subject = f"DermaScan AI — Your Verification Code: {code}"
+    text_body = (
         f"Your DermaScan AI {purpose} verification code is: {code}\n\n"
         f"This code expires in {OTP_TTL_SECONDS // 60} minutes. "
         "Do not share this code with anyone.\n"
     )
-    msg.add_alternative(
+    html_body = (
         f"""
         <div style="font-family:Arial,sans-serif;max-width:460px;margin:auto;padding:24px;border:1px solid #1e293b;border-radius:14px;background:#0b1324;color:#f1f5f9;">
           <h2 style="color:#38bdf8;margin:0 0 8px;">DermaScan AI Verification</h2>
@@ -144,31 +148,166 @@ def _send_email_smtp(to_email: str, code: str, purpose: str) -> str:
           </div>
           <p style="color:#94a3b8;font-size:12px;">Valid for {OTP_TTL_SECONDS // 60} minutes. Never share this code with anyone.</p>
         </div>
-        """,
-        subtype="html",
+        """.strip()
     )
+    return subject, text_body, html_body
 
+
+def _send_via_webhook(
+    webhook_url: str, to_email: str, subject: str, text_body: str, html_body: str
+) -> str:
+    import httpx
+
+    secret = _env("EMAIL_WEBHOOK_SECRET")
+    payload = {
+        "secret": secret,
+        "to": to_email,
+        "subject": subject,
+        "text": text_body,
+        "html": html_body,
+    }
+    resp = httpx.post(webhook_url, json=payload, timeout=18.0, follow_redirects=True)
+    if resp.status_code >= 400:
+        raise OtpError(f"Email relay returned HTTP {resp.status_code}.", status_code=502)
     try:
-        if use_ssl:
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
-                server.login(smtp_user, smtp_password)
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-                server.ehlo()
-                server.starttls()
-                server.ehlo()
-                server.login(smtp_user, smtp_password)
-                server.send_message(msg)
-    except smtplib.SMTPAuthenticationError:
+        body = resp.json()
+        if isinstance(body, dict) and body.get("ok") is False:
+            raise OtpError(f"Email relay rejected request: {body.get('error', 'unknown')}", status_code=502)
+    except ValueError:
+        pass
+    return "https_webhook"
+
+
+def _send_via_brevo(
+    api_key: str, from_email: str, to_email: str, subject: str, text_body: str, html_body: str
+) -> str:
+    import httpx
+
+    resp = httpx.post(
+        "https://api.brevo.com/v3/smtp/email",
+        headers={"api-key": api_key, "Content-Type": "application/json", "Accept": "application/json"},
+        json={
+            "sender": {"name": "DermaScan AI", "email": from_email},
+            "to": [{"email": to_email}],
+            "subject": subject,
+            "htmlContent": html_body,
+            "textContent": text_body,
+        },
+        timeout=15.0,
+    )
+    if resp.status_code >= 400:
+        raise OtpError(f"Brevo email API failed (HTTP {resp.status_code}).", status_code=502)
+    return "brevo_api"
+
+
+def _send_via_resend(
+    api_key: str, from_email: str, to_email: str, subject: str, text_body: str, html_body: str
+) -> str:
+    import httpx
+
+    sender = from_email if "@" in from_email and "gmail.com" not in from_email.lower() else "DermaScan AI <onboarding@resend.dev>"
+    resp = httpx.post(
+        "https://api.resend.com/emails",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={
+            "from": sender,
+            "to": [to_email],
+            "subject": subject,
+            "html": html_body,
+            "text": text_body,
+        },
+        timeout=15.0,
+    )
+    if resp.status_code >= 400:
+        raise OtpError(f"Resend email API failed (HTTP {resp.status_code}).", status_code=502)
+    return "resend_api"
+
+
+def _resolve_ipv4_host(host: str, port: int) -> str:
+    """Resolve IPv4 explicitly so hosts without IPv6 routing never raise Errno 101."""
+    try:
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        if infos:
+            return infos[0][4][0]
+    except Exception:
+        pass
+    return host
+
+
+def _send_email_smtp(to_email: str, code: str, purpose: str) -> str:
+    subject, text_body, html_body = _build_otp_bodies(code, purpose)
+
+    # 1. Prefer HTTPS (Port 443) delivery relays when configured (required on Render Free Tier)
+    webhook_url = _env("EMAIL_WEBHOOK_URL")
+    brevo_key = _env("BREVO_API_KEY")
+    resend_key = _env("RESEND_API_KEY")
+
+    smtp_host = _env("SMTP_HOST")
+    smtp_port = int(_env("SMTP_PORT", "587") or "587")
+    smtp_user = _env("SMTP_USER")
+    smtp_password = _env("SMTP_PASSWORD")
+    if "gmail.com" in smtp_host.lower():
+        smtp_password = smtp_password.replace(" ", "")
+    smtp_from = _env("SMTP_FROM_EMAIL") or smtp_user or "noreply@dermascan.ai"
+    use_ssl = _env("SMTP_USE_SSL", "false").lower() in {"1", "true", "yes", "on"}
+
+    if webhook_url:
+        return _send_via_webhook(webhook_url, to_email, subject, text_body, html_body)
+    if brevo_key:
+        return _send_via_brevo(brevo_key, smtp_from, to_email, subject, text_body, html_body)
+    if resend_key:
+        return _send_via_resend(resend_key, smtp_from, to_email, subject, text_body, html_body)
+
+    if not (smtp_host and smtp_user and smtp_password):
         raise OtpError(
-            "Email SMTP authentication failed. Check SMTP_USER and SMTP_PASSWORD (for Gmail, use a 16-character App Password).",
+            "Email OTP delivery is not configured yet. Set EMAIL_WEBHOOK_URL (recommended for cloud), "
+            "BREVO_API_KEY, or SMTP_HOST/SMTP_USER/SMTP_PASSWORD in environment variables.",
+            status_code=503,
+        )
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = smtp_from
+    msg["To"] = to_email
+    msg.set_content(text_body)
+    msg.add_alternative(html_body, subtype="html")
+
+    # 2. Try IPv4-first SMTP with TLS/SSL fallback
+    target_ip = _resolve_ipv4_host(smtp_host, smtp_port)
+    last_exc: Optional[Exception] = None
+    attempts = [(target_ip, smtp_port, use_ssl), (smtp_host, smtp_port, use_ssl)]
+    if smtp_port == 587 and not use_ssl:
+        attempts.append((target_ip, 465, True))
+
+    for host_addr, port_num, ssl_mode in attempts:
+        try:
+            if ssl_mode:
+                with smtplib.SMTP_SSL(host_addr, port_num, timeout=12) as server:
+                    server.login(smtp_user, smtp_password)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(host_addr, port_num, timeout=12) as server:
+                    server.ehlo()
+                    server.starttls()
+                    server.ehlo()
+                    server.login(smtp_user, smtp_password)
+                    server.send_message(msg)
+            return "smtp"
+        except smtplib.SMTPAuthenticationError:
+            raise OtpError(
+                "Email SMTP authentication failed. Check SMTP_USER and SMTP_PASSWORD (for Gmail, use a 16-character App Password).",
+                status_code=502,
+            )
+        except Exception as exc:
+            last_exc = exc
+
+    err_text = str(last_exc or "Connection failed")
+    if "101" in err_text or "unreachable" in err_text.lower() or "timed out" in err_text.lower():
+        raise OtpError(
+            "Outbound SMTP ports (465/587) are blocked on this free cloud host. Configure an HTTPS Email Relay (EMAIL_WEBHOOK_URL or BREVO_API_KEY) to send Email OTPs.",
             status_code=502,
         )
-    except Exception as exc:
-        raise OtpError(f"Failed to send OTP email via SMTP: {exc}", status_code=502)
-
-    return "smtp"
+    raise OtpError(f"Failed to send OTP email via SMTP: {err_text}", status_code=502)
 
 
 def issue_otp(

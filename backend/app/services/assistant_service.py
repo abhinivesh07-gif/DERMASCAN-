@@ -18,15 +18,17 @@ Brain Priority:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
-import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session, joinedload
 
-from app.config import settings
+from app.config import ENV_PATH, settings
+
+logger = logging.getLogger(__name__)
 from app.models.tables import AnalysisRecord, BotKnowledgeItem
 from ml.categories import CATEGORY_INFO as DERM_CATEGORY_INFO
 from ml.clinical_categories import CLINICAL_CATEGORY_INFO
@@ -64,6 +66,27 @@ _PRESCRIPTION_PATTERNS = [
 ]
 
 
+def _read_llm_api_key() -> str:
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return ""
+    try:
+        from dotenv import dotenv_values
+
+        if ENV_PATH.exists():
+            vals = dotenv_values(ENV_PATH)
+            k = (vals.get("LLM_API_KEY") or vals.get("GEMINI_API_KEY") or "").strip()
+            if k:
+                return k
+    except Exception:
+        pass
+    return (
+        os.getenv("LLM_API_KEY")
+        or os.getenv("GEMINI_API_KEY")
+        or settings.LLM_API_KEY
+        or ""
+    ).strip()
+
+
 def _format_analysis_context(record: AnalysisRecord) -> str:
     mode = "clinical" if (record.model_version and "clinical" in record.model_version.lower()) else "dermoscopic"
     info = lookup_category_info(record.predicted_category, mode=mode)
@@ -74,6 +97,17 @@ def _format_analysis_context(record: AnalysisRecord) -> str:
         for p in sorted_preds
     )
     syms = ", ".join((info.get("symptoms") or [])[:3])
+    extra_notes = ""
+    if record.quality_details_json:
+        try:
+            qd = json.loads(record.quality_details_json)
+            meta = (qd or {}).get("_outcome_meta") or {}
+            if meta.get("ai_personalized_summary"):
+                extra_notes += f", Visual Findings Summary = {meta['ai_personalized_summary']}"
+            if meta.get("gradcam_focus_summary"):
+                extra_notes += f", Grad-CAM Attention = {meta['gradcam_focus_summary']}"
+        except Exception:
+            pass
     return (
         f"Analysis #{record.id} (Mode: {mode}, Date: {record.analysis_date.strftime('%Y-%m-%d %H:%M UTC')}): "
         f"Top Predicted Category = {info.get('name', record.predicted_category)} ({record.predicted_category.upper()}), "
@@ -83,6 +117,7 @@ def _format_analysis_context(record: AnalysisRecord) -> str:
         f"Image Quality = {record.image_quality_status}"
         + (" (Flagged Unsuitable)" if record.unsuitable_flag else "")
         + (f", Common Symptoms = {syms}" if syms else "")
+        + extra_notes
     )
 
 
@@ -184,7 +219,7 @@ def get_bot_status(db: Session) -> Dict[str, Any]:
         "local_llm_enabled": bot_enabled,
         "local_llm_loaded": personal_bot_engine.is_loaded,
         "offline_translator_enabled": translator_enabled,
-        "cloud_llm_configured": bool(settings.LLM_API_KEY or os.getenv("GEMINI_API_KEY")),
+        "cloud_llm_configured": bool(_read_llm_api_key()),
         "bot_version": metrics.get("bot_version", "dermascan_personal_bot_offline_v2.0"),
         "base_model": metrics.get("base_model", "Qwen/Qwen2.5-1.5B-Instruct"),
         "trained_at": metrics.get("trained_at"),
@@ -200,22 +235,24 @@ def _call_optional_cloud_llm(
     history: List[Dict[str, str]],
     language: str = "en",
 ) -> Optional[str]:
-    """Call optional online Gemini / OpenAI-compatible API if explicitly configured in .env."""
-    api_key = settings.LLM_API_KEY or os.getenv("GEMINI_API_KEY", "")
+    """Call online Gemini / OpenAI-compatible LLM via HTTPS when LLM_API_KEY is configured."""
+    api_key = _read_llm_api_key()
     if not api_key:
         return None
+
+    import httpx
 
     lang_code = normalize_lang(language)
     lang_meta = SUPPORTED_LANGUAGE_META[lang_code]
     sys_parts = [
         SYSTEM_PROMPT,
-        f"Respond naturally like ChatGPT/Claude in {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script), "
-        f"explaining any skin disease names and symptoms in simple everyday {lang_meta['name']} words.",
+        f"Respond naturally and directly to the user's exact input in {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script). "
+        "Never give generic canned boilerplate; tailor your answer specifically to what the user asked and any referenced scan context.",
     ]
     if custom_memories:
         sys_parts.append("Personal user-taught memories:\n" + "\n".join(f"- {m}" for m in custom_memories))
     if context_str:
-        sys_parts.append("Referenced DermaScan AI scan:\n" + context_str)
+        sys_parts.append("Referenced DermaScan AI scan & dermatology context:\n" + context_str)
     full_system = "\n\n".join(sys_parts)
 
     try:
@@ -226,23 +263,23 @@ def _call_optional_cloud_llm(
                 if h.get("role") in {"user", "assistant"} and h.get("content"):
                     msgs.append({"role": h["role"], "content": h["content"][:1200]})
             msgs.append({"role": "user", "content": message})
-            payload = json.dumps({
-                "model": settings.LLM_MODEL_NAME or "gpt-4o-mini",
-                "messages": msgs,
-                "temperature": 0.5,
-                "max_tokens": 600,
-            }).encode("utf-8")
-            req = urllib.request.Request(
+            resp = httpx.post(
                 url,
-                data=payload,
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+                json={
+                    "model": settings.LLM_MODEL_NAME or "gpt-4o-mini",
+                    "messages": msgs,
+                    "temperature": 0.5,
+                    "max_tokens": 700,
+                },
+                timeout=20.0,
             )
-            with urllib.request.urlopen(req, timeout=18) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            return data["choices"][0]["message"]["content"].strip()
+            if resp.status_code < 400:
+                data = resp.json()
+                return data["choices"][0]["message"]["content"].strip()
+            logger.warning("OpenAI-compatible LLM HTTP %s: %s", resp.status_code, resp.text[:160])
+            return None
 
-        model = settings.LLM_MODEL_NAME or "gemini-2.5-flash"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         contents = []
         for h in history[-8:]:
             role = "model" if h.get("role") == "assistant" else "user"
@@ -252,16 +289,34 @@ def _call_optional_cloud_llm(
         if not contents or contents[-1]["parts"][0]["text"] != message.strip():
             contents.append({"role": "user", "parts": [{"text": message}]})
 
-        payload = json.dumps({
+        payload = {
             "system_instruction": {"parts": [{"text": full_system}]},
             "contents": contents,
-            "generationConfig": {"temperature": 0.5, "maxOutputTokens": 650},
-        }).encode("utf-8")
-        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=18) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-    except Exception:
+            "generationConfig": {"temperature": 0.55, "maxOutputTokens": 750},
+        }
+        models_to_try = []
+        for m in (
+            settings.LLM_MODEL_NAME or "gemini-2.5-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-2.0-flash",
+        ):
+            if m and m not in models_to_try:
+                models_to_try.append(m)
+
+        for model in models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            resp = httpx.post(url, json=payload, timeout=20.0)
+            if resp.status_code < 400:
+                data = resp.json()
+                txt = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if txt:
+                    return txt
+            else:
+                logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
+        return None
+    except Exception as exc:
+        logger.warning("Cloud LLM call failed: %s", exc)
         return None
 
 
@@ -340,12 +395,24 @@ def _offline_fallback_reply(
             "Consult a qualified dermatologist promptly for any new, changing, or concerning spot."
         )
 
-    # 4. Match ANY of the 65 clinical + 7 dermoscopic conditions dynamically
+    # 4. Match ANY of the 65 clinical + 7 dermoscopic conditions dynamically (word-boundary safe)
+    q_words = set(re.findall(r"[a-z0-9]+", q))
+    _STOP_CONDITION_TOKENS = {"skin", "rash", "patch", "spots", "lesion", "disease", "chronic", "acute"}
     matched = []
     for code, info in CLINICAL_CATEGORY_INFO.items():
         name_l = info["name"].lower()
         short_l = info["short_name"].lower()
-        if code.replace("_", " ") in q or short_l in q or any(tok in q for tok in re.split(r"[\s/()]+", name_l) if len(tok) >= 5):
+        code_spaced = code.replace("_", " ").lower()
+        name_tokens = [
+            tok
+            for tok in re.split(r"[\s/()]+", name_l)
+            if len(tok) >= 5 and tok not in _STOP_CONDITION_TOKENS
+        ]
+        if (
+            re.search(rf"\b{re.escape(code_spaced)}\b", q)
+            or re.search(rf"\b{re.escape(short_l)}\b", q)
+            or any(tok in q_words for tok in name_tokens)
+        ):
             matched.append(info)
     if matched:
         blocks = []
@@ -385,16 +452,53 @@ def _offline_fallback_reply(
             return f"The result of `{math_match.group(1)} {op} {math_match.group(3)}` is **{fmt}**."
 
     # 7. Friendly conversational reply
-    if any(w in q.split() for w in ["hi", "hello", "hey", "namaste", "vanakkam", "salam"]):
+    if re.search(r"\bhow are you\b|\bhow r u\b|\bhow's it going\b", q):
         return (
-            "Hello! I'm your personal AI assistant in DermaScan AI. Ask me anything — from your skin scan results "
-            "and our 65 supported dermatology conditions to general questions, coding, math, or study help!"
+            "I'm doing great and ready to help! Share any skin question, select one of your saved skin scans above, "
+            "or ask about symptoms, skin care, or warning signs."
+        )
+    if any(w in re.findall(r"[a-z]+", q) for w in ["hi", "hello", "hey", "namaste", "vanakkam", "salam"]):
+        return (
+            "Hello! I'm your DermaScan AI Assistant. You can ask me about any of your skin scans, symptoms across 65+ "
+            "skin conditions, daily skincare/sun protection, or when to see a dermatologist."
+        )
+
+    # 8. Common everyday symptom aliases when condition keyword wasn't exact
+    alias_map = [
+        (["pimple", "pimples", "blackhead", "whitehead", "breakout", "zits"], "acne"),
+        (["ring", "itchy circle", "fungal", "jock itch", "athlete's foot"], "tinea_ringworm"),
+        (["white patch", "loss of pigment", "depigmented"], "vitiligo"),
+        (["dry itchy skin", "itchy rash", "red itchy patch"], "eczema"),
+        (["scaly plaque", "silvery scale", "flaky elbow"], "psoriasis"),
+        (["dandruff", "flaky scalp", "greasy scale"], "seborrheic_dermatitis"),
+        (["dark neck", "velvety dark"], "acanthosis_nigricans"),
+        (["mole", "nevus", "dark spot"], "nev"),
+        (["hair fall", "bald patch", "hair loss"], "alopecia_areata"),
+        (["hives", "welts", "allergy bump"], "urticaria"),
+    ]
+    for kws, code in alias_map:
+        if any(k in q for k in kws):
+            info = lookup_category_info(code, mode="clinical")
+            syms = "; ".join((info.get("symptoms") or [])[:3])
+            steps = "; ".join((info.get("recommended_next_steps") or [])[:2])
+            return (
+                f"### {info['name']}\n"
+                f"{info.get('description', '')}\n\n"
+                f"• **Common Symptoms:** {syms}\n"
+                f"• **Recommended Next Steps:** {steps}\n\n"
+                "*Educational guidance only — consult a qualified dermatologist for diagnosis.*"
+            )
+
+    if record is not None:
+        return (
+            f"Looking at **Analysis #{record.id}** (**{lookup_category_info(record.predicted_category).get('name', record.predicted_category)}**, "
+            f"{record.confidence_score * 100:.1f}%): feel free to ask specific questions like *'Explain my scan'*, *'What are the symptoms?'*, "
+            "or *'When should I see a doctor?'*."
         )
 
     return (
-        "I'm your DermaScan AI Personal Assistant! I can help explain your skin analysis results, symptoms and next steps "
-        "for all **65 supported skin conditions**, or answer general questions once the local personal LLM is enabled.\n\n"
-        "*Tip: You can also teach me custom facts or preferences using the **Teach My Personal Bot** panel.*"
+        "Ask me directly about a skin symptom (for example: *red itchy patch*, *pimples*, *ringworm*, *mole ABCDEs*, or *hair fall*), "
+        "or choose one of your saved skin scans above so I can walk through it with you!"
     )
 
 
@@ -404,6 +508,7 @@ def generate_assistant_response(
     analysis_id: Optional[int] = None,
     history: Optional[List[Dict[str, str]]] = None,
     language: str = "en",
+    user_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     lang_code = normalize_lang(language)
     # Translate incoming Indian-language messages to English once (zero-cost if already English/ASCII)
@@ -413,19 +518,19 @@ def generate_assistant_response(
 
     record: Optional[AnalysisRecord] = None
     if analysis_id is not None:
-        record = (
+        q_rec = (
             db.query(AnalysisRecord)
             .options(joinedload(AnalysisRecord.prediction_details))
             .filter(AnalysisRecord.id == analysis_id)
-            .first()
         )
-    elif any(k in combined_lower for k in ["latest", "my result", "my scan", "my analysis"]):
-        record = (
-            db.query(AnalysisRecord)
-            .options(joinedload(AnalysisRecord.prediction_details))
-            .order_by(AnalysisRecord.analysis_date.desc(), AnalysisRecord.id.desc())
-            .first()
-        )
+        if user_id is not None:
+            q_rec = q_rec.filter(AnalysisRecord.user_id == user_id)
+        record = q_rec.first()
+    elif any(k in combined_lower for k in ["latest", "my result", "my scan", "my analysis", "my report", "my skin", "this photo"]):
+        q_rec = db.query(AnalysisRecord).options(joinedload(AnalysisRecord.prediction_details))
+        if user_id is not None:
+            q_rec = q_rec.filter(AnalysisRecord.user_id == user_id)
+        record = q_rec.order_by(AnalysisRecord.analysis_date.desc(), AnalysisRecord.id.desc()).first()
 
     # 1. Hard medical safety guardrail for prescriptions/dosages (catches ALL 14 languages)
     refusal = _safety_prescription_refusal(combined_lower, language=effective_lang)

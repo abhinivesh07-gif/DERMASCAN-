@@ -161,6 +161,10 @@ def _extract_stored_outcome_meta(record: AnalysisRecord) -> Dict[str, Any]:
         "warning_message": warning_message,
         "screening_assessment": meta.get("screening_assessment"),
         "ood_assessment": meta.get("ood_assessment"),
+        "ai_visual_observations": meta.get("ai_visual_observations"),
+        "ai_personalized_summary": meta.get("ai_personalized_summary"),
+        "ai_tailored_next_steps": meta.get("ai_tailored_next_steps"),
+        "gradcam_focus_summary": meta.get("gradcam_focus_summary"),
     }
 
 
@@ -206,6 +210,14 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         unsuitable_flag=bool(record.unsuitable_flag),
         mode=mode,
     )
+    if extracted.get("gradcam_focus_summary"):
+        guidance["general_observations"].append(
+            f"Spatial Grad-CAM attention peak in this uploaded photo: {extracted['gradcam_focus_summary']}."
+        )
+    if extracted.get("ai_visual_observations"):
+        guidance["general_observations"] = list(extracted["ai_visual_observations"]) + guidance["general_observations"][:2]
+    if extracted.get("ai_tailored_next_steps"):
+        guidance["educational_recommendations"] = list(extracted["ai_tailored_next_steps"])
 
     limitations = CLINICAL_MODEL_LIMITATIONS if mode == "clinical" else DERM_LIMITATIONS
     conf_rounded = round(float(record.confidence_score), 6)
@@ -221,23 +233,32 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         }
     )
 
+    ai_summary = extracted.get("ai_personalized_summary")
     loc_payload = {
         "name": cat_info["name"],
         "clinical_group": cat_info["clinical_group"],
-        "description": cat_info["description"],
+        "description": ai_summary or cat_info["description"],
         "triage_note": cat_info["triage_note"],
         "symptoms": [] if prediction_status != "POSSIBLE LESION" else list(cat_info.get("symptoms", [])),
         "possible_causes": diag_profile["possible_causes"],
         "diagnostic_methods_used_by_doctors": diag_profile["diagnostic_methods_used_by_doctors"],
         "recommended_next_steps": (
-            [cat_info.get("triage_note", "Consult a qualified dermatologist for professional evaluation.")]
-            if prediction_status != "POSSIBLE LESION"
-            else list(cat_info.get("recommended_next_steps", [cat_info.get("triage_note", "")]))
+            list(extracted["ai_tailored_next_steps"])
+            if extracted.get("ai_tailored_next_steps")
+            else (
+                [cat_info.get("triage_note", "Consult a qualified dermatologist for professional evaluation.")]
+                if prediction_status != "POSSIBLE LESION"
+                else list(cat_info.get("recommended_next_steps", [cat_info.get("triage_note", "")]))
+            )
         ),
         "when_to_seek_urgent_care": diag_profile["when_to_seek_urgent_care"],
     }
     if prediction_status == "POSSIBLE LESION":
         loc_payload = apply_condition_localization(cat_code, loc_payload, lang_code)
+        if ai_summary:
+            loc_payload["description"] = ai_summary
+        if extracted.get("ai_tailored_next_steps"):
+            loc_payload["recommended_next_steps"] = list(extracted["ai_tailored_next_steps"])
 
     return {
         "id": record.id,
@@ -258,7 +279,7 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         "urgency": cat_info.get("urgency", "routine"),
         "triage_note": loc_payload["triage_note"],
         "description": loc_payload["description"],
-        "clinical_assessment_summary": diag_profile["clinical_assessment_summary"],
+        "clinical_assessment_summary": ai_summary or diag_profile["clinical_assessment_summary"],
         "symptoms": loc_payload["symptoms"],
         "possible_causes": loc_payload["possible_causes"],
         "diagnostic_methods_used_by_doctors": loc_payload["diagnostic_methods_used_by_doctors"],
@@ -389,6 +410,100 @@ async def process_image_analysis(
         gradcam_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Inference failed: {exc}") from exc
 
+    # Optional Hybrid Multimodal Cloud Vision Refinement (0 MB extra storage, runs only if LLM_API_KEY is set)
+    ai_visual_obs: Optional[List[str]] = None
+    ai_personal_summary: Optional[str] = None
+    ai_tailored_steps: Optional[List[str]] = None
+    try:
+        from ml.vision_hybrid import analyze_skin_image_with_gemini
+
+        v_res = await run_in_threadpool(
+            analyze_skin_image_with_gemini,
+            pil_image,
+            mode,
+            result,
+            lang,
+        )
+        if isinstance(v_res, dict):
+            v_obs = [str(x).strip() for x in (v_res.get("visual_observations") or []) if str(x).strip()]
+            v_steps = [str(x).strip() for x in (v_res.get("tailored_next_steps") or []) if str(x).strip()]
+            v_summary = str(v_res.get("personalized_summary") or "").strip()
+            if v_obs:
+                ai_visual_obs = v_obs[:4]
+            if v_steps:
+                ai_tailored_steps = v_steps[:4]
+            if v_summary:
+                ai_personal_summary = v_summary
+
+            outcome = str(v_res.get("outcome") or "").strip().lower()
+            v_code = str(v_res.get("condition_code") or "").strip().lower()
+            v_conf = max(0.35, min(0.97, float(v_res.get("confidence_pct", 78)) / 100.0))
+            local_is_non_skin = bool((result.get("ood_assessment") or {}).get("is_unrelated_non_skin"))
+
+            if not local_is_non_skin and result.get("image_quality_status") != "unsuitable":
+                if outcome == "normal_skin":
+                    if result.get("prediction_status") != "NORMAL" or float(result.get("confidence_score", 0)) < 0.90:
+                        result["prediction_status"] = "NORMAL"
+                        result["predicted_class"] = "normal_skin"
+                        result["predicted_category"] = "normal_skin"
+                        result["confidence"] = round(v_conf, 6)
+                        result["confidence_score"] = round(v_conf, 6)
+                        result["warning_message"] = (
+                            v_summary
+                            or "Normal skin — no visible skin infection or disease detected in this photograph. "
+                               "Educational AI screening only; consult a dermatologist for any symptom concerns."
+                        )
+                        result["all_predictions"] = [
+                            {"category": "normal_skin", "probability": round(v_conf, 6)},
+                            {"category": "supported_lesion", "probability": round(1.0 - v_conf, 6)},
+                        ]
+                elif outcome == "non_skin":
+                    ood_now = dict(result.get("ood_assessment") or {})
+                    ood_now["is_ood"] = True
+                    ood_now["is_unrelated_non_skin"] = True
+                    ood_now["non_skin_detected"] = True
+                    result["ood_assessment"] = ood_now
+                    result["prediction_status"] = "INCONCLUSIVE"
+                    result["predicted_class"] = "inconclusive"
+                    result["predicted_category"] = "inconclusive"
+                    result["confidence"] = round(v_conf, 6)
+                    result["confidence_score"] = round(v_conf, 6)
+                    result["warning_message"] = (
+                        v_summary
+                        or "Not a skin image: this photo does not clearly show human skin. Please upload or capture a close-up of the skin area."
+                    )
+                elif outcome == "inconclusive":
+                    result["prediction_status"] = "INCONCLUSIVE"
+                    result["predicted_class"] = "inconclusive"
+                    result["predicted_category"] = "inconclusive"
+                    result["confidence"] = round(min(v_conf, 0.45), 6)
+                    result["confidence_score"] = round(min(v_conf, 0.45), 6)
+                    if v_summary:
+                        result["warning_message"] = v_summary
+                elif outcome == "possible_lesion" and v_code:
+                    from ml.categories import HAM10000_CLASSES
+                    from ml.clinical_categories import CLINICAL_CLASSES
+
+                    valid_set = set(HAM10000_CLASSES if mode == "dermoscopic" else CLINICAL_CLASSES)
+                    if v_code in valid_set:
+                        result["prediction_status"] = "POSSIBLE LESION"
+                        result["predicted_class"] = v_code
+                        result["predicted_category"] = v_code
+                        result["confidence"] = round(v_conf, 6)
+                        result["confidence_score"] = round(v_conf, 6)
+                        if v_summary:
+                            result["warning_message"] = v_summary
+                        existing = [p for p in result["all_predictions"] if p.get("category") != v_code]
+                        rem_budget = max(0.01, 1.0 - v_conf)
+                        rem_sum = sum(max(1e-6, float(p.get("probability", 0))) for p in existing) or 1.0
+                        rebuilt = [{"category": v_code, "probability": round(v_conf, 6)}]
+                        for p in existing:
+                            scaled = (max(1e-6, float(p.get("probability", 0))) / rem_sum) * rem_budget
+                            rebuilt.append({"category": p["category"], "probability": round(scaled, 6)})
+                        result["all_predictions"] = rebuilt
+    except Exception:
+        pass
+
     user = resolve_user(db, user_id=user_id, authorization=authorization)
     quality = dict(result["quality_assessment"])
     quality_with_meta = dict(quality)
@@ -397,6 +512,10 @@ async def process_image_analysis(
         "warning_message": result.get("warning_message", ""),
         "screening_assessment": result.get("screening_assessment"),
         "ood_assessment": result.get("ood_assessment"),
+        "ai_visual_observations": ai_visual_obs,
+        "ai_personalized_summary": ai_personal_summary,
+        "ai_tailored_next_steps": ai_tailored_steps,
+        "gradcam_focus_summary": result.get("gradcam_focus_summary"),
     }
 
     record = AnalysisRecord(

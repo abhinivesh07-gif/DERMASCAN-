@@ -624,7 +624,7 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
               </span>
             </div>
 
-            <div className="relative overflow-hidden rounded-2xl bg-navy-950 aspect-[4/3] max-h-[380px] mx-auto border border-slate-200">
+            <div className="relative overflow-hidden rounded-2xl bg-navy-950 aspect-square sm:aspect-[4/3] max-h-[380px] mx-auto border border-slate-200">
               <video
                 ref={videoRef}
                 autoPlay
@@ -634,10 +634,10 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
               />
               {/* Centered square capture reticle: ONLY this centered box is captured */}
               {status === 'live' && (
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                   {/* Real-time Live Lighting & Focus Coach Pills */}
                   {liveQuality?.metrics && (
-                    <div className="absolute top-3 inset-x-3 flex flex-wrap items-center justify-center gap-1.5">
+                    <div className="absolute top-2.5 inset-x-3 flex flex-wrap items-center justify-center gap-1.5">
                       <span
                         className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold backdrop-blur-md shadow ${
                           liveQuality.metrics.lighting?.status === 'pass'
@@ -667,7 +667,7 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
 
                   <div
                     ref={reticleRef}
-                    className={`h-52 w-52 sm:h-60 sm:w-60 rounded-2xl border-2 transition-colors duration-300 shadow-[0_0_0_9999px_rgba(7,23,44,0.62)] relative ${
+                    className={`h-48 w-48 sm:h-60 sm:w-60 rounded-2xl border-2 transition-colors duration-300 shadow-[0_0_0_9999px_rgba(7,23,44,0.62)] relative ${
                       liveQuality?.grade === 'excellent'
                         ? 'border-emerald-400'
                         : liveQuality?.grade === 'poor'
@@ -682,7 +682,7 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
                     <span className="absolute -bottom-1 -start-1 h-5 w-5 border-b-4 border-s-4 border-white rounded-bl-lg" />
                     <span className="absolute -bottom-1 -end-1 h-5 w-5 border-b-4 border-e-4 border-white rounded-br-lg" />
                   </div>
-                  <span className="mt-3 max-w-[90%] truncate rounded-full bg-navy-950/85 px-3 py-1 text-[11px] font-semibold text-cyan-100">
+                  <span className="absolute bottom-2.5 max-w-[92%] truncate rounded-full bg-navy-950/85 px-3 py-1 text-[11px] font-semibold text-cyan-100 shadow">
                     {liveQuality?.grade === 'excellent'
                       ? 'Great lighting & sharp focus — ready to capture'
                       : liveQuality?.tips?.[0] ||

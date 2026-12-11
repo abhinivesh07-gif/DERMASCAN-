@@ -94,11 +94,11 @@ def compute_uncertainty(probs: Sequence[float], mode: str = "dermoscopic") -> Di
     margin = float(top1 - top2)
 
     if mode == "clinical" and num_classes >= 30:
-        high_top1, high_ent, high_margin = 0.14, 0.88, 0.025
-        mod_top1, mod_ent, mod_margin = 0.35, 0.72, 0.10
+        high_top1, high_ent, high_margin = 0.22, 0.84, 0.05
+        mod_top1, mod_ent, mod_margin = 0.40, 0.68, 0.12
     elif mode == "clinical" and num_classes > 10:
-        high_top1, high_ent, high_margin = 0.25, 0.85, 0.05
-        mod_top1, mod_ent, mod_margin = 0.45, 0.65, 0.15
+        high_top1, high_ent, high_margin = 0.28, 0.82, 0.06
+        mod_top1, mod_ent, mod_margin = 0.48, 0.64, 0.15
     else:
         high_top1, high_ent, high_margin = 0.45, 0.72, 0.12
         mod_top1, mod_ent, mod_margin = 0.65, 0.50, 0.25
@@ -1311,6 +1311,14 @@ class DermaScanPredictor:
         is_stage2_ood = False
         with self._lock:
             cam_map, logits = slot.gradcam.generate(input_tensor)
+            # 2-view Test-Time Augmentation (horizontal flip) reduces camera orientation variance on mobile & PC
+            try:
+                with torch.no_grad():
+                    flipped_tensor = torch.flip(input_tensor, dims=[3])
+                    logits_flip = slot.model(flipped_tensor)
+                    logits = (logits.float() + logits_flip.detach().float()) * 0.5
+            except Exception:
+                pass
             if slot.ood_centroids is not None and slot.ood_min_cosine is not None:
                 with torch.no_grad():
                     feat = slot.model.features(input_tensor)
@@ -1318,6 +1326,21 @@ class DermaScanPredictor:
                     feat = F.normalize(torch.flatten(feat, 1).float(), p=2, dim=1)
                     stage2_ood_cosine = float(torch.matmul(feat, slot.ood_centroids.T).max().item())
                     is_stage2_ood = stage2_ood_cosine < slot.ood_min_cosine
+
+        # Summarize real spatial Grad-CAM focus region for per-image explanations
+        cam_focus_summary = "central skin region"
+        try:
+            if cam_map is not None and cam_map.ndim == 2 and cam_map.size > 0:
+                ch, cw = cam_map.shape
+                peak_idx = int(np.argmax(cam_map))
+                py, px = divmod(peak_idx, cw)
+                vy = "upper" if py < ch / 3 else ("lower" if py >= (2 * ch) / 3 else "central")
+                vx = "left" if px < cw / 3 else ("right" if px >= (2 * cw) / 3 else "center")
+                high_pct = round(float(np.mean(cam_map >= 0.5)) * 100.0, 1)
+                zone = "center of the frame" if (vy == "central" and vx == "center") else f"{vy}-{vx} area of the frame"
+                cam_focus_summary = f"{zone} (covering ~{high_pct}% high-attention area)"
+        except Exception:
+            pass
 
         probs_tensor = torch.softmax(logits.float() / max(slot.temperature, 1e-4), dim=1)[0]
         probs = probs_tensor.cpu().numpy().astype(np.float64)
@@ -1447,6 +1470,8 @@ class DermaScanPredictor:
             "all_predictions": all_predictions,
             "quality_assessment": quality,
             "model_version": slot.model_version,
+            "gradcam_focus_summary": cam_focus_summary,
+            "skin_surface": skin_surface,
             "gradcam_path": str(saved_gradcam) if saved_gradcam else None,
         }
 

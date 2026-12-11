@@ -342,6 +342,7 @@ def chat_with_assistant(
         analysis_id=payload.analysis_id or conv.analysis_id,
         history=effective_history,
         language=payload.language,
+        user_id=user.id,
     )
 
     # Persist BOTH the user's prompt and the assistant's reply into the user's account

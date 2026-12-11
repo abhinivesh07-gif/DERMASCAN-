@@ -59,13 +59,17 @@ export default function ResultsPage({ onHybridChange }) {
   useEffect(() => {
     let active = true;
     async function load() {
-      setLoading(true);
+      if (!location.state?.analysis) {
+        setLoading(true);
+      }
       setError('');
       try {
         const data = await fetchAnalysisById(id, i18n.language || 'en');
         if (active) setAnalysis(data);
       } catch (err) {
-        if (active) setError(err.message || t('results.unavailable'));
+        if (active && !location.state?.analysis) {
+          setError(err.message || t('results.unavailable'));
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -367,11 +371,11 @@ export default function ResultsPage({ onHybridChange }) {
         </div>
         <p className="text-xs sm:text-sm leading-relaxed">
           {predStatus === 'NORMAL'
-            ? t('results.outcomeNormalBody')
+            ? analysis.warning_message || t('results.outcomeNormalBody')
             : isNotSkin
               ? analysis.warning_message
               : predStatus === 'INCONCLUSIVE'
-                ? t('results.outcomeInconclusiveBody')
+                ? analysis.warning_message || t('results.outcomeInconclusiveBody')
                 : analysis.warning_message}
         </p>
         {predStatus === 'INCONCLUSIVE' && !isNotSkin && analysis.warning_message && (
@@ -571,8 +575,10 @@ export default function ResultsPage({ onHybridChange }) {
               <p>{locPrimary.triage}</p>
             </div>
 
-            {locPrimary.desc && (
-              <p className="text-xs leading-relaxed text-slate-600">{locPrimary.desc}</p>
+            {(analysis.clinical_assessment_summary || locPrimary.desc) && (
+              <p className="text-xs leading-relaxed text-slate-600">
+                {analysis.clinical_assessment_summary || locPrimary.desc}
+              </p>
             )}
 
             {/* Common Symptoms & Recommended Next Steps for the Predicted Condition (Localized in all 14 languages) */}
@@ -776,8 +782,8 @@ export default function ResultsPage({ onHybridChange }) {
           </div>
           <p className="text-xs sm:text-sm leading-relaxed text-slate-700">
             {predStatus === 'NORMAL'
-              ? t('results.outcomeNormalBody')
-              : t('results.outcomeInconclusiveBody')}
+              ? analysis.clinical_assessment_summary || analysis.warning_message || t('results.outcomeNormalBody')
+              : analysis.warning_message || t('results.outcomeInconclusiveBody')}
           </p>
           <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs leading-relaxed text-slate-700">
             <div className="flex items-center gap-1.5 font-bold text-navy-900 mb-1">
@@ -789,7 +795,7 @@ export default function ResultsPage({ onHybridChange }) {
         </div>
       ) : null}
 
-      {/* Recommendations & Precautions (localized; hidden when image is not skin) */}
+      {/* Recommendations & Precautions (dynamic per-image observations & next steps) */}
       {!isNotSkin && (
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="med-card p-5 space-y-2.5">
@@ -798,25 +804,36 @@ export default function ResultsPage({ onHybridChange }) {
             <h2 className="text-sm font-bold">{t('results.observationsTitle')}</h2>
           </div>
           <ul className="space-y-2 text-xs text-slate-600 leading-relaxed">
-            <li className="flex gap-2">
-              <span className="font-bold text-medical-600">•</span>
-              <span>
-                {predStatus === 'POSSIBLE LESION' ? (
-                  <>
-                    {locPrimary.name} ({analysis.predicted_category.toUpperCase()}) —{' '}
-                    <span dir="ltr" className="bidi-isolate">{analysis.confidence_percentage.toFixed(2)}%</span>
-                  </>
-                ) : predStatus === 'NORMAL' ? (
-                  t('results.outcomeNormalTitle')
-                ) : (
-                  t('results.outcomeInconclusiveTitle')
-                )}
-              </span>
-            </li>
-            <li className="flex gap-2">
-              <span className="font-bold text-medical-600">•</span>
-              <span>{t('results.heatmapGuideText')}</span>
-            </li>
+            {Array.isArray(analysis.general_observations) && analysis.general_observations.length > 0 ? (
+              analysis.general_observations.slice(0, 4).map((obs, idx) => (
+                <li key={idx} className="flex gap-2">
+                  <span className="font-bold text-medical-600 shrink-0">•</span>
+                  <span>{obs}</span>
+                </li>
+              ))
+            ) : (
+              <>
+                <li className="flex gap-2">
+                  <span className="font-bold text-medical-600">•</span>
+                  <span>
+                    {predStatus === 'POSSIBLE LESION' ? (
+                      <>
+                        {locPrimary.name} ({analysis.predicted_category.toUpperCase()}) —{' '}
+                        <span dir="ltr" className="bidi-isolate">{analysis.confidence_percentage.toFixed(2)}%</span>
+                      </>
+                    ) : predStatus === 'NORMAL' ? (
+                      t('results.outcomeNormalTitle')
+                    ) : (
+                      t('results.outcomeInconclusiveTitle')
+                    )}
+                  </span>
+                </li>
+                <li className="flex gap-2">
+                  <span className="font-bold text-medical-600">•</span>
+                  <span>{t('results.heatmapGuideText')}</span>
+                </li>
+              </>
+            )}
           </ul>
         </div>
 
@@ -826,12 +843,20 @@ export default function ResultsPage({ onHybridChange }) {
             <h2 className="text-sm font-bold">{t('results.recommendationsTitle')}</h2>
           </div>
           <ul className="space-y-2 text-xs text-slate-600 leading-relaxed">
-            {['rec1', 'rec2', 'rec3'].map((k) => (
-              <li key={k} className="flex gap-2">
-                <span className="font-bold text-emerald-600">•</span>
-                <span>{t(`pdf.${k}`)}</span>
-              </li>
-            ))}
+            {Array.isArray(analysis.educational_recommendations) &&
+            analysis.educational_recommendations.length > 0
+              ? analysis.educational_recommendations.slice(0, 4).map((rec, idx) => (
+                  <li key={idx} className="flex gap-2">
+                    <span className="font-bold text-emerald-600 shrink-0">•</span>
+                    <span>{rec}</span>
+                  </li>
+                ))
+              : ['rec1', 'rec2', 'rec3'].map((k) => (
+                  <li key={k} className="flex gap-2">
+                    <span className="font-bold text-emerald-600">•</span>
+                    <span>{t(`pdf.${k}`)}</span>
+                  </li>
+                ))}
           </ul>
         </div>
 
