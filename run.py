@@ -71,8 +71,8 @@ def _open_browser_delayed(url: str, delay: float = 2.5) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Launch DermaScan AI (100% Offline Localhost)")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8080))))
     parser.add_argument("--dev", action="store_true", help="Also start Vite dev server on port 5173")
     parser.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
     args = parser.parse_args()
