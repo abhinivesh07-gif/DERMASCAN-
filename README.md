@@ -1,19 +1,21 @@
 # DermaScan AI — Online 65+ Condition Skin AI, Dark Mode UI & 14-Language Assistant
 
-### 🌐 Live Public Website — Try It Now (Desktop & Mobile)
-> **Live App URL:** **[https://dermascan-ai-b5kx.onrender.com](https://dermascan-ai-b5kx.onrender.com)**
+### 🌐 High-RAM Cloud Deployment — Hugging Face Spaces (`16 GB RAM` / `2 vCPU` / `50 GB Disk`)
+> **Recommended Free Cloud Host:** **Hugging Face Spaces (Docker SDK — `16 GB RAM`, `2 vCPU`, `50 GB` Storage, Free)** paired with **Neon Cloud PostgreSQL** (`sslmode=require`).
 >
-> Hosted live on **Render** with a persistent **Neon Cloud PostgreSQL** database (`sslmode=require`), **Real Gmail Email OTP** authentication, **Photo Quality & Lighting Coach**, and **Mobile-First Touch UI**.
-> *(Note: On Render's free tier, the first visit after 15 minutes of inactivity may take ~30–50 seconds to wake up.)*
+> Migrated off Render's `512 MB` tier to a `16 GB RAM` container (`Dockerfile`, `.github/workflows/sync_to_hf_spaces.yml`, `docs/HUGGINGFACE_SPACES_README.md`) so all **3 PyTorch EfficientNet-B0 models** stay cached simultaneously (`MAX_CACHED_VISION_MODELS=3`) with fast inference, zero out-of-memory errors, and room for large scan/history workloads.
 
 > **Medical Safety Disclaimer:** *DermaScan AI is an educational and research-grade AI screening tool and is **not** a substitute for professional medical diagnosis or treatment. Predictions may be inaccurate and never represent a confirmed medical diagnosis. Always consult a qualified dermatologist for clinical evaluation.*
 
-**DermaScan AI** is a full-stack **online** dermatology AI platform (Dark-Mode Web App with Lenis smooth-scroll & Framer Motion tactile physics, Render 512 MB-optimized FastAPI Backend, and Flutter Android App) supporting **65+ clinical skin conditions**, **7 dermoscopic pigmented-lesion categories (HAM10000)**, **Stage-1 Normal-Skin & Non-Skin screening**, **real-time Photo Quality & Lighting Coach**, **Grad-CAM visual explainability**, **14 languages**, **Real Email OTP authentication**, **ChatGPT-style per-user saved assistant chats**, and **centered-frame live camera capture**.
+**DermaScan AI** is a full-stack **online** dermatology AI platform (Obsidian Dark-Mode Web App with Lenis smooth-scroll & Framer Motion tactile physics, `16 GB`-RAM Docker FastAPI Backend, Neon Cloud PostgreSQL, and Flutter Android App) supporting **65+ clinical skin conditions**, **7 dermoscopic pigmented-lesion categories (HAM10000)**, **Stage-1 Normal-Skin & Non-Skin screening**, **real-time Photo Quality & Lighting Coach**, **Grad-CAM visual explainability**, **14 languages**, **Login-First Verification Consent → Email OTP authentication**, **ChatGPT-style per-user saved assistant chats**, and **centered-frame live camera capture**.
 
 ---
 
 ## What's New (Latest Updates)
 
+- **Migrated from Render (`512 MB`) to 16 GB RAM Docker Hosting — Hugging Face Spaces (`Dockerfile`, `.github/workflows/sync_to_hf_spaces.yml`, `docs/HUGGINGFACE_SPACES_README.md`):**
+  - Replaced legacy `render.yaml` (`512 MB` RAM limit) with a production multi-stage `Dockerfile` tuned for **16 GB RAM / 2 vCPU / 50 GB disk** on Hugging Face Spaces (non-root UID `1000`, Port `7860`, `MAX_CACHED_VISION_MODELS=3`, `TORCH_NUM_THREADS=2`, DejaVu Unicode PDF fonts).
+  - Added GitHub Actions auto-deploy workflow (`.github/workflows/sync_to_hf_spaces.yml`) to automatically sync pushes on `main` to Hugging Face Spaces when `HF_TOKEN` and `HF_SPACE_REPO` repository secrets are set.
 - **Login-First Gate & Verification Consent → OTP Confirmation Flow (`frontend/src/App.jsx`, `frontend/src/pages/AuthPage.tsx`):**
   - Unauthenticated visitors are now routed directly to `/auth` so users sign in first before accessing the scanner, dashboard, or clinical tools.
   - Immediately after signing in or registering, the app displays the user's live verification status (**Verified** / **Not Verified**) and asks whether they agree to verify via Email OTP. Agreeing sends a 6-digit code and opens the OTP confirmation screen; declining lets them proceed as unverified with the option to verify anytime.
@@ -99,12 +101,14 @@ Open **`http://127.0.0.1:8000`** in your browser.
 
 > **Optional Local Heavy AI Packages:** If you want to run the optional `1.47 GB` local Qwen2.5 Personal Bot or training scripts on a machine with ≥ 4 GB RAM/GPU, install `pip install -r backend/requirements-optional.txt` and run `python backend/ml/download_personal_bot.py`.
 
-### Option 2 — Deploy Backend to Render (512 MB RAM Ready)
-This repository includes a ready-to-use **`render.yaml`** configured for Render's 512 MB tier:
-- `buildCommand: pip install --no-cache-dir -r requirements.txt` (CPU-only PyTorch)
-- `startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`
-- Memory-safe flags: `LAZY_LOAD_MODELS=true`, `MAX_CACHED_VISION_MODELS=1`, `ENABLE_PERSONAL_BOT=false`, `ENABLE_OFFLINE_TRANSLATOR=false`, `TORCH_NUM_THREADS=1`.
-- Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` in Render's Environment tab to enable real **Email OTP** for all users.
+### Option 2 — Deploy to Hugging Face Spaces (`16 GB RAM`, `2 vCPU`, `50 GB` Disk — Free)
+This repository includes a production **`Dockerfile`** (Port `7860`, UID `1000`, `MAX_CACHED_VISION_MODELS=3`) and automatic GitHub Actions sync workflow (**`.github/workflows/sync_to_hf_spaces.yml`**):
+1. Create a new **Docker** Space at [https://huggingface.co/new-space](https://huggingface.co/new-space) (select **CPU Basic — 16 GB RAM / 2 vCPU — Free**).
+2. In your Space **Settings → Variables and secrets**, add:
+   - `DATABASE_URL` (your Neon Cloud PostgreSQL connection string)
+   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` (or `EMAIL_WEBHOOK_URL` from `docs/google_apps_script_email_relay.gs`)
+   - `GEMINI_API_KEY` (optional, for multimodal Vision & AI Assistant)
+3. In your GitHub repo **Settings → Secrets and variables → Actions**, add `HF_TOKEN` (Hugging Face Write Token) and `HF_SPACE_REPO` (e.g. `abhinivesh07/dermascan-ai`). Every push to `main` automatically deploys to your `16 GB` Space!
 
 ### Option 3 — Android App (Direct APK Install • `20.16 MB`)
 1. Open the **[Releases](../../releases/latest)** page and download **`DermaScan-AI-Android.apk`** (`arm64-v8a`).

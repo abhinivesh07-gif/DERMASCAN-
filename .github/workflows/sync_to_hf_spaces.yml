@@ -1,0 +1,35 @@
+name: Deploy DermaScan AI to Hugging Face Spaces (16 GB RAM)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sync-to-hf-spaces:
+    runs-on: ubuntu-latest
+    # Runs automatically once HF_TOKEN and HF_SPACE_REPO are added in GitHub Repository Secrets
+    if: ${{ secrets.HF_TOKEN != '' && secrets.HF_SPACE_REPO != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: true
+
+      - name: Inject Hugging Face Spaces YAML frontmatter into README.md
+        run: |
+          cp docs/HUGGINGFACE_SPACES_README.md /tmp/hf_readme.md
+          cat README.md >> /tmp/hf_readme.md
+          mv /tmp/hf_readme.md README.md
+
+      - name: Push to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_REPO: ${{ secrets.HF_SPACE_REPO }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "Configure Hugging Face Spaces Docker metadata" || true
+          git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE_REPO}" HEAD:main
