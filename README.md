@@ -1,9 +1,9 @@
 # DermaScan AI — Online 65+ Condition Skin AI, Dark Mode UI & 14-Language Assistant
 
-### 🌐 High-RAM Cloud Deployment — Oracle Cloud Always Free (Up to `24 GB RAM` / `4 OCPUs` / `200 GB` Storage)
-> **Primary Cloud Host:** **Oracle Cloud Infrastructure (OCI) Always Free** (`VM.Standard.A1.Flex` ARM Ampere — up to `24 GB RAM`, `4 OCPUs`, `200 GB` Block Storage, **full outbound SMTP port `587`/`465`**, **100% Free Forever**) paired with **Neon Cloud PostgreSQL** (`sslmode=require`).
+### 🌐 High-RAM Free Cloud Deployment — ClawCloud Run (`2 GB–4 GB RAM`, No Credit Card)
+> **Primary Free Cloud Host (No Credit Card):** **ClawCloud Run** ([run.claw.cloud](https://run.claw.cloud) — GitHub sign-in, `$5/month` recurring free credits, `2 GB–4 GB RAM` Docker container, public HTTPS URL) paired with **Neon Cloud PostgreSQL** (`sslmode=require`).
 >
-> Migrated off Render's `512 MB` tier to a multi-arch (`ARM64` + `AMD64`) Docker stack (`Dockerfile`, `docker-compose.yml`, `deploy/oracle_cloud_setup.sh`) so all **3 PyTorch EfficientNet-B0 models** stay cached simultaneously (`MAX_CACHED_VISION_MODELS=3`, `2` Uvicorn workers) with zero out-of-memory crashes and native Gmail SMTP Email OTP delivery.
+> GitHub Actions (`.github/workflows/docker_publish.yml`) automatically builds and publishes **`ghcr.io/abhinivesh07-gif/dermascan-ai:latest`** on every push to `main` so you can deploy a `2 GB+` RAM container on **ClawCloud Run** (no card) or **Oracle Cloud Always Free** (up to `24 GB RAM` with card verification).
 
 > **Medical Safety Disclaimer:** *DermaScan AI is an educational and research-grade AI screening tool and is **not** a substitute for professional medical diagnosis or treatment. Predictions may be inaccurate and never represent a confirmed medical diagnosis. Always consult a qualified dermatologist for clinical evaluation.*
 
@@ -101,7 +101,17 @@ Open **`http://127.0.0.1:8000`** in your browser.
 
 > **Optional Local Heavy AI Packages:** If you want to run the optional `1.47 GB` local Qwen2.5 Personal Bot or training scripts on a machine with ≥ 4 GB RAM/GPU, install `pip install -r backend/requirements-optional.txt` and run `python backend/ml/download_personal_bot.py`.
 
-### Option 2 — Deploy to Oracle Cloud Always Free (`24 GB RAM`, `4 OCPUs`, `200 GB` Storage — Free Forever)
+### Option 2 — Deploy Free (`2 GB–4 GB RAM`, **No Credit Card**) on ClawCloud Run
+1. Sign in with your **GitHub account** at **[https://run.claw.cloud](https://run.claw.cloud)** (no credit card required — includes `$5/month` recurring free credits).
+2. Click **App Launchpad** → **Create App** and configure:
+   - **App Name:** `dermascan-ai`
+   - **Image Name:** `ghcr.io/abhinivesh07-gif/dermascan-ai:latest` *(auto-built by GitHub Actions — make sure the package visibility is **Public** under your GitHub Packages)*
+   - **CPU / Memory:** `1 vCPU` / **`2 GB RAM`** (or `4 GB RAM`)
+   - **Network → Container Port:** `8000` (toggle **Public Access** ON for automatic HTTPS!)
+   - **Environment Variables:** Add `DATABASE_URL` (Neon), `SECRET_KEY`, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_USE_SSL=false`, and optional `GEMINI_API_KEY`.
+3. Click **Deploy Application** — ClawCloud automatically issues a live `https://...` URL with `2 GB+` RAM!
+
+### Option 2B — Deploy to Oracle Cloud Always Free (`24 GB RAM`, Card Verification Only)
 1. Create a free account at [https://www.oracle.com/cloud/free/](https://www.oracle.com/cloud/free/) and launch an **Ubuntu 22.04 / 24.04** Compute Instance using shape **`VM.Standard.A1.Flex`** (Always Free: up to **4 OCPUs** & **24 GB RAM**, or choose `2 OCPUs` & `12 GB RAM`).
 2. In your Oracle Cloud VCN **Subnet → Security List → Ingress Rules**, allow TCP ports **`80`** and **`443`** from `0.0.0.0/0`.
 3. SSH into your Oracle Ubuntu VM and run the 1-command installer:
