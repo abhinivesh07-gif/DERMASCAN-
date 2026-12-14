@@ -1,7 +1,7 @@
 # ==============================================================================
-# DermaScan AI — High-RAM Cloud Docker Image (16 GB RAM / 2 vCPU / 50 GB Disk)
-# Optimized for Hugging Face Spaces (Docker SDK, Port 7860) and any 2 GB+ host
-# (Railway, Koyeb, Fly.io, DigitalOcean, VPS).
+# DermaScan AI — Multi-Arch Production Docker Image (ARM64 & AMD64)
+# Tuned for Oracle Cloud Always Free (up to 24 GB RAM / 4 OCPUs ARM Ampere)
+# and any 2 GB+ Linux VPS / Docker host.
 # ==============================================================================
 
 # Stage 1: Build the React 18 + Vite frontend bundle
@@ -17,17 +17,16 @@ RUN npm run build
 # Stage 2: Python 3.11 + PyTorch + FastAPI backend serving the built SPA
 FROM python:3.11-slim
 
-# Create non-root user (UID 1000 required by Hugging Face Spaces)
 RUN useradd -m -u 1000 user
 WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=7860 \
+    PORT=8000 \
     HOST=0.0.0.0 \
     LAZY_LOAD_MODELS=true \
     MAX_CACHED_VISION_MODELS=3 \
-    TORCH_NUM_THREADS=2 \
+    TORCH_NUM_THREADS=4 \
     ENABLE_PERSONAL_BOT=false \
     ENABLE_OFFLINE_TRANSLATOR=false \
     HOME=/home/user \
@@ -37,11 +36,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
     fonts-dejavu-core \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt ./backend/requirements.txt
+# Support both Oracle Cloud Ampere ARM64 (aarch64) and x86_64 CPU wheels cleanly
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r backend/requirements.txt
+    ARCH="$(uname -m)" && \
+    if [ "$ARCH" = "aarch64" ] || [ "$ARCH" = "arm64" ]; then \
+      sed -e 's/+cpu//g' -e '/download.pytorch.org/d' backend/requirements.txt > /tmp/req_arm64.txt && \
+      pip install --no-cache-dir -r /tmp/req_arm64.txt; \
+    else \
+      pip install --no-cache-dir -r backend/requirements.txt; \
+    fi
 
 COPY --chown=user:user backend/ ./backend/
 COPY --chown=user:user run.py ./run.py
@@ -52,6 +59,9 @@ RUN mkdir -p /app/backend/uploads /app/backend/reports /app/data && \
 
 USER user
 
-EXPOSE 7860
+EXPOSE 8000
 
-CMD ["sh", "-c", "uvicorn app.main:app --app-dir /app/backend --host 0.0.0.0 --port ${PORT:-7860} --workers 1"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=25s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:${PORT:-8000}/api/health || exit 1
+
+CMD ["sh", "-c", "uvicorn app.main:app --app-dir /app/backend --host 0.0.0.0 --port ${PORT:-8000} --workers 2"]
