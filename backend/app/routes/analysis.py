@@ -38,6 +38,35 @@ class GenerateReportRequest(BaseModel):
     lang: str = "en"
 
 
+def _resolve_owner_user_id(
+    authorization: Optional[str],
+    x_user_id: Optional[int],
+) -> Optional[int]:
+    """Extract the authenticated account owner's user_id for strict per-account privacy."""
+    if authorization and authorization.lower().startswith("bearer "):
+        payload = verify_session_token(authorization.split(" ", 1)[1].strip())
+        if payload and "uid" in payload:
+            return int(payload["uid"])
+    if x_user_id is not None:
+        return int(x_user_id)
+    return None
+
+
+def _assert_record_owner(
+    record: Optional[AnalysisRecord],
+    analysis_id: int,
+    owner_uid: Optional[int],
+) -> AnalysisRecord:
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Analysis record #{analysis_id} not found.")
+    if owner_uid is not None and record.user_id != owner_uid:
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied: private analysis records are visible only to the account owner.",
+        )
+    return record
+
+
 @router.post("/analyze", response_model=AnalysisResponse)
 async def analyze_skin_image(
     request: Request,
@@ -87,15 +116,11 @@ def list_history(
     x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
     db: Session = Depends(get_db),
 ):
-    """Retrieve stored skin analysis records from the database (supports category, quality, date & 14-language localization)."""
-    query = db.query(AnalysisRecord)
-    effective_user_id = x_user_id
-    if effective_user_id is None and authorization and authorization.lower().startswith("bearer "):
-        payload = verify_session_token(authorization.split(" ", 1)[1].strip())
-        if payload and "uid" in payload:
-            effective_user_id = int(payload["uid"])
-    if effective_user_id is not None:
-        query = query.filter(AnalysisRecord.user_id == effective_user_id)
+    """Retrieve stored skin analysis records strictly scoped to the authenticated account owner."""
+    effective_user_id = _resolve_owner_user_id(authorization, x_user_id)
+    if effective_user_id is None:
+        return {"total": 0, "items": []}
+    query = db.query(AnalysisRecord).filter(AnalysisRecord.user_id == effective_user_id)
     if category:
         query = query.filter(AnalysisRecord.predicted_category == category.lower())
     if quality:
@@ -131,17 +156,19 @@ def list_history(
 def get_analysis_by_id(
     analysis_id: int,
     lang: str = Query(default="en"),
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
     db: Session = Depends(get_db),
 ):
-    """Retrieve a single analysis record including top predictions, Grad-CAM, and localized plain-language symptoms."""
+    """Retrieve a single analysis record strictly for the owning account holder."""
+    owner_uid = _resolve_owner_user_id(authorization, x_user_id)
     record = (
         db.query(AnalysisRecord)
         .options(joinedload(AnalysisRecord.prediction_details))
         .filter(AnalysisRecord.id == analysis_id)
         .first()
     )
-    if record is None:
-        raise HTTPException(status_code=404, detail=f"Analysis record #{analysis_id} not found.")
+    record = _assert_record_owner(record, analysis_id, owner_uid)
     return serialize_analysis_record(record, lang=lang)
 
 
@@ -151,17 +178,19 @@ def set_unsuitable_flag(
     analysis_id: int,
     payload: UnsuitableFlagRequest,
     lang: str = Query(default="en"),
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
     db: Session = Depends(get_db),
 ):
-    """Allow users to flag or unflag an image as unsuitable for reliable AI analysis."""
+    """Allow the owning account holder to flag or unflag an analysis record."""
+    owner_uid = _resolve_owner_user_id(authorization, x_user_id)
     record = (
         db.query(AnalysisRecord)
         .options(joinedload(AnalysisRecord.prediction_details))
         .filter(AnalysisRecord.id == analysis_id)
         .first()
     )
-    if record is None:
-        raise HTTPException(status_code=404, detail=f"Analysis record #{analysis_id} not found.")
+    record = _assert_record_owner(record, analysis_id, owner_uid)
 
     record.unsuitable_flag = 1 if payload.unsuitable else 0
     if payload.unsuitable and record.image_quality_status == "good":
@@ -180,11 +209,16 @@ def set_unsuitable_flag(
 
 @router.delete("/history/{analysis_id}", response_model=DeleteResponse)
 @router.delete("/analyses/{analysis_id}", response_model=DeleteResponse)
-def delete_analysis(analysis_id: int, db: Session = Depends(get_db)):
-    """Delete an analysis record from SQLite along with its local images and PDF report."""
+def delete_analysis(
+    analysis_id: int,
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
+    db: Session = Depends(get_db),
+):
+    """Delete an analysis record strictly for the owning account holder."""
+    owner_uid = _resolve_owner_user_id(authorization, x_user_id)
     record = db.query(AnalysisRecord).filter(AnalysisRecord.id == analysis_id).first()
-    if record is None:
-        raise HTTPException(status_code=404, detail=f"Analysis record #{analysis_id} not found.")
+    record = _assert_record_owner(record, analysis_id, owner_uid)
 
     cleanup_record_files(record)
     db.delete(record)
@@ -204,17 +238,19 @@ def download_analysis_report(
         default="en",
         description="Report language code: en, ta, hi, te, ml, kn, bn, mr, gu, pa, or, as, ur, ks",
     ),
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
     db: Session = Depends(get_db),
 ):
-    """Generate and serve an offline multilingual downloadable PDF report for a saved analysis."""
+    """Generate and serve a downloadable PDF report strictly for the owning account holder."""
+    owner_uid = _resolve_owner_user_id(authorization, x_user_id)
     record = (
         db.query(AnalysisRecord)
         .options(joinedload(AnalysisRecord.prediction_details))
         .filter(AnalysisRecord.id == analysis_id)
         .first()
     )
-    if record is None:
-        raise HTTPException(status_code=404, detail=f"Analysis record #{analysis_id} not found.")
+    record = _assert_record_owner(record, analysis_id, owner_uid)
 
     pdf_path = generate_analysis_pdf(record, lang=lang)
     lang_tag = lang.strip().lower().split("-")[0] if lang else "en"

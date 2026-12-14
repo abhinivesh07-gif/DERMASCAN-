@@ -76,7 +76,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
-    allow_origin_regex=r"https://.*\.(onrender\.com|hf\.space|vercel\.app|netlify\.app)",
+    allow_origin_regex=r"https://.*\.(up\.railway\.app|onrender\.com|hf\.space|vercel\.app|netlify\.app)",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -90,9 +90,8 @@ app.include_router(hybrid.router)
 app.include_router(mlops.router)
 app.include_router(users.router)
 
-# Serve local uploaded images, Grad-CAM maps, and isolated anonymized research storage
+# Zero-Retention Privacy: /uploads is intentionally NOT mounted so user photos are never publicly served.
 settings.ensure_directories()
-app.mount("/uploads", StaticFiles(directory=str(settings.UPLOAD_DIR)), name="uploads")
 app.mount(
     "/research-media",
     StaticFiles(directory=str(settings.RESEARCH_STORAGE_DIR)),

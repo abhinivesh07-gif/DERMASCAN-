@@ -316,7 +316,7 @@ def _send_email_smtp(to_email: str, code: str, purpose: str) -> str:
     err_text = str(last_exc or "Connection failed")
     if "101" in err_text or "unreachable" in err_text.lower() or "timed out" in err_text.lower() or "refused" in err_text.lower():
         raise OtpError(
-            "Outbound SMTP ports (465/587) are blocked on this cloud host. Configure an HTTPS Email Relay (EMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY) on Render to send Email OTPs over Port 443.",
+            "Outbound SMTP ports (465/587) are blocked on this cloud host. Configure an HTTPS Email Relay (EMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY) to send Email OTPs over Port 443.",
             status_code=502,
         )
     raise OtpError(f"Failed to send OTP email via SMTP: {err_text}", status_code=502)

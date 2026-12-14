@@ -433,12 +433,26 @@ export default function ResultsPage({ onHybridChange }) {
               unsuitable={analysis.unsuitable_flag}
             />
           </div>
-          <div className="bg-navy-950 p-4 flex items-center justify-center min-h-[280px]">
-            <img
-              src={getMediaUrl(analysis.image_url)}
-              alt={t('results.uploadedImage')}
-              className="max-h-[340px] w-auto rounded-xl object-contain"
-            />
+          <div className="bg-navy-950 p-6 flex items-center justify-center min-h-[220px]">
+            {analysis.image_url ? (
+              <img
+                src={getMediaUrl(analysis.image_url)}
+                alt={t('results.uploadedImage')}
+                className="max-h-[340px] w-auto rounded-xl object-contain"
+              />
+            ) : (
+              <div className="max-w-xs text-center space-y-2">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <p className="text-xs font-bold text-slate-100">
+                  Zero-Retention Photo Privacy Active
+                </p>
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  Your uploaded photo was processed strictly in memory and immediately discarded. It is never saved to your account or shown to any user.
+                </p>
+              </div>
+            )}
           </div>
           {quality.metrics && Object.keys(quality.metrics).length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-center text-[11px]">
@@ -481,7 +495,7 @@ export default function ResultsPage({ onHybridChange }) {
                 {t('results.explainableAi')}
               </span>
             </div>
-            <div className="bg-navy-950 p-4 flex items-center justify-center min-h-[280px]">
+            <div className="bg-navy-950 p-6 flex items-center justify-center min-h-[220px]">
               {analysis.gradcam_url ? (
                 <img
                   src={getMediaUrl(analysis.gradcam_url)}
@@ -489,7 +503,17 @@ export default function ResultsPage({ onHybridChange }) {
                   className="max-h-[340px] w-auto rounded-xl object-contain"
                 />
               ) : (
-                <p className="text-xs text-slate-300">{t('results.heatmapUnavailable')}</p>
+                <div className="max-w-xs text-center space-y-2">
+                  <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-slate-600/40 bg-slate-800/60 text-teal-400">
+                    <Layers className="h-5 w-5" />
+                  </div>
+                  <p className="text-xs font-bold text-slate-100">
+                    Privacy-Protected Attention Summary
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-slate-400">
+                    Heatmap image files are not stored on disk to protect your skin photo privacy. Spatial focus findings are included in your private report below.
+                  </p>
+                </div>
               )}
             </div>
             <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">

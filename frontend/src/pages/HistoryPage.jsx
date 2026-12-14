@@ -206,12 +206,21 @@ export default function HistoryPage() {
                   });
             return (
               <div key={item.id} className="med-card-hover overflow-hidden flex flex-col">
-                <div className="relative h-44 bg-navy-950 overflow-hidden">
-                  <img
-                    src={getMediaUrl(item.image_url)}
-                    alt={loc.name}
-                    className="h-full w-full object-cover"
-                  />
+                <div className="relative h-44 bg-navy-950 overflow-hidden flex items-center justify-center">
+                  {item.image_url ? (
+                    <img
+                      src={getMediaUrl(item.image_url)}
+                      alt={loc.name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="px-4 text-center space-y-1">
+                      <p className="text-xs font-bold text-slate-200">Photo Not Stored (Private)</p>
+                      <p className="text-[11px] text-slate-400">
+                        Zero-retention privacy — only your private summary is kept.
+                      </p>
+                    </div>
+                  )}
                   <div dir="ltr" className="bidi-isolate absolute top-2.5 start-2.5">
                     <span className="inline-block rounded-lg bg-navy-900/90 px-2 py-1 text-[11px] font-bold text-white shadow-sm">
                       #{item.id} • {item.predicted_category.toUpperCase()}

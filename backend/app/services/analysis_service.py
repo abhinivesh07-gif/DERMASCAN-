@@ -37,10 +37,8 @@ from ml.predict import (
 
 
 def _to_upload_url(file_path: Optional[str]) -> Optional[str]:
-    if not file_path:
-        return None
-    p = Path(file_path)
-    return f"/uploads/{p.name}"
+    # Strict Zero-Retention Photo Privacy: uploaded user photos are never persisted or exposed via URL.
+    return None
 
 
 def _infer_mode_from_version(model_version: Optional[str]) -> str:
@@ -383,31 +381,20 @@ async def process_image_analysis(
     except InvalidImageError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # Save cleaned RGB image & Grad-CAM as compact optimized JPEG (~85% smaller than lossless PNG)
-    unique_id = uuid.uuid4().hex
-    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    image_path = settings.UPLOAD_DIR / f"scan_{unique_id}.jpg"
-    gradcam_path = settings.UPLOAD_DIR / f"gradcam_{unique_id}.jpg"
-    await run_in_threadpool(pil_image.save, image_path, format="JPEG", quality=85, optimize=True)
-
+    # Zero-Retention Photo Privacy: process strictly in memory; NEVER save uploaded user photos
+    # or Grad-CAM image files to disk or persist image paths in the user's account.
     try:
         result = await run_in_threadpool(
             predictor.predict,
             pil_image,
-            gradcam_output_path=gradcam_path,
+            gradcam_output_path=None,
             mode=mode,
         )
     except ValueError as exc:
-        image_path.unlink(missing_ok=True)
-        gradcam_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ModelNotReadyError as exc:
-        image_path.unlink(missing_ok=True)
-        gradcam_path.unlink(missing_ok=True)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        image_path.unlink(missing_ok=True)
-        gradcam_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Inference failed: {exc}") from exc
 
     # Optional Hybrid Multimodal Cloud Vision Refinement (0 MB extra storage, runs only if LLM_API_KEY is set)
@@ -520,9 +507,9 @@ async def process_image_analysis(
 
     record = AnalysisRecord(
         user_id=user.id,
-        image_path=str(image_path),
-        gradcam_path=str(gradcam_path),
-        original_filename=filename[:255],
+        image_path="",
+        gradcam_path="",
+        original_filename="private_ephemeral_scan",
         predicted_category=result["predicted_category"],
         confidence_score=float(result["confidence_score"]),
         analysis_date=datetime.now(timezone.utc),
