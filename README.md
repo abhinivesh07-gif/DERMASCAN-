@@ -1,9 +1,9 @@
 # DermaScan AI — Online 65+ Condition Skin AI, Dark Mode UI & 14-Language Assistant
 
-### 🌐 High-RAM Free Cloud Deployment — ClawCloud Run (`2 GB–4 GB RAM`, No Credit Card)
-> **Primary Free Cloud Host (No Credit Card):** **ClawCloud Run** ([run.claw.cloud](https://run.claw.cloud) — GitHub sign-in, `$5/month` recurring free credits, `2 GB–4 GB RAM` Docker container, public HTTPS URL) paired with **Neon Cloud PostgreSQL** (`sslmode=require`).
+### 🌐 Live High-RAM Cloud Deployment — Railway (`2 GB+` RAM)
+> **Live Railway App URL:** **[https://dermascan-ai-production-acc80431.up.railway.app](https://dermascan-ai-production-acc80431.up.railway.app)**
 >
-> GitHub Actions (`.github/workflows/docker_publish.yml`) automatically builds and publishes **`ghcr.io/abhinivesh07-gif/dermascan-ai:latest`** on every push to `main` so you can deploy a `2 GB+` RAM container on **ClawCloud Run** (no card) or **Oracle Cloud Always Free** (up to `24 GB RAM` with card verification).
+> Deployed from our auto-built public Docker image **`ghcr.io/abhinivesh07-gif/dermascan-ai:latest`** (`.github/workflows/docker_publish.yml`) with **`2 GB+` RAM**, all **3 PyTorch EfficientNet-B0 models** cached simultaneously (`MAX_CACHED_VISION_MODELS=3`), and **Neon Cloud PostgreSQL** (`sslmode=require`).
 
 > **Medical Safety Disclaimer:** *DermaScan AI is an educational and research-grade AI screening tool and is **not** a substitute for professional medical diagnosis or treatment. Predictions may be inaccurate and never represent a confirmed medical diagnosis. Always consult a qualified dermatologist for clinical evaluation.*
 
