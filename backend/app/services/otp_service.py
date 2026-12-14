@@ -26,6 +26,7 @@ import re
 import secrets
 import smtplib
 import socket
+import ssl
 from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy.orm import Session
@@ -140,13 +141,14 @@ def _build_otp_bodies(code: str, purpose: str) -> Tuple[str, str, str]:
     )
     html_body = (
         f"""
-        <div style="font-family:Arial,sans-serif;max-width:460px;margin:auto;padding:24px;border:1px solid #1e293b;border-radius:14px;background:#0b1324;color:#f1f5f9;">
-          <h2 style="color:#38bdf8;margin:0 0 8px;">DermaScan AI Verification</h2>
-          <p style="color:#cbd5e1;font-size:14px;">Enter this 6-digit OTP on DermaScan AI to complete your {purpose}:</p>
-          <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#38bdf8;background:#0f1d36;border:1px solid #1e3a5f;padding:16px;text-align:center;border-radius:10px;margin:16px 0;">
+        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:460px;margin:auto;padding:28px;border:1px solid #27272a;border-radius:12px;background:#111216;color:#f4f4f5;">
+          <p style="font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin:0 0 8px;">DermaScan AI</p>
+          <h2 style="color:#f4f4f5;font-size:20px;font-weight:600;margin:0 0 10px;">Account Verification Code</h2>
+          <p style="color:#a1a1aa;font-size:14px;line-height:1.5;margin:0 0 18px;">Enter this 6-digit verification code to confirm your {purpose}:</p>
+          <div style="font-size:32px;font-weight:700;letter-spacing:10px;color:#ffffff;background:#181a1f;border:1px solid #2e3138;padding:16px;text-align:center;border-radius:8px;margin:0 0 18px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
             {code}
           </div>
-          <p style="color:#94a3b8;font-size:12px;">Valid for {OTP_TTL_SECONDS // 60} minutes. Never share this code with anyone.</p>
+          <p style="color:#71717a;font-size:12px;margin:0;">This code expires in {OTP_TTL_SECONDS // 60} minutes. Never share it with anyone.</p>
         </div>
         """.strip()
     )
@@ -242,10 +244,10 @@ def _send_email_smtp(to_email: str, code: str, purpose: str) -> str:
     brevo_key = _env("BREVO_API_KEY")
     resend_key = _env("RESEND_API_KEY")
 
-    smtp_host = _env("SMTP_HOST")
+    smtp_host = _env("SMTP_HOST").strip()
     smtp_port = int(_env("SMTP_PORT", "587") or "587")
-    smtp_user = _env("SMTP_USER")
-    smtp_password = _env("SMTP_PASSWORD")
+    smtp_user = _env("SMTP_USER").strip()
+    smtp_password = _env("SMTP_PASSWORD").strip().strip('"').strip("'")
     if "gmail.com" in smtp_host.lower():
         smtp_password = smtp_password.replace(" ", "")
     smtp_from = _env("SMTP_FROM_EMAIL") or smtp_user or "noreply@dermascan.ai"
@@ -272,23 +274,33 @@ def _send_email_smtp(to_email: str, code: str, purpose: str) -> str:
     msg.set_content(text_body)
     msg.add_alternative(html_body, subtype="html")
 
-    # 2. Try IPv4-first SMTP with TLS/SSL fallback
-    target_ip = _resolve_ipv4_host(smtp_host, smtp_port)
+    # 2. Connect using the real DNS hostname with verified SSL context so SNI / TLS
+    # certificate validation always succeeds (avoiding raw-IP TLS hostname mismatch).
+    # Automatically tries configured mode first, then falls back between 587 STARTTLS and 465 SSL.
+    tls_context = ssl.create_default_context()
     last_exc: Optional[Exception] = None
-    attempts = [(target_ip, smtp_port, use_ssl), (smtp_host, smtp_port, use_ssl)]
-    if smtp_port == 587 and not use_ssl:
-        attempts.append((target_ip, 465, True))
+    attempts = []
+    if smtp_port == 465 or use_ssl:
+        attempts.append((smtp_host, 465 if smtp_port == 587 else smtp_port, True))
+        attempts.append((smtp_host, 587, False))
+    else:
+        attempts.append((smtp_host, smtp_port, False))
+        attempts.append((smtp_host, 465, True))
 
     for host_addr, port_num, ssl_mode in attempts:
         try:
             if ssl_mode:
-                with smtplib.SMTP_SSL(host_addr, port_num, timeout=12) as server:
+                with smtplib.SMTP_SSL(host_addr, port_num, timeout=15, context=tls_context) as server:
+                    server.ehlo()
                     server.login(smtp_user, smtp_password)
                     server.send_message(msg)
             else:
-                with smtplib.SMTP(host_addr, port_num, timeout=12) as server:
+                with smtplib.SMTP(host_addr, port_num, timeout=15) as server:
                     server.ehlo()
-                    server.starttls()
+                    try:
+                        server.starttls(context=tls_context)
+                    except TypeError:
+                        server.starttls()
                     server.ehlo()
                     server.login(smtp_user, smtp_password)
                     server.send_message(msg)
@@ -302,9 +314,9 @@ def _send_email_smtp(to_email: str, code: str, purpose: str) -> str:
             last_exc = exc
 
     err_text = str(last_exc or "Connection failed")
-    if "101" in err_text or "unreachable" in err_text.lower() or "timed out" in err_text.lower():
+    if "101" in err_text or "unreachable" in err_text.lower() or "timed out" in err_text.lower() or "refused" in err_text.lower():
         raise OtpError(
-            "Outbound SMTP ports (465/587) are blocked on this free cloud host. Configure an HTTPS Email Relay (EMAIL_WEBHOOK_URL or BREVO_API_KEY) to send Email OTPs.",
+            "Outbound SMTP ports (465/587) are blocked on this cloud host. Configure an HTTPS Email Relay (EMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY) on Render to send Email OTPs over Port 443.",
             status_code=502,
         )
     raise OtpError(f"Failed to send OTP email via SMTP: {err_text}", status_code=502)

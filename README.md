@@ -14,6 +14,14 @@
 
 ## What's New (Latest Updates)
 
+- **Login-First Gate & Verification Consent → OTP Confirmation Flow (`frontend/src/App.jsx`, `frontend/src/pages/AuthPage.tsx`):**
+  - Unauthenticated visitors are now routed directly to `/auth` so users sign in first before accessing the scanner, dashboard, or clinical tools.
+  - Immediately after signing in or registering, the app displays the user's live verification status (**Verified** / **Not Verified**) and asks whether they agree to verify via Email OTP. Agreeing sends a 6-digit code and opens the OTP confirmation screen; declining lets them proceed as unverified with the option to verify anytime.
+- **Fixed SMTP TLS Verification & Free Cloud HTTPS Email Relay (`backend/app/services/otp_service.py`, `docs/google_apps_script_email_relay.gs`):**
+  - Fixed SMTP TLS hostname/SNI verification (`ssl.create_default_context()`) and automatic `587` STARTTLS ↔ `465` SSL fallback, plus Gmail App Password whitespace normalization.
+  - Added a ready-to-deploy Google Apps Script HTTPS Port 443 email relay (`docs/google_apps_script_email_relay.gs`) for free cloud hosts (like Render Free Tier) that block outbound SMTP ports `465`/`587`.
+- **Refined Obsidian Clinical Dark Theme (`frontend/src/index.css`):**
+  - Replaced glowing neon-blue gradients and radial blobs with a restrained, editorial matte-obsidian dark workstation aesthetic (`#09090B` canvas, `#111215` matte cards, crisp `1px` neutral hairline borders, zinc typography, and disciplined clinical teal accents).
 - **HTTPS Port 443 Email OTP Relay + IPv4 SMTP (`backend/app/services/otp_service.py`):** Added multi-transport Email OTP delivery supporting **HTTPS Port 443** relays (`EMAIL_WEBHOOK_URL` e.g. Google Apps Script Gmail relay, `BREVO_API_KEY`, `RESEND_API_KEY`) for free cloud hosts that block outbound SMTP ports (`465`/`587`), while preserving IPv4-first SMTP (`587` STARTTLS -> `465` SSL) for local runs.
 - **Image-Specific Dynamic Analysis & Hybrid Multimodal Vision (`backend/ml/vision_hybrid.py`, `backend/ml/predict.py`, `backend/app/services/analysis_service.py`, `frontend/src/pages/ResultsPage.jsx`):**
   - Added 2-view horizontal-flip Test-Time Augmentation (TTA), tightened clinical uncertainty thresholds so weak `~30%` split predictions aren't mislabeled as diseases, and added per-image spatial **Grad-CAM focus coordinates** into `general_observations`.

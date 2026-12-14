@@ -287,65 +287,62 @@
 }
 
 /* ==========================================================================
-   REALISTIC LUXURY MEDICAL DARK MODE (Default Theme, toggleable via header)
-   Deep midnight sapphire canvas, luminous glass hairline cards, high-contrast
-   soft-white typography, glowing medical cyan accents, zero visual glare.
+   PROFESSIONAL CLINICAL DARK THEME (Neutral Obsidian / Graphite Workstation)
+   Restrained neutral charcoal surfaces, crisp 1px architectural hairlines,
+   high-contrast zinc typography, and disciplined clinical teal accents.
    ========================================================================== */
 html.dark {
   color-scheme: dark;
 }
 
 html.dark body {
-  background-color: #060b16;
-  color: #e2e8f0;
+  background-color: #09090b;
+  color: #e4e4e7;
 }
 
 html.dark .app-shell-bg {
-  background:
-    radial-gradient(ellipse 85% 42% at 50% -12%, rgba(14, 165, 233, 0.17), transparent 68%),
-    radial-gradient(ellipse 55% 35% at 88% 18%, rgba(6, 182, 212, 0.09), transparent 60%),
-    radial-gradient(ellipse 45% 35% at 10% 80%, rgba(59, 130, 246, 0.07), transparent 60%),
-    #060b16;
+  background-color: #09090b;
+  background-image: none;
 }
 
 html.dark .app-header,
 html.dark header {
-  background-color: rgba(8, 14, 28, 0.84) !important;
-  border-color: rgba(148, 163, 184, 0.14) !important;
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+  background-color: rgba(9, 9, 11, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: none;
 }
 
 html.dark footer {
-  background-color: rgba(8, 14, 28, 0.92) !important;
-  border-color: rgba(148, 163, 184, 0.14) !important;
+  background-color: #09090b !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
 html.dark .glass-panel {
-  background: rgba(13, 22, 41, 0.78);
-  border-color: rgba(148, 163, 184, 0.16);
+  background: rgba(17, 18, 21, 0.86);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Elevated obsidian glass cards */
+/* Matte graphite cards with crisp 1px architectural borders */
 html.dark .med-card,
 html.dark .med-card-hover,
 html.dark .bg-white,
 html.dark .bg-white\/95,
 html.dark .bg-white\/90,
 html.dark .bg-white\/80 {
-  background-color: #0d1629 !important;
-  border-color: rgba(148, 163, 184, 0.15) !important;
+  background-color: #111215 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 12px 32px -10px rgba(0, 0, 0, 0.55);
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 8px 24px -16px rgba(0, 0, 0, 0.65);
 }
 
 html.dark .med-card-hover:hover {
-  border-color: rgba(56, 189, 248, 0.36) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 16px 36px -10px rgba(14, 165, 233, 0.2);
+    0 2px 6px rgba(0, 0, 0, 0.45),
+    0 12px 28px -14px rgba(0, 0, 0, 0.75);
 }
 
 /* Nested / inset card panels */
@@ -353,12 +350,12 @@ html.dark .bg-slate-50,
 html.dark .bg-slate-50\/60,
 html.dark .bg-slate-50\/70,
 html.dark .bg-slate-50\/80 {
-  background-color: #111d36 !important;
+  background-color: #16171b !important;
 }
 
 html.dark .bg-slate-100,
 html.dark .bg-slate-200 {
-  background-color: #162442 !important;
+  background-color: #1c1e24 !important;
 }
 
 html.dark .bg-medical-50,
@@ -368,35 +365,35 @@ html.dark .bg-medical-50\/70,
 html.dark .bg-medical-50\/60,
 html.dark .bg-medical-50\/50,
 html.dark .bg-medical-50\/40 {
-  background-color: rgba(14, 165, 233, 0.13) !important;
+  background-color: rgba(20, 184, 166, 0.08) !important;
 }
 
 html.dark .bg-medical-100,
 html.dark .bg-medical-100\/75 {
-  background-color: rgba(14, 165, 233, 0.22) !important;
+  background-color: rgba(20, 184, 166, 0.14) !important;
 }
 
 html.dark .bg-navy-50,
 html.dark .bg-navy-100 {
-  background-color: #16294a !important;
-  border-color: rgba(56, 189, 248, 0.25) !important;
+  background-color: #18191e !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
 }
 
 html.dark .bg-cyan-50,
 html.dark .bg-cyan-50\/90,
 html.dark .bg-sky-50 {
-  background-color: rgba(6, 182, 212, 0.14) !important;
+  background-color: rgba(20, 184, 166, 0.08) !important;
 }
 
-/* Semantic status surfaces in dark mode */
+/* Understated clinical status surfaces in dark mode */
 html.dark .bg-emerald-50,
 html.dark .bg-emerald-50\/40,
 html.dark .bg-emerald-50\/95 {
-  background-color: rgba(16, 185, 129, 0.13) !important;
+  background-color: rgba(16, 185, 129, 0.09) !important;
 }
 
 html.dark .bg-emerald-100 {
-  background-color: rgba(16, 185, 129, 0.22) !important;
+  background-color: rgba(16, 185, 129, 0.15) !important;
 }
 
 html.dark .bg-amber-50,
@@ -405,215 +402,221 @@ html.dark .bg-amber-50\/70,
 html.dark .bg-amber-50\/80,
 html.dark .bg-amber-50\/90,
 html.dark .bg-amber-50\/95 {
-  background-color: rgba(245, 158, 11, 0.13) !important;
+  background-color: rgba(245, 158, 11, 0.09) !important;
 }
 
 html.dark .bg-amber-100,
 html.dark .bg-amber-200\/70 {
-  background-color: rgba(245, 158, 11, 0.22) !important;
+  background-color: rgba(245, 158, 11, 0.15) !important;
 }
 
 html.dark .bg-red-50,
 html.dark .bg-red-50\/90,
 html.dark .bg-red-50\/95 {
-  background-color: rgba(239, 68, 68, 0.14) !important;
+  background-color: rgba(239, 68, 68, 0.09) !important;
 }
 
 html.dark .bg-red-100 {
-  background-color: rgba(239, 68, 68, 0.22) !important;
+  background-color: rgba(239, 68, 68, 0.15) !important;
 }
 
-/* Borders */
+/* Crisp neutral borders */
 html.dark .border-slate-100,
 html.dark .border-slate-200,
 html.dark .border-slate-200\/80,
 html.dark .border-slate-200\/85,
 html.dark .border-slate-200\/90,
 html.dark .border-slate-300 {
-  border-color: rgba(148, 163, 184, 0.17) !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
 }
 
 html.dark .border-medical-200,
 html.dark .border-medical-300 {
-  border-color: rgba(56, 189, 248, 0.3) !important;
+  border-color: rgba(20, 184, 166, 0.25) !important;
 }
 
 html.dark .border-emerald-200,
 html.dark .border-emerald-300 {
-  border-color: rgba(52, 211, 153, 0.32) !important;
+  border-color: rgba(16, 185, 129, 0.26) !important;
 }
 
 html.dark .border-amber-200,
 html.dark .border-amber-200\/80,
 html.dark .border-amber-300,
 html.dark .border-amber-300\/90 {
-  border-color: rgba(251, 191, 36, 0.34) !important;
+  border-color: rgba(245, 158, 11, 0.28) !important;
 }
 
 html.dark .border-red-200,
 html.dark .border-red-300 {
-  border-color: rgba(248, 113, 113, 0.34) !important;
+  border-color: rgba(239, 68, 68, 0.28) !important;
 }
 
-/* Crisp, readable dark-mode typography */
+/* Crisp zinc typographic hierarchy */
 html.dark .text-navy-900,
 html.dark .text-navy-900\/90,
 html.dark .text-navy-800,
 html.dark .text-navy-800\/90,
 html.dark .text-slate-900,
 html.dark .text-slate-800 {
-  color: #f1f5f9 !important;
+  color: #f4f4f5 !important;
 }
 
 html.dark .text-slate-700,
 html.dark .text-slate-600 {
-  color: #cbd5e1 !important;
+  color: #a1a1aa !important;
 }
 
 html.dark .text-slate-500 {
-  color: #94a3b8 !important;
+  color: #71717a !important;
 }
 
 html.dark .text-medical-700,
 html.dark .text-medical-800,
 html.dark .text-medical-600 {
-  color: #38bdf8 !important;
+  color: #2dd4bf !important;
 }
 
 html.dark .text-emerald-700,
 html.dark .text-emerald-800,
 html.dark .text-emerald-900,
 html.dark .text-emerald-950 {
-  color: #6ee7b7 !important;
+  color: #34d399 !important;
 }
 
 html.dark .text-amber-800,
 html.dark .text-amber-900,
 html.dark .text-amber-950,
 html.dark .text-amber-950\/90 {
-  color: #fde68a !important;
+  color: #fbbf24 !important;
 }
 
 html.dark .text-red-700,
 html.dark .text-red-800,
 html.dark .text-red-900,
 html.dark .text-red-950 {
-  color: #fca5a5 !important;
+  color: #f87171 !important;
 }
 
-/* Radiant primary action buttons & active nav pills in dark mode */
+/* Architectural matte primary & clinical action buttons (zero neon gradients) */
 html.dark .btn-primary,
 html.dark button.bg-navy-900,
 html.dark a.bg-navy-900,
 html.dark .header-nav-link.bg-navy-900 {
-  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 55%, #06b6d4 100%) !important;
-  color: #ffffff !important;
-  border-color: rgba(56, 189, 248, 0.45) !important;
-  box-shadow: 0 4px 18px rgba(14, 165, 233, 0.28);
+  background: #f4f4f5 !important;
+  color: #09090b !important;
+  border-color: #f4f4f5 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 html.dark .btn-primary:hover,
 html.dark button.bg-navy-900:hover,
 html.dark a.bg-navy-900:hover {
-  filter: brightness(1.08);
+  background: #ffffff !important;
+  filter: none;
 }
 
 html.dark .btn-medical {
-  background: linear-gradient(135deg, #0369a1 0%, #0284c7 55%, #0891b2 100%) !important;
+  background: #0d9488 !important;
   color: #ffffff !important;
-  box-shadow: 0 4px 16px rgba(2, 132, 199, 0.3);
+  border-color: #0d9488 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+html.dark .btn-medical:hover {
+  background: #0f766e !important;
 }
 
 html.dark .btn-secondary {
-  background-color: #13203b !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #e2e8f0 !important;
+  background-color: #18191e !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #e4e4e7 !important;
 }
 
 html.dark .btn-secondary:hover {
-  background-color: #1a2d52 !important;
-  border-color: rgba(56, 189, 248, 0.45) !important;
+  background-color: #22242c !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
   color: #ffffff !important;
 }
 
 html.dark .btn-danger {
-  background-color: rgba(239, 68, 68, 0.16) !important;
-  border-color: rgba(248, 113, 113, 0.38) !important;
-  color: #fca5a5 !important;
+  background-color: rgba(239, 68, 68, 0.12) !important;
+  border-color: rgba(239, 68, 68, 0.28) !important;
+  color: #f87171 !important;
 }
 
 html.dark .btn-danger:hover {
-  background-color: rgba(239, 68, 68, 0.26) !important;
+  background-color: rgba(239, 68, 68, 0.2) !important;
 }
 
 /* Hover states on dark lists/buttons */
 html.dark .hover\:bg-medical-50:hover,
 html.dark .hover\:bg-slate-100:hover,
 html.dark .hover\:bg-white:hover {
-  background-color: #18294a !important;
+  background-color: #1e2027 !important;
 }
 
-/* Form controls in dark mode */
+/* Clean matte form controls in dark mode */
 html.dark input,
 html.dark select,
 html.dark textarea {
-  background-color: #081021 !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #f1f5f9 !important;
+  background-color: #0c0d10 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #f4f4f5 !important;
 }
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #64748b !important;
+  color: #52525b !important;
 }
 
 html.dark input:focus,
 html.dark select:focus,
 html.dark textarea:focus {
-  border-color: #38bdf8 !important;
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2) !important;
+  border-color: #14b8a6 !important;
+  box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.18) !important;
 }
 
 html.dark option {
-  background-color: #0d1629;
-  color: #f1f5f9;
+  background-color: #111215;
+  color: #f4f4f5;
 }
 
-/* Hero gradient panel in dark mode */
+/* Hero dark panel override */
 html.dark .from-navy-950 {
-  --tw-gradient-from: #060e1f var(--tw-gradient-from-position);
+  --tw-gradient-from: #111215 var(--tw-gradient-from-position);
 }
 
 /* Recharts dark-mode readability */
 html.dark .recharts-cartesian-axis-tick-value {
-  fill: #94a3b8 !important;
+  fill: #a1a1aa !important;
 }
 
 html.dark .recharts-cartesian-grid line {
-  stroke: rgba(148, 163, 184, 0.14) !important;
+  stroke: rgba(255, 255, 255, 0.08) !important;
 }
 
 html.dark .recharts-default-tooltip {
-  background-color: #0d1629 !important;
-  border-color: rgba(56, 189, 248, 0.35) !important;
-  color: #f1f5f9 !important;
-  border-radius: 12px !important;
+  background-color: #111215 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f4f4f5 !important;
+  border-radius: 10px !important;
 }
 
-/* Subtle dark scrollbars */
+/* Minimal neutral dark scrollbars */
 html.dark ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 html.dark ::-webkit-scrollbar-track {
-  background: #081021;
+  background: #09090b;
 }
 html.dark ::-webkit-scrollbar-thumb {
-  background: #233554;
+  background: #27272a;
   border-radius: 9999px;
 }
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #38bdf8;
+  background: #3f3f46;
 }
 
 @media print {
@@ -692,8 +695,8 @@ a[href],
 html.dark .touch-ripple-wave {
   background: radial-gradient(
     circle,
-    rgba(125, 211, 252, 0.42) 0%,
-    rgba(56, 189, 248, 0.18) 50%,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.06) 50%,
     transparent 74%
   );
 }
@@ -701,7 +704,7 @@ html.dark .touch-ripple-wave {
 @keyframes touchRippleExpand {
   0% {
     transform: scale(0);
-    opacity: 0.58;
+    opacity: 0.45;
   }
   100% {
     transform: scale(1.15);
@@ -722,24 +725,24 @@ html[data-scrolled="true"] .app-header {
 }
 
 html.dark[data-scrolled="true"] .app-header {
-  background-color: rgba(6, 11, 22, 0.92) !important;
-  border-color: rgba(56, 189, 248, 0.22) !important;
-  box-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(56, 189, 248, 0.12);
+  background-color: rgba(9, 9, 11, 0.94) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.7);
 }
 
-/* Subtle cursor-tracking specular glass sheen on interactive dark cards */
+/* Subtle architectural surface lift on interactive dark cards */
 .med-card-hover {
   position: relative;
   overflow: hidden;
   transition:
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 220ms ease,
-    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .med-card-hover:hover {
-    transform: translateY(-2px);
+    transform: translateY(-1px);
   }
 
   html.dark .med-card-hover::after {
@@ -748,10 +751,10 @@ html.dark[data-scrolled="true"] .app-header {
     inset: 0;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 280ms ease;
+    transition: opacity 260ms ease;
     background: radial-gradient(
-      300px circle at var(--mx, 50%) var(--my, 50%),
-      rgba(56, 189, 248, 0.11),
+      280px circle at var(--mx, 50%) var(--my, 50%),
+      rgba(255, 255, 255, 0.03),
       transparent 65%
     );
   }
@@ -763,45 +766,36 @@ html.dark[data-scrolled="true"] .app-header {
 
 /* Dark mode styling for native-feel Mobile Touch Bottom Dock */
 html.dark .mobile-touch-dock {
-  background-color: rgba(8, 14, 28, 0.9) !important;
-  border-color: rgba(148, 163, 184, 0.18) !important;
-  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45);
+  background-color: rgba(9, 9, 11, 0.94) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
 }
 
 /* ==========================================================================
-   CINEMATIC BIOMETRIC PAGE OPENING VISUAL (Light & Dark Adaptive Glass)
+   PAGE OPENING TRANSITION (Clean Matte Glass — Light & Dark Adaptive)
    ========================================================================== */
 .page-opening-curtain {
-  background:
-    radial-gradient(ellipse 70% 50% at 50% 42%, rgba(14, 165, 233, 0.14), transparent 70%),
-    rgba(244, 248, 252, 0.92);
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  background: rgba(244, 248, 252, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 html.dark .page-opening-curtain {
-  background:
-    radial-gradient(ellipse 70% 50% at 50% 42%, rgba(14, 165, 233, 0.2), transparent 68%),
-    radial-gradient(ellipse 50% 40% at 50% 55%, rgba(6, 182, 212, 0.12), transparent 70%),
-    rgba(6, 11, 22, 0.91);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  background: rgba(9, 9, 11, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .page-opening-medallion {
-  background: linear-gradient(145deg, #ffffff 0%, #e0f2fe 100%);
-  border: 1px solid rgba(14, 165, 233, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    0 18px 40px -10px rgba(14, 165, 233, 0.25);
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.16);
 }
 
 html.dark .page-opening-medallion {
-  background: linear-gradient(145deg, #0d1c38 0%, #071022 100%);
-  border: 1px solid rgba(56, 189, 248, 0.34);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 20px 50px -10px rgba(6, 182, 212, 0.38);
+  background: #141519;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.75);
 }
 
 .page-opening-title {
@@ -809,8 +803,8 @@ html.dark .page-opening-medallion {
 }
 
 html.dark .page-opening-title {
-  color: #f8fafc;
-  text-shadow: 0 2px 20px rgba(56, 189, 248, 0.25);
+  color: #f4f4f5;
+  text-shadow: none;
 }
 
 .page-opening-subtitle {
@@ -818,7 +812,7 @@ html.dark .page-opening-title {
 }
 
 html.dark .page-opening-subtitle {
-  color: #94a3b8;
+  color: #a1a1aa;
 }
 
 /* Respect user reduced-motion preference cleanly */

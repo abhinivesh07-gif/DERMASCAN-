@@ -22,6 +22,8 @@ function AnimatedRoutes({
   isBrowserOnline,
   pendingSyncCount,
   currentUser,
+  isAuthenticated,
+  authChecked,
   hybridStatus,
   refreshHybridStatus,
   setCurrentUser,
@@ -71,6 +73,17 @@ function AnimatedRoutes({
     };
   }, [location]);
 
+  if (!authChecked) {
+    return (
+      <div className="med-card mx-auto max-w-md p-10 text-center text-sm font-medium text-slate-500">
+        Checking session…
+      </div>
+    );
+  }
+
+  const requireAuth = (element) =>
+    isAuthenticated ? element : <Navigate to="/auth" replace />;
+
   return (
     <>
       <PageOpeningCurtain
@@ -80,29 +93,28 @@ function AnimatedRoutes({
 
       <motion.div
         key={displayedLocation.pathname}
-        initial={{ opacity: 0, y: 22, scale: 0.985 }}
+        initial={{ opacity: 0, y: 14 }}
         animate={{
           opacity: curtainState.visible ? 0.25 : 1,
-          y: curtainState.visible ? 12 : 0,
-          scale: curtainState.visible ? 0.99 : 1,
+          y: curtainState.visible ? 8 : 0,
         }}
-        transition={{ duration: 0.58, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
         className="will-change-transform"
       >
         <Routes location={displayedLocation}>
           <Route
             path="/"
-            element={
+            element={requireAuth(
               <HomePage
                 health={health}
                 isBrowserOnline={isBrowserOnline}
                 pendingSyncCount={pendingSyncCount}
               />
-            }
+            )}
           />
           <Route
             path="/dashboard"
-            element={
+            element={requireAuth(
               <DashboardPage
                 health={health}
                 currentUser={currentUser}
@@ -110,17 +122,17 @@ function AnimatedRoutes({
                 hybridStatus={hybridStatus}
                 onHybridChange={refreshHybridStatus}
               />
-            }
+            )}
           />
-          <Route path="/analyze" element={<AnalyzePage health={health} />} />
-          <Route path="/knowledge" element={<KnowledgePage />} />
+          <Route path="/analyze" element={requireAuth(<AnalyzePage health={health} />)} />
+          <Route path="/knowledge" element={requireAuth(<KnowledgePage />)} />
           <Route
             path="/results/:id"
-            element={<ResultsPage onHybridChange={refreshHybridStatus} />}
+            element={requireAuth(<ResultsPage onHybridChange={refreshHybridStatus} />)}
           />
-          <Route path="/history" element={<HistoryPage />} />
-          <Route path="/assistant" element={<AssistantPage />} />
-          <Route path="/mlops" element={<MlopsPage />} />
+          <Route path="/history" element={requireAuth(<HistoryPage />)} />
+          <Route path="/assistant" element={requireAuth(<AssistantPage />)} />
+          <Route path="/mlops" element={requireAuth(<MlopsPage />)} />
           <Route
             path="/auth"
             element={
@@ -130,8 +142,8 @@ function AnimatedRoutes({
               />
             }
           />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="/about" element={requireAuth(<AboutPage />)} />
+          <Route path="*" element={<Navigate to={isAuthenticated ? '/' : '/auth'} replace />} />
         </Routes>
       </motion.div>
     </>
@@ -142,6 +154,7 @@ export default function App() {
   const [health, setHealth] = useState(null);
   const [hybridStatus, setHybridStatus] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [isBrowserOnline, setIsBrowserOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -174,10 +187,17 @@ export default function App() {
 
     const loadUser = async () => {
       try {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('dermascan_token') : null;
+        if (!token) {
+          if (active) setCurrentUser(null);
+          return;
+        }
         const user = await authMe();
         if (active) setCurrentUser(user);
       } catch {
         if (active) setCurrentUser(null);
+      } finally {
+        if (active) setAuthChecked(true);
       }
     };
 
@@ -202,6 +222,10 @@ export default function App() {
   }, [refreshHybridStatus]);
 
   const pendingSyncCount = hybridStatus?.pending_sync_count || 0;
+  const isAuthenticated =
+    Boolean(typeof window !== 'undefined' && localStorage.getItem('dermascan_token')) &&
+    Boolean(currentUser) &&
+    currentUser.username !== 'local_user';
 
   return (
     <BrowserRouter>
@@ -210,7 +234,7 @@ export default function App() {
           health={health}
           isBrowserOnline={isBrowserOnline}
           pendingSyncCount={pendingSyncCount}
-          currentUser={currentUser}
+          currentUser={isAuthenticated ? currentUser : null}
         >
           <Suspense
             fallback={
@@ -224,6 +248,8 @@ export default function App() {
               isBrowserOnline={isBrowserOnline}
               pendingSyncCount={pendingSyncCount}
               currentUser={currentUser}
+              isAuthenticated={isAuthenticated}
+              authChecked={authChecked}
               hybridStatus={hybridStatus}
               refreshHybridStatus={refreshHybridStatus}
               setCurrentUser={setCurrentUser}

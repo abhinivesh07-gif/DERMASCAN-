@@ -84,14 +84,21 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
 
+  // Post-login verification consent -> OTP confirmation state
+  const [pendingVerifyUser, setPendingVerifyUser] = useState<AuthUser | null>(null);
+  const [verifyStage, setVerifyStage] = useState<'none' | 'consent' | 'otp'>('none');
+
   // Email OTP state
-  const [otpPurpose, setOtpPurpose] = useState<OtpPurpose>('login');
+  const [otpPurpose, setOtpPurpose] = useState<OtpPurpose>('verify');
   const [otpDestination, setOtpDestination] = useState('');
   const [otpUsername, setOtpUsername] = useState('');
   const [otpStep, setOtpStep] = useState<'request' | 'verify'>('request');
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [otpMaskedDest, setOtpMaskedDest] = useState('');
-  const [otpConfig, setOtpConfig] = useState<{ email_smtp_configured?: boolean } | null>(null);
+  const [otpConfig, setOtpConfig] = useState<{
+    email_smtp_configured?: boolean;
+    email_delivery_mode?: string;
+  } | null>(null);
   const [otpExpiresIn, setOtpExpiresIn] = useState<number>(0);
   const [otpCooldown, setOtpCooldown] = useState<number>(0);
   const otpInputsRef = useRef<Array<HTMLInputElement | null>>([]);
@@ -159,7 +166,10 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     try {
       const session = await authLogin({ username, password });
       onUserChange(session.user);
-      navigate('/dashboard');
+      setPendingVerifyUser(session.user);
+      setOtpPurpose('verify');
+      setOtpDestination(session.user.email || '');
+      setVerifyStage('consent');
     } catch (err: any) {
       setError(err.message || 'Login failed.');
     } finally {
@@ -175,12 +185,51 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     try {
       const session = await authRegister({ username, email, password });
       onUserChange(session.user);
-      navigate('/dashboard');
+      setPendingVerifyUser(session.user);
+      setOtpPurpose('verify');
+      setOtpDestination(session.user.email || '');
+      setVerifyStage('consent');
     } catch (err: any) {
       setError(err.message || 'Registration failed.');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleAgreeToVerify = async () => {
+    const dest = (pendingVerifyUser?.email || currentUser?.email || otpDestination || '').trim();
+    if (!dest) {
+      setError('No email address is linked to this account.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await sendAuthOtp({ destination: dest, purpose: 'verify' });
+      setOtpPurpose('verify');
+      setOtpDestination(res.destination || dest);
+      setOtpMaskedDest(res.masked_destination || dest);
+      setOtpExpiresIn(res.expires_in_seconds || 300);
+      setOtpCooldown(res.cooldown_seconds || 20);
+      setOtpDigits(['', '', '', '', '', '']);
+      setOtpStep('verify');
+      setVerifyStage('otp');
+      setNotice(res.message || 'A 6-digit OTP has been sent to your email inbox.');
+      window.setTimeout(() => otpInputsRef.current[0]?.focus(), 80);
+    } catch (err: any) {
+      setError(err.message || 'Failed to send Email OTP.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSkipVerification = () => {
+    setPendingVerifyUser(null);
+    setVerifyStage('none');
+    setError('');
+    setNotice('');
+    navigate('/dashboard');
   };
 
   const handleSendOtp = async (e?: React.FormEvent) => {
@@ -265,12 +314,11 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
       });
       onUserChange(res.user);
       setNotice(res.message || 'Email verified successfully!');
-      if (otpPurpose === 'verify') {
-        setOtpStep('request');
-        setOtpDigits(['', '', '', '', '', '']);
-      } else {
-        navigate('/dashboard');
-      }
+      setPendingVerifyUser(null);
+      setVerifyStage('none');
+      setOtpStep('request');
+      setOtpDigits(['', '', '', '', '', '']);
+      navigate('/dashboard');
     } catch (err: any) {
       setError(err.message || 'OTP verification failed.');
     } finally {
@@ -446,7 +494,182 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
         <p className="text-sm text-slate-600">{t('auth.subtitle')}</p>
       </div>
 
-      {isCustomAuthenticated && currentUser && (
+      {/* Post-Login Verification Consent & OTP Confirmation Flow */}
+      {verifyStage !== 'none' && pendingVerifyUser && (
+        <Card data-testid="verification-consent-card" className="border-slate-200">
+          <CardHeader className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-navy-900">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <CardTitle className="text-base truncate">
+                    {verifyStage === 'consent'
+                      ? 'Account Verification Choice'
+                      : 'Enter 6-Digit Email OTP'}
+                  </CardTitle>
+                  <CardDescription className="truncate">
+                    Signed in as <strong>{pendingVerifyUser.username}</strong> ({pendingVerifyUser.email})
+                  </CardDescription>
+                </div>
+              </div>
+              {pendingVerifyUser.email_verified ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+                  <BadgeCheck className="h-3.5 w-3.5" />
+                  Verified
+                </span>
+              ) : (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900">
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  Not Verified
+                </span>
+              )}
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            {error && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-600" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {notice && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
+                <span>{notice}</span>
+              </div>
+            )}
+
+            {verifyStage === 'consent' ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-1.5 text-xs text-slate-600">
+                  <p className="font-bold text-navy-900 text-sm">
+                    {pendingVerifyUser.email_verified
+                      ? 'Your email is already verified. Would you like to re-verify via OTP now?'
+                      : 'Do you agree to verify your account via Email OTP?'}
+                  </p>
+                  <p className="leading-relaxed">
+                    If you agree, we will send a 6-digit verification code to{' '}
+                    <strong className="text-navy-900">{pendingVerifyUser.email}</strong> and show the OTP confirmation screen. Otherwise, you can continue to DermaScan AI without verifying right now.
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                  <Button
+                    type="button"
+                    variant="medical"
+                    className="w-full"
+                    disabled={loading}
+                    onClick={handleAgreeToVerify}
+                  >
+                    <Mail className="h-4 w-4" />
+                    {loading
+                      ? 'Sending 6-Digit Email OTP…'
+                      : 'Yes, I Agree — Send Email OTP'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full"
+                    disabled={loading}
+                    onClick={handleSkipVerification}
+                  >
+                    {pendingVerifyUser.email_verified
+                      ? 'Continue to Dashboard'
+                      : 'No, Continue Without Verifying'}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleVerifyOtp} className="space-y-4">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                  <span className="text-slate-600 truncate">
+                    Code sent to <strong className="text-navy-900">{otpMaskedDest}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVerifyStage('consent');
+                      setError('');
+                    }}
+                    className="shrink-0 font-bold text-medical-600 hover:text-medical-700"
+                  >
+                    Back
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label className="font-bold text-navy-900">Enter 6-Digit Confirmation Code</label>
+                    <span
+                      className={`font-mono text-[11px] font-bold ${
+                        otpExpiresIn > 30 ? 'text-slate-600' : 'text-red-600'
+                      }`}
+                    >
+                      {otpExpiresIn > 0
+                        ? `Expires in ${formatCountdown(otpExpiresIn)}`
+                        : 'OTP Expired'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-6 gap-2" dir="ltr">
+                    {otpDigits.map((digit, idx) => (
+                      <input
+                        key={idx}
+                        ref={(el) => {
+                          otpInputsRef.current[idx] = el;
+                        }}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                        maxLength={6}
+                        value={digit}
+                        onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+                        onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                        aria-label={`OTP digit ${idx + 1}`}
+                        className="h-12 w-full rounded-xl border border-slate-300 bg-white text-center font-mono text-lg font-extrabold text-navy-900 focus:border-medical-500 focus:ring-2 focus:ring-medical-200 focus:outline-none"
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <Button
+                  type="submit"
+                  variant="medical"
+                  className="w-full"
+                  disabled={loading || otpDigits.join('').length !== 6}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {loading ? 'Confirming OTP…' : 'Confirm OTP & Enter App'}
+                </Button>
+
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <button
+                    type="button"
+                    onClick={handleSkipVerification}
+                    className="font-semibold text-slate-500 hover:text-navy-900"
+                  >
+                    Skip for now
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading || otpCooldown > 0}
+                    onClick={handleAgreeToVerify}
+                    className="inline-flex items-center gap-1 font-bold text-medical-600 hover:text-medical-700 disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {otpCooldown > 0 ? `Resend in ${otpCooldown}s` : 'Resend OTP'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {verifyStage === 'none' && isCustomAuthenticated && currentUser && (
         <Card className="border-emerald-200 bg-emerald-50/40">
           <CardContent className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -490,7 +713,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
       )}
 
       {/* Account Settings & Privacy Controls (Signed-In Users) */}
-      {isCustomAuthenticated && currentUser && (
+      {verifyStage === 'none' && isCustomAuthenticated && currentUser && (
         <Card data-testid="account-settings-card">
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
@@ -722,6 +945,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
         </Card>
       )}
 
+      {verifyStage === 'none' && (
       <Card>
         <CardHeader>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-slate-100 p-1">
@@ -1065,6 +1289,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* Language & Display Preferences */}
       <Card>
