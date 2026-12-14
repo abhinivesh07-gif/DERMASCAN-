@@ -269,19 +269,27 @@ export function analyzeImageDataQuality(imageData, naturalWidth, naturalHeight) 
     resolutionScore = minDim >= 640 ? 98 : 88;
   }
 
-  // 5. Framing & Skin Centering evaluation
+  // 5. Framing & Skin Presence Verification (catches wallpapers, scenery, posters & non-skin photos)
   let framingStatus = 'pass';
   let framingLabel = 'Well-Centered';
   let framingScore = 92;
   let framingTip = '';
+  let isNonSkin = false;
 
-  if (aspectRatio > 2.45) {
+  if (centerSkinRatio < 0.08) {
+    isNonSkin = true;
+    framingStatus = 'fail';
+    framingLabel = 'No Skin Area Detected';
+    framingScore = 12;
+    framingTip =
+      'No worries! This looks like a wallpaper, landscape, graphic, or non-skin photo rather than a close-up of human skin. Please upload or take a clear close-up photo of the skin area you would like to check.';
+  } else if (aspectRatio > 2.45) {
     framingStatus = 'warn';
     framingLabel = 'Wide / Far Frame';
     framingScore = 64;
     framingTip =
       'Very wide aspect ratio — crop closer so the skin area fills the center of the photo.';
-  } else if (centerSkinRatio < 0.14) {
+  } else if (centerSkinRatio < 0.16) {
     framingStatus = 'warn';
     framingLabel = 'Center Skin Area';
     framingScore = 58;
@@ -297,8 +305,9 @@ export function analyzeImageDataQuality(imageData, naturalWidth, naturalHeight) 
     framingScore = clamp(Math.round(84 + Math.min(14, centerSkinRatio * 18)), 84, 98);
   }
 
-  // 6. Weighted Overall Score (Sharpness & Lighting carry the most clinical weight)
-  const overall = clamp(
+  // 6. Weighted Overall Score (Sharpness & Lighting carry the most clinical weight;
+  // non-skin photos are capped so wallpapers never show "Ready for AI Scan")
+  const rawOverall = clamp(
     Math.round(
       sharpnessScore * 0.36 +
         lightingScore * 0.34 +
@@ -308,26 +317,36 @@ export function analyzeImageDataQuality(imageData, naturalWidth, naturalHeight) 
     0,
     100
   );
+  const overall = isNonSkin ? Math.min(rawOverall, 24) : rawOverall;
 
   const hasFail =
-    sharpnessStatus === 'fail' || lightingStatus === 'fail' || resolutionStatus === 'fail';
+    isNonSkin ||
+    sharpnessStatus === 'fail' ||
+    lightingStatus === 'fail' ||
+    resolutionStatus === 'fail';
 
   let grade = 'excellent';
   let headline = 'Excellent Photo Quality — Ready for AI Scan';
-  if (hasFail || overall < 58) {
+  if (isNonSkin) {
     grade = 'poor';
-    headline = 'Low Photo Quality — Retake Recommended';
+    headline = 'No Skin Area Detected — Please Upload a Skin Photo';
+  } else if (hasFail || overall < 58) {
+    grade = 'poor';
+    headline = 'Quick Retake Suggested for Best Accuracy';
   } else if (overall < 80) {
     grade = 'fair';
     headline = 'Usable Photo — Quick Tip to Boost Accuracy';
   }
 
-  const tips = [sharpnessTip, lightingTip, framingTip, resolutionTip].filter(Boolean);
+  const tips = isNonSkin
+    ? [framingTip]
+    : [sharpnessTip, lightingTip, framingTip, resolutionTip].filter(Boolean);
 
   return {
     score: overall,
     grade, // 'excellent' | 'fair' | 'poor'
     headline,
+    isNonSkin,
     ready: grade !== 'poor',
     metrics: {
       sharpness: {

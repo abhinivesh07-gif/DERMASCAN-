@@ -109,14 +109,22 @@ export default function AnalyzePage({ health }) {
 
   const handleAnalyze = async () => {
     if (!selectedFile) return;
+    if (qualityReport?.isNonSkin) {
+      setError(
+        'No worries! This looks like a wallpaper, landscape, graphic, or general photo rather than a close-up of human skin. Please upload or take a clear, well-lit close-up photo of the skin area you would like to check.'
+      );
+      return;
+    }
     setAnalyzing(true);
     setError('');
     try {
       const result = await analyzeImage(selectedFile, analysisMode, researchConsent, i18n.language || 'en');
+      const warnLower = (result?.warning_message || '').toLowerCase();
       const isNonSkin = Boolean(
         result?.ood_assessment?.is_unrelated_non_skin ||
         result?.ood_assessment?.non_skin_detected ||
-        (result?.warning_message || '').toLowerCase().includes('not a skin image')
+        warnLower.includes('not a skin image') ||
+        warnLower.includes('no skin area detected')
       );
       if (isNonSkin) {
         if (result?.id) {
@@ -124,7 +132,7 @@ export default function AnalyzePage({ health }) {
         }
         setError(
           result.warning_message ||
-            'Not a skin image: this photo does not appear to contain human skin. Please upload a clear photograph of the skin area.'
+            'No worries! This looks like a wallpaper, landscape, graphic, or general photo rather than a close-up of human skin. Please upload or take a clear, well-lit close-up photo of the skin area you would like to check.'
         );
         return;
       }
@@ -239,13 +247,17 @@ export default function AnalyzePage({ health }) {
             />
           )}
 
-          {/* Error Banner */}
+          {/* Calm, Reassuring Photo Guidance Banner (never alarming or stressful) */}
           {error && (
-            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-              <div>
-                <p className="font-bold">{t('analyze.errorTitle')}</p>
-                <p className="mt-0.5 text-xs text-red-700">{error}</p>
+            <div className="flex items-start gap-3 rounded-2xl border border-medical-200 bg-medical-50/70 p-4 text-sm text-navy-900">
+              <Info className="mt-0.5 h-5 w-5 shrink-0 text-medical-600" />
+              <div className="space-y-1.5">
+                <p className="font-bold">
+                  {error.toLowerCase().includes('skin') || error.toLowerCase().includes('wallpaper')
+                    ? 'No Skin Area Detected — No Worries!'
+                    : 'Friendly Photo Check'}
+                </p>
+                <p className="text-xs leading-relaxed text-slate-600">{error}</p>
               </div>
             </div>
           )}

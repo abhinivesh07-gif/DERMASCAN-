@@ -1025,21 +1025,26 @@ class DermaScanPredictor:
                 quality["warnings"] = []
 
         # ------------------------------------------------------------------
-        # GATE 0: Clear Non-Skin / Poster / Graphic / Unrelated Object Guard
-        # Runs BEFORE Gate 1 darkness check so dark posters/graphics are clearly
-        # rejected as "Not a skin image" instead of "Image is too dark".
+        # GATE 0: Clear Non-Skin / Wallpaper / Poster / Graphic Guard
+        # Runs BEFORE Gate 1 quality check so wallpapers, scenery, posters,
+        # or unrelated objects always receive a calm, clear "No Skin Area
+        # Detected" message instead of a confusing image-quality error.
         # ------------------------------------------------------------------
         if screening_info is not None and ood_info is not None:
+            skin_ratio_all = float(skin_surface.get("skin_ratio", 0.0))
+            skin_ratio_center = float(skin_surface.get("center_skin_ratio", skin_ratio_all))
             is_clear_non_skin_image = bool(
                 min(int(qm.get("width", 0)), int(qm.get("height", 0))) >= 64
-                and float(qm.get("contrast_std", 0.0)) >= 15.0
-                and float(qm.get("sharpness_laplacian_var", 0.0)) >= 20.0
                 and (
                     ood_info.get("is_unrelated_non_skin", False)
                     or (
+                        skin_ratio_all < 0.08
+                        and skin_ratio_center < 0.12
+                        and not stage1_confident_normal
+                    )
+                    or (
                         ood_info.get("is_ood", False)
-                        and float(skin_surface.get("skin_ratio", 0.0)) < 0.06
-                        and float(ood_info.get("max_cosine_similarity", 1.0)) < 0.25
+                        and skin_ratio_all < 0.14
                     )
                 )
             )
@@ -1049,9 +1054,9 @@ class DermaScanPredictor:
                 preds = self._build_screening_predictions(p_norm, p_les)
                 conf_val = max(p_norm, p_les)
                 not_skin_msg = (
-                    "Not a skin image: this photo does not appear to contain human skin "
-                    "(posters, graphics, screenshots, text, or unrelated objects cannot be analyzed). "
-                    "Please upload a clear photograph of the skin area."
+                    "No skin area detected — no worries! This looks like a wallpaper, landscape, "
+                    "graphic, or general photo rather than a close-up of human skin. Please upload "
+                    "or take a clear, well-lit close-up photo of the skin area you would like to check."
                 )
                 ood_info = dict(ood_info)
                 ood_info["is_ood"] = True
