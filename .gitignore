@@ -21,9 +21,8 @@ mobile/android/.gradle/
 mobile/release/*.apk
 *.iml
 
-# Large model weights (>100 MB GitHub limit; hosted on GitHub Releases)
-backend/saved_model/personal_bot/merged_int8.safetensors
-backend/saved_model/personal_bot/base_model/model.safetensors
+# Large / unused offline bot weights & model registry
+backend/saved_model/personal_bot/
 backend/saved_model/registry/
 
 # Local runtime data, private user uploads & raw training datasets

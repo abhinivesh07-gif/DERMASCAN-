@@ -13,9 +13,10 @@
 
 ## What's New (Latest Updates)
 
-- **Zero-Retention Photo Privacy & Strict Account-Owner Isolation (`backend/app/services/analysis_service.py`, `backend/app/routes/analysis.py`, `backend/app/main.py`, `frontend/src/pages/ResultsPage.jsx`, `frontend/src/pages/HistoryPage.jsx`):**
+- **Zero-Retention Photo Privacy, Strict Account-Owner Isolation & Raw Data Purge (`backend/app/services/analysis_service.py`, `backend/app/routes/analysis.py`, `backend/app/main.py`, `.gitignore`):**
   - Uploaded skin photos are processed strictly in memory and **never saved to disk or persisted to any user account** (`image_path = ""`, public `/uploads` mount removed).
   - All `/api/history*` and `/api/analyses*` endpoints enforce strict per-account ownership (`user_id == owner_uid`), ensuring private scan summaries, probabilities, and reports are visible **only to the signed-in account holder**.
+  - Audited and purged all irrelevant raw training data (`data/`), legacy uploaded test images (`backend/uploads/`), and unused offline `1.48 GB` LoRA bot artifacts (`backend/saved_model/personal_bot/`, including `10.89 MB` tracked `tokenizer.json`) so the repository stays lean and contains zero raw user/training data.
 - **3-View Weighted TTA & Confidence Calibration Restoration (`backend/ml/predict.py`):**
   - Upgraded Stage-2 inference to a 3-view weighted ensemble (`60%` primary + `25%` horizontal flip + `15%` centered 85% lesion crop), relaxed over-aggressive Stage-2 OOD/uncertainty cutoffs on smartphone captures, and sharpened inference temperature calibration to prevent rapid confidence drops while preserving Top-1/Top-3/Top-5 accuracy.
 - **Migrated from Render (`512 MB`) to Oracle Cloud Always Free (Up to `24 GB RAM`, Full Docker & SMTP) (`Dockerfile`, `docker-compose.yml`, `deploy/oracle_cloud_setup.sh`):**
