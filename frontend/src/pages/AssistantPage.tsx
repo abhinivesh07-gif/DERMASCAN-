@@ -337,6 +337,9 @@ export default function AssistantPage() {
         history: nextMessages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
       });
       setEngineMode(res.mode || 'offline_clinical_engine');
+      if (Array.isArray(res.suggested_prompts) && res.suggested_prompts.length > 0) {
+        setPrompts(res.suggested_prompts);
+      }
       if (res.conversation_id) {
         setActiveConversationId(res.conversation_id);
         setActiveConversationTitle(res.conversation_title || clean);
@@ -723,6 +726,21 @@ export default function AssistantPage() {
             )}
             <div ref={bottomRef} />
           </div>
+
+          {prompts.length > 0 && !sending && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200 bg-slate-50/70 px-3.5 py-2">
+              {prompts.slice(0, 3).map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => sendMessage(chip)}
+                  className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-medium text-navy-900 transition-colors hover:border-medical-300 hover:bg-medical-50"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          )}
 
           <form
             onSubmit={(e) => {

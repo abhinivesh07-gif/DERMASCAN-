@@ -246,6 +246,11 @@ def _call_optional_cloud_llm(
     lang_meta = SUPPORTED_LANGUAGE_META[lang_code]
     sys_parts = [
         SYSTEM_PROMPT,
+        "Conversational Style (Gemini-like Interactive Experience): "
+        "Be warm, calm, reassuring, and genuinely interactive — never robotic or repetitive. "
+        "Answer the user's exact question directly using clean Markdown formatting (short paragraphs, crisp bullet points, bold key terms). "
+        "Remember earlier messages in the conversation and connect your answer naturally to any referenced scan context. "
+        "At the end of your reply, offer 1–2 short, natural follow-up questions the user can ask next to explore further.",
         f"Respond naturally and directly to the user's exact input in {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script). "
         "Never give generic canned boilerplate; tailor your answer specifically to what the user asked and any referenced scan context.",
     ]
@@ -339,13 +344,70 @@ def _safety_prescription_refusal(message: str, language: str = "en") -> Optional
     return None
 
 
+def _extract_recent_topic(
+    history: Optional[List[Dict[str, str]]],
+    record: Optional[AnalysisRecord],
+) -> Optional[Dict[str, Any]]:
+    """Infer the most recently discussed skin condition from chat history or active scan."""
+    if history:
+        recent_text = " ".join(
+            (h.get("content") or "") for h in history[-6:] if h.get("content")
+        ).lower()
+        for code, info in CLINICAL_CATEGORY_INFO.items():
+            short_l = info["short_name"].lower()
+            code_sp = code.replace("_", " ").lower()
+            if (len(short_l) >= 4 and re.search(rf"\b{re.escape(short_l)}\b", recent_text)) or (
+                len(code_sp) >= 4 and re.search(rf"\b{re.escape(code_sp)}\b", recent_text)
+            ):
+                return {"code": code, "info": info}
+    if record is not None and record.predicted_category not in {"normal_skin", "inconclusive"}:
+        mode = "clinical" if (record.model_version and "clinical" in record.model_version.lower()) else "dermoscopic"
+        return {
+            "code": record.predicted_category,
+            "info": lookup_category_info(record.predicted_category, mode=mode),
+        }
+    return None
+
+
+def _build_dynamic_followups(topic_name: Optional[str], fallback_prompts: List[str]) -> List[str]:
+    if topic_name:
+        return [
+            f"What gentle home care helps soothe {topic_name}?",
+            f"Is {topic_name} contagious or can it spread?",
+            f"When should I see a dermatologist urgently for {topic_name}?",
+            f"What everyday triggers or habits make {topic_name} worse?",
+        ]
+    return fallback_prompts
+
+
+_CONTAGIOUS_CODES = {
+    "tinea_ringworm", "tinea_versicolor", "scabies", "warts", "impetigo",
+    "molluscum_contagiosum", "cold_sores", "shingles", "chickenpox_viral_exanthem",
+    "nail_fungus",
+}
+
+
 def _offline_fallback_reply(
     message: str,
     record: Optional[AnalysisRecord],
     custom_memories: List[str],
+    history: Optional[List[Dict[str, str]]] = None,
 ) -> str:
-    """Comprehensive deterministic fallback covering all 65+7 conditions, scans, math, and custom memories."""
+    """Interactive Gemini-style conversational fallback with multi-turn memory, 65+7 conditions, skincare & follow-ups."""
+    reply, _ = _offline_fallback_reply_with_topic(message, record, custom_memories, history=history)
+    return reply
+
+
+def _offline_fallback_reply_with_topic(
+    message: str,
+    record: Optional[AnalysisRecord],
+    custom_memories: List[str],
+    history: Optional[List[Dict[str, str]]] = None,
+) -> tuple[str, Optional[str]]:
+    """Internal implementation returning both the interactive reply and detected condition topic."""
     q = message.lower().strip()
+    recent_topic = _extract_recent_topic(history, record)
+    recent_name = recent_topic["info"]["short_name"] if recent_topic else None
 
     # 1. Explain referenced analysis result in plain language
     if record is not None and any(
@@ -360,42 +422,111 @@ def _offline_fallback_reply(
         )
         syms = info.get("symptoms") or []
         steps = info.get("recommended_next_steps") or []
-        sym_block = ("\n\n**Common Symptoms:**\n" + "\n".join(f"• {s}" for s in syms[:3])) if syms else ""
-        step_block = ("\n\n**Recommended Next Steps:**\n" + "\n".join(f"• {s}" for s in steps[:3])) if steps else ""
-        return (
-            f"### Plain-Language Explanation of Analysis #{record.id}\n\n"
-            f"• **Top AI Category:** **{info.get('name', record.predicted_category)} (`{record.predicted_category.upper()}`)** "
+        sym_block = ("\n\n**What to Watch For:**\n" + "\n".join(f"• {s}" for s in syms[:3])) if syms else ""
+        step_block = ("\n\n**Practical Next Steps:**\n" + "\n".join(f"• {s}" for s in steps[:3])) if steps else ""
+        reply = (
+            f"### Plain-Language Walkthrough of Analysis #{record.id}\n\n"
+            f"• **Top AI Match:** **{info.get('name', record.predicted_category)} (`{record.predicted_category.upper()}`)** "
             f"(*{info.get('clinical_group', 'Category')}*)\n"
-            f"• **Calibrated Confidence:** **{record.confidence_score * 100:.2f}%** — relative model probability, **not** a confirmed medical diagnosis.\n\n"
-            f"**Overview:** {info.get('description', '')}\n\n"
-            f"**Top-3 Model Probabilities:**\n{top3_lines}"
+            f"• **Model Confidence:** **{record.confidence_score * 100:.2f}%** — this is a screening estimate, **not** a confirmed medical diagnosis.\n\n"
+            f"**In simple words:** {info.get('description', '')}\n\n"
+            f"**Top-3 Possibilities Checked:**\n{top3_lines}"
             f"{sym_block}{step_block}\n\n"
-            f"**Clinical Guidance:** {info.get('triage_note', 'Please consult a qualified dermatologist.')}"
+            f"**Next:** Would you like to know gentle home-care tips, whether this can spread, or what signs mean you should see a dermatologist soon?"
         )
+        return reply, info.get("short_name")
 
     # 2. Grad-CAM explanation
     if any(w in q for w in ["grad-cam", "gradcam", "heatmap", "red area", "warm color"]):
         return (
-            "### Understanding Your Grad-CAM Heatmap\n\n"
-            "**Grad-CAM** highlights the image pixels that most strongly influenced the AI model's prediction.\n"
-            "• **Warm colors (red / orange / yellow):** High-attention skin features.\n"
-            "• **Cool colors (blue):** Lower-influence background regions.\n"
-            "• Grad-CAM is an interpretability aid — not confirmed clinical pathology."
+            "### How to Read Your Grad-CAM Attention Summary\n\n"
+            "**Grad-CAM** shows which skin region influenced the AI model the most:\n"
+            "• **High-attention zone:** The spot or texture pattern the AI focused on.\n"
+            "• **Zero-retention privacy:** Your raw photo is never stored — only the spatial focus summary is kept in your private report.\n\n"
+            "Would you like me to walk through your latest scan probabilities or explain how to take the clearest follow-up photo?",
+            recent_name,
         )
 
-    # 3. ABCDE / Dermatologist
-    if any(w in q for w in ["abcde", "when should i see", "dermatologist", "warning sign"]):
+    # 3. ABCDE / Dermatologist / Urgent warning signs
+    if any(w in q for w in ["abcde", "when should i see", "dermatologist", "warning sign", "urgent", "doctor", "serious", "cancer"]):
+        topic_prefix = f"For **{recent_name}** (or any skin spot), here are the key signs to see a dermatologist promptly:\n\n" if recent_name else ""
         return (
-            "### When to Consult a Dermatologist (ABCDE Guide)\n\n"
-            "• **A — Asymmetry:** One half does not match the other.\n"
+            "### When to Consult a Dermatologist (ABCDE & Urgent Signs)\n\n"
+            f"{topic_prefix}"
+            "• **A — Asymmetry:** One half of a spot does not match the other.\n"
             "• **B — Border:** Irregular, ragged, notched, or blurred edges.\n"
             "• **C — Color:** Multiple shades (brown, black, tan, pink, red, white, or blue).\n"
-            "• **D — Diameter:** Larger than 6 mm, though early melanomas can be smaller.\n"
+            "• **D — Diameter:** Larger than 6 mm (about a pencil eraser), though early spots can be smaller.\n"
             "• **E — Evolving:** Any change in size, shape, color, elevation, itching, crusting, or bleeding.\n\n"
-            "Consult a qualified dermatologist promptly for any new, changing, or concerning spot."
+            "**Also seek prompt care if you notice:** rapidly spreading redness, warmth/swelling, pus, fever, severe pain, or a sore that won't heal after 3–4 weeks.\n\n"
+            "How long have you noticed this skin change, and is it itchy, painful, or growing?",
+            recent_name,
         )
 
-    # 4. Match ANY of the 65 clinical + 7 dermoscopic conditions dynamically (word-boundary safe)
+    # 4. Contagious / spreading follow-up (uses conversation memory!)
+    if any(w in q for w in ["contagious", "spread", "catch it", "pass it", "infect others", "touching"]):
+        if recent_topic:
+            code = recent_topic["code"]
+            name = recent_topic["info"]["name"]
+            if code in _CONTAGIOUS_CODES:
+                return (
+                    f"### Can {name} Spread?\n\n"
+                    f"**Yes — {name} can be contagious** through direct skin-to-skin contact or shared items (towels, razors, bedding, or clothing).\n\n"
+                    "**Smart Everyday Precautions:**\n"
+                    "• Avoid sharing towels, pillowcases, combs, or clothing until a doctor confirms it has cleared.\n"
+                    "• Wash hands gently with mild soap after touching the area, and keep the area clean and dry.\n"
+                    "• Avoid scratching, which can spread it to nearby skin or cause a secondary infection.\n\n"
+                    "Would you like to know what symptoms to monitor or how doctors typically confirm it?",
+                    recent_name,
+                )
+            return (
+                f"### Is {name} Contagious?\n\n"
+                f"**No — {name} is generally NOT contagious** and cannot be passed to family or friends through normal touch.\n\n"
+                "However, scratching or irritation can still make the patch flare up or become inflamed locally, so gentle skincare and avoiding harsh scrubs helps keep it calm.\n\n"
+                "Would you like gentle daily care tips or common triggers to avoid for this condition?",
+                recent_name,
+            )
+        return (
+            "### Which Skin Conditions Are Contagious?\n\n"
+            "• **Usually contagious:** Fungal infections (*ringworm*, *athlete's foot*), *scabies*, *impetigo*, *cold sores*, *warts*, and *molluscum*.\n"
+            "• **NOT contagious:** *Eczema*, *psoriasis*, *acne*, *rosacea*, *vitiligo*, *melasma*, *hives*, and *moles*.\n\n"
+            "Tell me which condition or symptom you're wondering about and I'll give you specific guidance!",
+            None,
+        )
+
+    # 5. Home care / soothing / triggers / prevention (context-aware!)
+    if any(w in q for w in ["home care", "soothe", "calm", "itch", "itchy", "burning", "redness", "trigger", "prevent", "worse", "routine", "skincare", "sunscreen", "spf", "oily", "dry skin", "glowing", "diet", "food", "water"]):
+        if any(w in q for w in ["sunscreen", "spf", "sun", "tan", "uv"]):
+            return (
+                "### Daily Sun Protection (SPF) Essentials\n\n"
+                "• **Broad-Spectrum SPF 30+ (or SPF 50 outdoors):** Protects against both UVA (aging/pigmentation) and UVB (burning) rays.\n"
+                "• **How much:** Use the two-finger rule for face and neck, applied 15 minutes before sun exposure.\n"
+                "• **Reapply:** Every 2–3 hours when outdoors, sweating, or after swimming.\n"
+                "• **For oily or acne-prone skin:** Look for *non-comedogenic*, gel, or fluid sunscreens.\n\n"
+                "Are you looking for sunscreen tips for oily/acne-prone skin, dark spots, or sensitive skin?",
+                recent_name,
+            )
+        if any(w in q for w in ["diet", "food", "eat", "water", "sleep", "stress"]):
+            return (
+                "### How Diet, Hydration & Stress Affect Your Skin\n\n"
+                "• **Hydration & Barrier Support:** Drinking steady water and eating omega-3 rich foods (walnuts, flaxseed, fish) helps keep the skin barrier calm.\n"
+                "• **Common Flare Triggers:** High-glycemic sugary snacks and excess dairy can aggravate acne in some people, while poor sleep and high stress frequently trigger eczema, psoriasis, and hives flare-ups.\n"
+                "• **Gentle Consistency Wins:** Pair balanced nutrition with a fragrance-free cleanser, moisturizer, and daily SPF.\n\n"
+                "Are you noticing flare-ups after specific foods, heat/sweat, or stress?",
+                recent_name,
+            )
+        target_label = f" for **{recent_name}**" if recent_name else ""
+        return (
+            f"### Gentle Daily Skincare & Soothing Tips{target_label}\n\n"
+            "• **Cleanse gently:** Use lukewarm water and a mild, fragrance-free cleanser — avoid hot water or harsh physical scrubs.\n"
+            "• **Lock in moisture:** Apply a plain, fragrance-free moisturizer (ceramides, glycerin, or colloidal oatmeal) within 3 minutes of bathing.\n"
+            "• **Calm itching safely:** A cool, damp compress for 5–10 minutes can soothe itching without damaging the skin barrier.\n"
+            "• **Avoid common irritants:** Skip scented soaps, alcohol-heavy toners, unprescribed steroid creams, or popping/picking spots.\n\n"
+            "Would you like to check warning signs that mean it's time to see a dermatologist, or talk through what triggers flare-ups?",
+            recent_name,
+        )
+
+    # 6. Match ANY of the 65 clinical + 7 dermoscopic conditions dynamically (word-boundary safe)
     q_words = set(re.findall(r"[a-z0-9]+", q))
     _STOP_CONDITION_TOKENS = {"skin", "rash", "patch", "spots", "lesion", "disease", "chronic", "acute"}
     matched = []
@@ -413,27 +544,33 @@ def _offline_fallback_reply(
             or re.search(rf"\b{re.escape(short_l)}\b", q)
             or any(tok in q_words for tok in name_tokens)
         ):
-            matched.append(info)
+            matched.append((code, info))
     if matched:
         blocks = []
-        for info in matched[:2]:
-            syms = "; ".join(info.get("symptoms", [])[:3])
-            steps = "; ".join(info.get("recommended_next_steps", [])[:2])
+        primary_short = matched[0][1]["short_name"]
+        for _, info in matched[:2]:
+            syms = "\n".join(f"  - {s}" for s in info.get("symptoms", [])[:3])
+            steps = "\n".join(f"  - {s}" for s in info.get("recommended_next_steps", [])[:2])
             blocks.append(
                 f"### {info['name']}\n"
-                f"*{info['clinical_group']}* — {info['description']}\n"
-                f"• **Common Symptoms:** {syms}\n"
-                f"• **Recommended Next Steps:** {steps}"
+                f"*{info['clinical_group']}* — {info['description']}\n\n"
+                f"**Common Symptoms:**\n{syms}\n\n"
+                f"**Recommended Next Steps:**\n{steps}"
             )
-        return "\n\n".join(blocks) + "\n\n*Educational information only — consult a qualified dermatologist for diagnosis.*"
+        return (
+            "\n\n".join(blocks)
+            + f"\n\n*Educational guidance only — consult a qualified dermatologist for diagnosis.*\n\n"
+            f"Would you like to know if **{primary_short}** is contagious, gentle home-care tips, or when to see a doctor urgently?",
+            primary_short,
+        )
 
-    # 5. Match user-taught custom memories
+    # 7. Match user-taught custom memories
     for mem in custom_memories:
         topic = mem.split(":", 1)[0].strip().lower()
         if topic and topic in q:
-            return f"Based on what you taught me — **{mem}**"
+            return f"Based on what you taught me — **{mem}**\n\nAnything else you'd like to explore?", recent_name
 
-    # 6. Safe arithmetic evaluation if user asks a quick math expression
+    # 8. Safe arithmetic evaluation if user asks a quick math expression
     math_match = re.search(r"(-?\d+(?:\.\d+)?)\s*([+\-*/x×])\s*(-?\d+(?:\.\d+)?)", q)
     if math_match:
         a, op, b = float(math_match.group(1)), math_match.group(2), float(math_match.group(3))
@@ -449,21 +586,31 @@ def _offline_fallback_reply(
             res = None
         if res is not None:
             fmt = int(res) if res == int(res) else round(res, 4)
-            return f"The result of `{math_match.group(1)} {op} {math_match.group(3)}` is **{fmt}**."
+            return f"The result of `{math_match.group(1)} {op} {math_match.group(3)}` is **{fmt}**.", recent_name
 
-    # 7. Friendly conversational reply
+    # 9. Natural conversational greetings, gratitude & follow-ups
+    if any(w in q for w in ["thank", "thanks", "thx", "awesome", "great", "helpful"]):
+        return (
+            "You're very welcome! I'm always here whenever you want to check a symptom, understand a scan, or build a gentle skincare routine. What else is on your mind?",
+            recent_name,
+        )
     if re.search(r"\bhow are you\b|\bhow r u\b|\bhow's it going\b", q):
         return (
-            "I'm doing great and ready to help! Share any skin question, select one of your saved skin scans above, "
-            "or ask about symptoms, skin care, or warning signs."
+            "I'm doing great and ready to help! Tell me what's going on with your skin — for example, where the spot or rash is, how long it's been there, or whether it itches or hurts — and I'll walk through it with you step by step.",
+            recent_name,
         )
     if any(w in re.findall(r"[a-z]+", q) for w in ["hi", "hello", "hey", "namaste", "vanakkam", "salam"]):
         return (
-            "Hello! I'm your DermaScan AI Assistant. You can ask me about any of your skin scans, symptoms across 65+ "
-            "skin conditions, daily skincare/sun protection, or when to see a dermatologist."
+            "Hello! I'm your **DermaScan AI Assistant**.\n\n"
+            "Think of me as an interactive skin-health guide — you can:\n"
+            "• Describe any skin symptom in plain words (e.g., *'red itchy patch on my arm for 1 week'*)\n"
+            "• Ask me to explain your latest skin scan in simple everyday language\n"
+            "• Ask about daily skincare, sun protection, triggers, or when to see a dermatologist\n\n"
+            "What would you like to talk about today?",
+            recent_name,
         )
 
-    # 8. Common everyday symptom aliases when condition keyword wasn't exact
+    # 10. Common everyday symptom aliases when condition keyword wasn't exact
     alias_map = [
         (["pimple", "pimples", "blackhead", "whitehead", "breakout", "zits"], "acne"),
         (["ring", "itchy circle", "fungal", "jock itch", "athlete's foot"], "tinea_ringworm"),
@@ -479,26 +626,36 @@ def _offline_fallback_reply(
     for kws, code in alias_map:
         if any(k in q for k in kws):
             info = lookup_category_info(code, mode="clinical")
-            syms = "; ".join((info.get("symptoms") or [])[:3])
-            steps = "; ".join((info.get("recommended_next_steps") or [])[:2])
+            syms = "\n".join(f"  - {s}" for s in (info.get("symptoms") or [])[:3])
+            steps = "\n".join(f"  - {s}" for s in (info.get("recommended_next_steps") or [])[:2])
             return (
                 f"### {info['name']}\n"
                 f"{info.get('description', '')}\n\n"
-                f"• **Common Symptoms:** {syms}\n"
-                f"• **Recommended Next Steps:** {steps}\n\n"
-                "*Educational guidance only — consult a qualified dermatologist for diagnosis.*"
+                f"**Common Symptoms:**\n{syms}\n\n"
+                f"**Recommended Next Steps:**\n{steps}\n\n"
+                f"*Educational guidance only — consult a qualified dermatologist for diagnosis.*\n\n"
+                f"Want to explore gentle home care or whether **{info['short_name']}** can spread?",
+                info["short_name"],
             )
 
-    if record is not None:
+    # 11. Interactive clarifying response if user asked a broad or follow-up question
+    if recent_topic:
+        info = recent_topic["info"]
         return (
-            f"Looking at **Analysis #{record.id}** (**{lookup_category_info(record.predicted_category).get('name', record.predicted_category)}**, "
-            f"{record.confidence_score * 100:.1f}%): feel free to ask specific questions like *'Explain my scan'*, *'What are the symptoms?'*, "
-            "or *'When should I see a doctor?'*."
+            f"Continuing on **{info['name']}**: {info.get('triage_note', info.get('description', ''))}\n\n"
+            "To give you the most helpful answer, let me know what you'd like to explore next:\n"
+            f"• **Gentle home care & soothing tips** for {info['short_name']}\n"
+            f"• **Whether {info['short_name']} is contagious** or triggered by daily habits\n"
+            f"• **Warning signs** that mean you should see a dermatologist soon",
+            info["short_name"],
         )
 
     return (
-        "Ask me directly about a skin symptom (for example: *red itchy patch*, *pimples*, *ringworm*, *mole ABCDEs*, or *hair fall*), "
-        "or choose one of your saved skin scans above so I can walk through it with you!"
+        "I'd love to help with that! To give you a clear, tailored answer, could you share a tiny bit more detail?\n\n"
+        "• **What does it look or feel like?** (e.g., *red/itchy*, *dry/flaky*, *dark spot*, *bumps*, or *hair fall*)\n"
+        "• **Where is it located & how long has it been there?**\n"
+        "• Or pick one of your saved skin scans above and ask **\"Explain my latest scan\"**!",
+        None,
     )
 
 
@@ -602,18 +759,25 @@ def generate_assistant_response(
             "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
         }
 
-    # 4. Deterministic 65-condition + general fallback (also localized in all 14 languages)
-    fallback_en = _offline_fallback_reply(message_en, record, custom_memories)
+    # 4. Interactive 65-condition + multi-turn conversational fallback (localized in all 14 languages)
+    fallback_en, detected_topic = _offline_fallback_reply_with_topic(
+        message_en, record, custom_memories, history=history or []
+    )
     fallback_reply = (
         offline_translator.translate_markdown(fallback_en, src_lang="en", tgt_lang=effective_lang)
         if effective_lang != "en"
         else fallback_en
+    )
+    dynamic_prompts = (
+        _build_dynamic_followups(detected_topic, localized_prompts)
+        if effective_lang == "en"
+        else localized_prompts
     )
     return {
         "reply": fallback_reply,
         "mode": "offline_clinical_engine",
         "language": effective_lang,
         "referenced_analysis_id": record.id if record else None,
-        "suggested_prompts": localized_prompts,
+        "suggested_prompts": dynamic_prompts,
         "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
     }
