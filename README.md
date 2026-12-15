@@ -13,6 +13,13 @@
 
 ## What's New (Latest Updates)
 
+- **Live Gemini AI Assistant (`gemini-3.5-flash-lite`) + Automatic Self-Learning Memory & Follow-Up Chips (`backend/app/services/assistant_service.py`, `frontend/src/pages/AssistantPage.tsx`):**
+  - Connected live Google Gemini (`GEMINI_API_KEY` / `LLM_MODEL_NAME=gemini-3.5-flash-lite`) for natural, interactive answers to both dermatology and everyday questions, with clickable Gemini-style contextual follow-up chips.
+  - Added automatic self-learning memory (`_auto_learn_from_message`) that persists user preferences, allergies, and taught facts into Neon PostgreSQL (`BotKnowledgeItem`) across sessions.
+- **Instant Calm Non-Skin Verification (`frontend/src/utils/imageQualityCoach.js`, `frontend/src/pages/AnalyzePage.jsx`, `backend/ml/predict.py`):**
+  - Pre-scan browser verification and Gate-0 backend screening immediately catch wallpapers, landscapes, and non-skin images with a calm, zero-stress guidance card instead of alarming error banners.
+- **Authentic Account Flow — Register → Verification Consent → Email OTP → Re-Login (`frontend/src/pages/AuthPage.tsx`, `frontend/src/App.jsx`):**
+  - Replaced the cluttered 4-tab view with a clean single-focus flow: first-time users see **Create Account**, then **Account Verification Choice → 6-Digit Email OTP Confirmation** (delivered via Port-443 HTTPS relay), and after logging out, a clean **Username & Password Sign-In** screen.
 - **Zero-Retention Photo Privacy, Strict Account-Owner Isolation & Raw Data Purge (`backend/app/services/analysis_service.py`, `backend/app/routes/analysis.py`, `backend/app/main.py`, `.gitignore`):**
   - Uploaded skin photos are processed strictly in memory and **never saved to disk or persisted to any user account** (`image_path = ""`, public `/uploads` mount removed).
   - All `/api/history*` and `/api/analyses*` endpoints enforce strict per-account ownership (`user_id == owner_uid`), ensuring private scan summaries, probabilities, and reports are visible **only to the signed-in account holder**.
