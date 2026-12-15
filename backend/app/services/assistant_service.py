@@ -343,10 +343,10 @@ def _call_optional_cloud_llm(
         }
         models_to_try = []
         for m in (
-            settings.LLM_MODEL_NAME or "gemini-2.5-flash",
+            settings.LLM_MODEL_NAME or "gemini-3.5-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
             "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.0-flash",
         ):
             if m and m not in models_to_try:
                 models_to_try.append(m)
