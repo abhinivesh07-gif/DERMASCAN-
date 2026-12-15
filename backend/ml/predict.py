@@ -1357,9 +1357,9 @@ class DermaScanPredictor:
             pass
 
         eff_temp = (
-            max(0.58, float(slot.temperature) * 0.62)
+            max(0.38, float(slot.temperature) * 0.40)
             if len(slot.classes) >= 30
-            else max(0.72, float(slot.temperature) * 0.78)
+            else max(0.45, float(slot.temperature) * 0.50)
         )
         probs_tensor = torch.softmax(logits.float() / max(eff_temp, 1e-4), dim=1)[0]
         probs = probs_tensor.cpu().numpy().astype(np.float64)

@@ -376,19 +376,13 @@ export default function AnalyzePage({ health }) {
                   />
                 )}
 
-                <label className="flex items-start gap-2.5 rounded-xl border border-medical-200 bg-medical-50/50 p-3.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={researchConsent}
-                    disabled={analyzing}
-                    onChange={(e) => setResearchConsent(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-medical-600 focus:ring-medical-500"
-                  />
-                  <span className="text-xs leading-relaxed text-slate-700">
-                    <strong className="text-navy-900">{t('analyze.researchConsentTitle')}</strong>{' '}
-                    {t('analyze.researchConsentDesc')}
+                <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 text-xs leading-relaxed text-slate-700">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>
+                    <strong className="text-navy-900">Zero-Retention Photo Privacy:</strong>{' '}
+                    Your uploaded photo is analyzed strictly in memory and immediately discarded — it is never saved to your account or shown to anyone.
                   </span>
-                </label>
+                </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
                   <button

@@ -72,7 +72,12 @@ function formatCountdown(seconds: number): string {
 export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<AuthTab>('login');
+  // Clean authentic flow: first-time visitors see Register first; returning / logged-out users see Sign In (username + password)
+  const [tab, setTab] = useState<AuthTab>(() =>
+    typeof window !== 'undefined' && localStorage.getItem('dermascan_has_account') === '1'
+      ? 'login'
+      : 'register'
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -165,6 +170,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     setNotice('');
     try {
       const session = await authLogin({ username, password });
+      if (typeof window !== 'undefined') localStorage.setItem('dermascan_has_account', '1');
       onUserChange(session.user);
       setPendingVerifyUser(session.user);
       setOtpPurpose('verify');
@@ -184,6 +190,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     setNotice('');
     try {
       const session = await authRegister({ username, email, password });
+      if (typeof window !== 'undefined') localStorage.setItem('dermascan_has_account', '1');
       onUserChange(session.user);
       setPendingVerifyUser(session.user);
       setOtpPurpose('verify');
@@ -370,11 +377,17 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
   const handleLogout = async () => {
     setLoading(true);
     await authLogout();
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('dermascan_has_account', '1');
+    }
     onUserChange(null);
+    setPendingVerifyUser(null);
+    setVerifyStage('none');
+    setTab('login');
     setSettingsError('');
     setSettingsNotice('');
     setDeleteConfirmText('');
-    setNotice('Logged out safely.');
+    setNotice('Logged out safely. Sign in with your username and password below.');
     setLoading(false);
   };
 
@@ -698,8 +711,12 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    setTab('otp');
-                    resetOtpFlow('verify', currentUser.email || '');
+                    setPendingVerifyUser(currentUser);
+                    setOtpPurpose('verify');
+                    setOtpDestination(currentUser.email || '');
+                    setVerifyStage('consent');
+                    setError('');
+                    setNotice('');
                   }}
                   className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 font-bold text-amber-900 hover:bg-amber-100"
                 >
@@ -945,54 +962,24 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
         </Card>
       )}
 
-      {verifyStage === 'none' && (
+      {verifyStage === 'none' && !isCustomAuthenticated && (
       <Card>
-        <CardHeader>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-slate-100 p-1">
-            {[
-              { key: 'login', label: t('auth.tabLogin'), icon: LogIn },
-              { key: 'otp', label: 'Email OTP', icon: Mail },
-              { key: 'register', label: t('auth.tabRegister'), icon: UserPlus },
-              { key: 'forgot', label: 'Reset', icon: KeyRound },
-            ].map(({ key, label, icon: Icon }) => {
-              const active = tab === key || (key === 'forgot' && tab === 'reset');
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setTab(key as AuthTab);
-                    setError('');
-                    setNotice('');
-                    if (key === 'otp') {
-                      setOtpPurpose('login');
-                    }
-                  }}
-                  className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold leading-snug text-center transition-all ${
-                    active ? 'bg-navy-900 text-white shadow-sm' : 'text-slate-600 hover:text-navy-900'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-          <CardTitle className="pt-3">
+        <CardHeader className="space-y-1">
+          <CardTitle>
+            {tab === 'register' && t('auth.registerHeading')}
             {tab === 'login' && t('auth.loginHeading')}
             {tab === 'otp' &&
               (otpPurpose === 'verify'
                 ? 'Verify Your Email Address'
                 : 'Sign In with Email OTP')}
-            {tab === 'register' && t('auth.registerHeading')}
             {tab === 'forgot' && t('auth.forgotHeading')}
             {tab === 'reset' && t('auth.resetHeading')}
           </CardTitle>
           <CardDescription>
+            {tab === 'register' && t('auth.registerDesc')}
             {tab === 'login' && t('auth.loginDesc')}
             {tab === 'otp' &&
-              'Receive a real 6-digit verification code directly in your email inbox and enter it below to access your account.'}
-            {tab === 'register' && t('auth.registerDesc')}
+              'Receive a real 6-digit verification code directly in your email inbox and enter it below to verify your account.'}
             {tab === 'forgot' && t('auth.forgotDesc')}
             {tab === 'reset' && t('auth.resetDesc')}
           </CardDescription>
@@ -1041,17 +1028,17 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 <LogIn className="h-4 w-4" />
                 {t('auth.signInBtn')}
               </Button>
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-xs">
                 <button
                   type="button"
                   onClick={() => {
-                    setTab('otp');
-                    resetOtpFlow('login', '');
+                    setTab('register');
+                    setError('');
+                    setNotice('');
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-navy-800 hover:text-medical-700"
+                  className="font-semibold text-slate-600 hover:text-navy-900"
                 >
-                  <Mail className="h-3.5 w-3.5 text-medical-600" />
-                  Sign in with Email OTP
+                  New here? <span className="text-medical-600 font-bold">Create account</span>
                 </button>
                 <button
                   type="button"
@@ -1059,7 +1046,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                     setTab('forgot');
                     setError('');
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-medical-600 hover:text-medical-700"
+                  className="inline-flex items-center gap-1 font-semibold text-medical-600 hover:text-medical-700"
                 >
                   <span>{t('auth.forgotLink')}</span>
                   <span className="inline-block rtl:rotate-180" aria-hidden="true">&rarr;</span>
@@ -1230,6 +1217,20 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 <UserPlus className="h-4 w-4" />
                 {t('auth.createBtn')}
               </Button>
+              <div className="pt-2 border-t border-slate-200/80 text-center text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('login');
+                    setError('');
+                    setNotice('');
+                  }}
+                  className="font-semibold text-slate-600 hover:text-navy-900"
+                >
+                  Already have an account?{' '}
+                  <span className="font-bold text-medical-600">Sign in</span>
+                </button>
+              </div>
             </form>
           )}
 
@@ -1250,13 +1251,25 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 <KeyRound className="h-4 w-4" />
                 {t('auth.requestResetBtn')}
               </Button>
-              <button
-                type="button"
-                onClick={() => setTab('reset')}
-                className="w-full text-center text-xs font-semibold text-medical-600 hover:text-medical-700"
-              >
-                {t('auth.haveTokenLink')}
-              </button>
+              <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('login');
+                    setError('');
+                  }}
+                  className="font-semibold text-slate-600 hover:text-navy-900"
+                >
+                  &larr; Back to Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('reset')}
+                  className="font-semibold text-medical-600 hover:text-medical-700"
+                >
+                  {t('auth.haveTokenLink')}
+                </button>
+              </div>
             </form>
           )}
 

@@ -533,18 +533,8 @@ async def process_image_analysis(
     db.commit()
     db.refresh(record)
 
+    # Strict Zero-Retention Photo Privacy: never persist user photos even to research storage.
     contrib_id = None
-    if research_consent:
-        from app.services.mlops_service import create_research_contribution
-
-        contrib = create_research_contribution(
-            db=db,
-            pil_image=pil_image,
-            analysis_mode=mode,
-            ai_suggested_category=result["predicted_category"],
-            analysis_id=record.id,
-        )
-        contrib_id = contrib.id
 
     record_full = (
         db.query(AnalysisRecord)
