@@ -190,12 +190,54 @@ def _get_custom_memories(db: Session) -> List[str]:
         items = (
             db.query(BotKnowledgeItem)
             .order_by(BotKnowledgeItem.created_at.desc(), BotKnowledgeItem.id.desc())
-            .limit(15)
+            .limit(20)
             .all()
         )
         return [f"{it.topic}: {it.instruction}" for it in items]
     except Exception:
         return []
+
+
+def _auto_learn_from_message(db: Session, message: str) -> Optional[str]:
+    """
+    Lightweight self-learning memory: automatically detects when a user shares a
+    personal skin preference, allergy, name, or explicit teaching instruction
+    ('remember that...', 'learn that...', 'my skin is...', 'i am allergic to...')
+    and persists it to BotKnowledgeItem so the AI remembers it in future chats.
+    """
+    clean = (message or "").strip()
+    if len(clean) < 8 or len(clean) > 320:
+        return None
+    low = clean.lower()
+    patterns = [
+        (r"^(?:please\s+)?(?:remember|learn|note|save)\s+(?:that\s+)?(.+)$", "User Taught Fact"),
+        (r"\b(?:my skin (?:type )?is|i have (?:oily|dry|sensitive|combination|acne-prone) skin)\b.*", "Skin Profile"),
+        (r"\b(?:i am allergic to|i'm allergic to|allergy to)\b.*", "Allergy Note"),
+        (r"\b(?:my name is|call me)\s+([a-zA-Z][a-zA-Z0-9 _.-]{1,32})", "User Preference"),
+    ]
+    learned_topic = None
+    learned_fact = None
+    for pat, topic in patterns:
+        m = re.search(pat, clean, flags=re.IGNORECASE)
+        if m:
+            learned_topic = topic
+            learned_fact = (m.group(1) if (topic == "User Taught Fact" and m.lastindex) else m.group(0)).strip(" .!")
+            break
+    if not learned_fact or len(learned_fact) < 4:
+        return None
+    try:
+        exists = (
+            db.query(BotKnowledgeItem)
+            .filter(BotKnowledgeItem.instruction == learned_fact)
+            .first()
+        )
+        if exists is None:
+            db.add(BotKnowledgeItem(topic=learned_topic or "Learned Memory", instruction=learned_fact))
+            db.commit()
+        return f"{learned_topic}: {learned_fact}"
+    except Exception:
+        db.rollback()
+        return None
 
 
 def get_bot_status(db: Session) -> Dict[str, Any]:
@@ -712,7 +754,11 @@ def generate_assistant_response(
     if rag_facts:
         context_parts.append(rag_facts)
     context_str = "\n\n".join(context_parts)
+    # Auto-learn personal preferences / taught facts into persistent BotKnowledgeItem memory
+    newly_learned = _auto_learn_from_message(db, message)
     custom_memories = _get_custom_memories(db)
+    if newly_learned and newly_learned not in custom_memories:
+        custom_memories.insert(0, newly_learned)
 
     # 2. Optional online Cloud LLM (Gemini / OpenAI-compatible) if configured
     cloud_reply = _call_optional_cloud_llm(
