@@ -48,6 +48,7 @@ class Settings:
     ENABLE_PERSONAL_BOT: bool = _parse_bool_env("ENABLE_PERSONAL_BOT", not IS_PRODUCTION)
     ENABLE_OFFLINE_TRANSLATOR: bool = _parse_bool_env("ENABLE_OFFLINE_TRANSLATOR", not IS_PRODUCTION)
     TORCH_NUM_THREADS: int = max(1, int(os.getenv("TORCH_NUM_THREADS", "1" if IS_PRODUCTION else "2")))
+    RATE_LIMIT_ENABLED: bool = _parse_bool_env("RATE_LIMIT_ENABLED", True)
 
     def is_personal_bot_enabled(self) -> bool:
         """Dynamic runtime check so env overrides (e.g. production or tests) apply immediately."""
@@ -101,7 +102,7 @@ class Settings:
     SUPABASE_STORAGE_BUCKET: str = os.getenv("SUPABASE_STORAGE_BUCKET", "dermascan-images")
     LLM_API_KEY: str = os.getenv("LLM_API_KEY", "")
     LLM_API_BASE_URL: str = os.getenv("LLM_API_BASE_URL", "")
-    LLM_MODEL_NAME: str = os.getenv("LLM_MODEL_NAME", "gemini-2.5-flash")
+    LLM_MODEL_NAME: str = os.getenv("LLM_MODEL_NAME", "gemini-3.5-flash-lite")
     HF_TOKEN: str = os.getenv("HF_TOKEN", "")
     EXTERNAL_TELEMEDICINE_API_KEY: str = os.getenv("EXTERNAL_TELEMEDICINE_API_KEY", "")
     OPTIONAL_NOTIFICATION_WEBHOOK_KEY: str = os.getenv("OPTIONAL_NOTIFICATION_WEBHOOK_KEY", "")
@@ -159,7 +160,7 @@ class Settings:
         return {
             "cloud_postgres_configured": self.database_backend == "postgresql",
             "supabase_configured": bool(self.SUPABASE_URL and self.SUPABASE_ANON_KEY),
-            "llm_assistant_api_configured": bool(self.LLM_API_KEY),
+            "llm_assistant_api_configured": bool(self.LLM_API_KEY or os.getenv("GEMINI_API_KEY")),
             "huggingface_token_configured": bool(self.HF_TOKEN),
             "telemedicine_api_configured": bool(self.EXTERNAL_TELEMEDICINE_API_KEY),
             "notification_webhook_configured": bool(self.OPTIONAL_NOTIFICATION_WEBHOOK_KEY),

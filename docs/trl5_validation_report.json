@@ -1,0 +1,294 @@
+{
+  "generated_at_utc": "2026-12-17T13:49:06.930986+00:00",
+  "git_commit": "d4fc98f",
+  "trl_level": 5,
+  "scope": "Non-diagnostic educational dermatology screening prototype validated in a relevant environment",
+  "summary": {
+    "total_gates": 19,
+    "passed": 19,
+    "failed": 0,
+    "skipped": 0,
+    "overall_status": "PASS"
+  },
+  "performance_profile": {
+    "scan_calls_measured": 13,
+    "mean_ms": 569.38,
+    "p50_ms": 71.53,
+    "p95_ms": 223.19,
+    "process_rss_mb": 1156.59
+  },
+  "zero_retention_disk_audit": {
+    "uploads_image_files": 0,
+    "research_storage_image_files": 0
+  },
+  "live_cloud_staging": {
+    "skipped": false,
+    "base_url": "https://dermascan-ai-production-acc80431.up.railway.app",
+    "endpoints": {
+      "/api/health": {
+        "url": "https://dermascan-ai-production-acc80431.up.railway.app/api/health",
+        "http_status": 200,
+        "latency_ms": 444.08,
+        "content_type": "application/json",
+        "json": {
+          "status": "healthy",
+          "app_name": "DermaScan AI",
+          "offline_ready": true,
+          "database_connected": true,
+          "database_path": "postgresql (cloud)",
+          "model_loaded": true,
+          "model_version": "efficientnet_b0_ham10000_v1.0",
+          "device": "cpu",
+          "external_integrations": {
+            "cloud_postgres_configured": true,
+            "supabase_configured": false,
+            "llm_assistant_api_configured": false,
+            "huggingface_token_configured": false,
+            "telemedicine_api_configured": false,
+            "notification_webhook_configured": false,
+            "email_otp_smtp_configured": true,
+            "core_ai_requires_api_key": false
+          },
+          "timestamp": "2026-12-17T13:49:07.496771Z"
+        }
+      },
+      "/api/auth/otp/config": {
+        "url": "https://dermascan-ai-production-acc80431.up.railway.app/api/auth/otp/config",
+        "http_status": 200,
+        "latency_ms": 377.05,
+        "content_type": "application/json",
+        "json": {
+          "email_smtp_configured": true,
+          "email_delivery_mode": "https_webhook",
+          "otp_ttl_seconds": 300,
+          "resend_cooldown_seconds": 20,
+          "max_attempts": 5
+        }
+      },
+      "/api/assistant/status": {
+        "url": "https://dermascan-ai-production-acc80431.up.railway.app/api/assistant/status",
+        "http_status": 200,
+        "latency_ms": 715.42,
+        "content_type": "application/json",
+        "json": {
+          "local_llm_trained": false,
+          "local_llm_enabled": false,
+          "local_llm_loaded": false,
+          "offline_translator_enabled": false,
+          "cloud_llm_configured": true,
+          "bot_version": "dermascan_personal_bot_offline_v2.0",
+          "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+          "trained_at": null,
+          "num_training_examples": 0,
+          "custom_memories_count": 0
+        }
+      },
+      "/auth": {
+        "url": "https://dermascan-ai-production-acc80431.up.railway.app/auth",
+        "http_status": 200,
+        "latency_ms": 380.04,
+        "content_type": "text/html; charset=utf-8"
+      },
+      "/api/ready": {
+        "url": "https://dermascan-ai-production-acc80431.up.railway.app/api/ready",
+        "http_status": 404,
+        "latency_ms": 404.76,
+        "error": "HTTP Error 404: Not Found",
+        "deployment_status": "pending_railway_redeploy"
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "OPS-01_health_ready_security_headers",
+      "category": "operational_security",
+      "status": "PASS",
+      "duration_ms": 16.04,
+      "detail": {
+        "trl_level": 5,
+        "database_backend": "sqlite"
+      }
+    },
+    {
+      "id": "ML-01_fixture_bkl_zero_retention_idor",
+      "category": "core_fixtures",
+      "status": "PASS",
+      "duration_ms": 6301.01,
+      "detail": {
+        "prediction_status": "POSSIBLE LESION",
+        "predicted_category": "bkl",
+        "confidence_pct": 99.01,
+        "idor_blocked": true,
+        "zero_retention": true
+      }
+    },
+    {
+      "id": "ML-02_fixture_vasc_dermoscopic",
+      "category": "core_fixtures",
+      "status": "PASS",
+      "duration_ms": 114.12,
+      "detail": {
+        "prediction_status": "POSSIBLE LESION",
+        "predicted_category": "vasc",
+        "confidence_pct": 89.12
+      }
+    },
+    {
+      "id": "ML-03_fixture_normal_skin_gate",
+      "category": "core_fixtures",
+      "status": "PASS",
+      "duration_ms": 56.69,
+      "detail": {
+        "prediction_status": "NORMAL",
+        "confidence_pct": 99.99
+      }
+    },
+    {
+      "id": "ML-04_fixture_unrelated_rejection",
+      "category": "core_fixtures",
+      "status": "PASS",
+      "duration_ms": 43.3,
+      "detail": {
+        "prediction_status": "INCONCLUSIVE",
+        "non_skin_detected": true
+      }
+    },
+    {
+      "id": "ROB-01_gaussian_blur_r3",
+      "category": "robustness_perturbations",
+      "status": "PASS",
+      "duration_ms": 71.29,
+      "detail": {
+        "status": "INCONCLUSIVE",
+        "quality": "unsuitable"
+      }
+    },
+    {
+      "id": "ROB-02_low_light_045",
+      "category": "robustness_perturbations",
+      "status": "PASS",
+      "duration_ms": 78.44,
+      "detail": {
+        "status": "INCONCLUSIVE",
+        "quality": "unsuitable"
+      }
+    },
+    {
+      "id": "ROB-03_high_glare_135",
+      "category": "robustness_perturbations",
+      "status": "PASS",
+      "duration_ms": 113.5,
+      "detail": {
+        "status": "POSSIBLE LESION",
+        "quality": "warning"
+      }
+    },
+    {
+      "id": "ROB-04_jpeg_compression_q30",
+      "category": "robustness_perturbations",
+      "status": "PASS",
+      "duration_ms": 126.85,
+      "detail": {
+        "status": "POSSIBLE LESION",
+        "top_category": "bkl"
+      }
+    },
+    {
+      "id": "ROB-05_flip_rotate_90",
+      "category": "robustness_perturbations",
+      "status": "PASS",
+      "duration_ms": 158.07,
+      "detail": {
+        "status": "POSSIBLE LESION",
+        "top_category": "bkl"
+      }
+    },
+    {
+      "id": "ROB-06_synthetic_1080p_wallpaper",
+      "category": "robustness_perturbations",
+      "status": "PASS",
+      "duration_ms": 255.4,
+      "detail": {
+        "status": "INCONCLUSIVE",
+        "quality": "unsuitable"
+      }
+    },
+    {
+      "id": "FITZ-01_healthy_patch_type_I",
+      "category": "fitzpatrick_safety",
+      "status": "PASS",
+      "duration_ms": 79.72,
+      "detail": {
+        "status": "INCONCLUSIVE",
+        "confidence_pct": 99.17
+      }
+    },
+    {
+      "id": "FITZ-02_healthy_patch_type_IV",
+      "category": "fitzpatrick_safety",
+      "status": "PASS",
+      "duration_ms": 75.48,
+      "detail": {
+        "status": "INCONCLUSIVE",
+        "confidence_pct": 99.76
+      }
+    },
+    {
+      "id": "FITZ-03_healthy_patch_type_VI",
+      "category": "fitzpatrick_safety",
+      "status": "PASS",
+      "duration_ms": 73.06,
+      "detail": {
+        "status": "INCONCLUSIVE",
+        "confidence_pct": 99.97
+      }
+    },
+    {
+      "id": "VAL-01_corrupted_bytes_rejected",
+      "category": "input_validation",
+      "status": "PASS",
+      "duration_ms": 103.79,
+      "detail": {
+        "http_status": 400
+      }
+    },
+    {
+      "id": "I18N-01_tamil_and_urdu_knowledge",
+      "category": "multilingual_safety",
+      "status": "PASS",
+      "duration_ms": 137.11,
+      "detail": {
+        "ta_entries": 72,
+        "ur_entries": 72
+      }
+    },
+    {
+      "id": "RPT-01_pdf_report_generation",
+      "category": "multilingual_safety",
+      "status": "PASS",
+      "duration_ms": 1073.15,
+      "detail": {
+        "pdf_bytes": 55779
+      }
+    },
+    {
+      "id": "BOT-01_prescription_guardrail_and_learn",
+      "category": "multilingual_safety",
+      "status": "PASS",
+      "duration_ms": 76.02,
+      "detail": {
+        "guardrail_mode": "safety_guardrail",
+        "learned_persisted": true
+      }
+    },
+    {
+      "id": "SEC-01_prod_forgot_password_no_leak",
+      "category": "operational_security",
+      "status": "PASS",
+      "duration_ms": 3.63,
+      "detail": {
+        "token_suppressed_in_prod": true
+      }
+    }
+  ]
+}

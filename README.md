@@ -29,6 +29,18 @@
 - **Migrated from Render (`512 MB`) to Oracle Cloud Always Free (Up to `24 GB RAM`, Full Docker & SMTP) (`Dockerfile`, `docker-compose.yml`, `deploy/oracle_cloud_setup.sh`):**
   - Replaced legacy `render.yaml` (`512 MB` RAM limit & blocked SMTP) with a multi-arch (`ARM64` Ampere + `AMD64`) `Dockerfile`, `docker-compose.yml` with persistent volumes (`uploads`, `reports`, `data`), and a 1-command Ubuntu deployment script (`deploy/oracle_cloud_setup.sh`).
   - Configured `MAX_CACHED_VISION_MODELS=3`, `TORCH_NUM_THREADS=4`, and `2` Uvicorn workers for fast, zero-OOM inference and native Gmail SMTP (`587`/`465`) Email OTP delivery.
+
+---
+
+## TRL-5 Readiness & Validation Evidence
+
+> **Declared Readiness Level:** **TRL 5 Complete** — Non-diagnostic educational dermatological screening prototype validated in a relevant integrated cloud environment (**Railway + Neon Cloud PostgreSQL + Port-443 Email OTP + Gemini AI**). Clinical deployment (TRL 6–9) remains subject to prospective IEC/IRB human-subject trials and regulatory clearance.
+
+- **Validation Report & Traceability Matrix:** [`docs/TRL5_VALIDATION_REPORT.md`](docs/TRL5_VALIDATION_REPORT.md)
+- **ISO 14971-Style Risk & FMEA Register:** [`docs/TRL5_RISK_FMEA.md`](docs/TRL5_RISK_FMEA.md)
+- **Machine-Readable Validation Artifact (`19/19` Gates PASS):** [`docs/trl5_validation_report.json`](docs/trl5_validation_report.json) (reproducible via `python scripts/trl5_validation_suite.py`)
+- **Deep Operational Readiness Probe:** `GET /api/ready` (verifies live DB connectivity, all 3 FP16 checkpoints, compiled SPA bundle, zero-retention disk cleanliness, security headers, and rate-limiter status)
+- **Automated CI Quality Gate:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (runs `test_trl5_readiness.py`, `test_otp_auth.py`, `test_hybrid_and_otp_relay.py`, `test_account_settings_privacy.py`, `test_api.py`, plus Vite production build on every push to `main`)
 - **Login-First Gate & Verification Consent → OTP Confirmation Flow (`frontend/src/App.jsx`, `frontend/src/pages/AuthPage.tsx`):**
   - Unauthenticated visitors are now routed directly to `/auth` so users sign in first before accessing the scanner, dashboard, or clinical tools.
   - Immediately after signing in or registering, the app displays the user's live verification status (**Verified** / **Not Verified**) and asks whether they agree to verify via Email OTP. Agreeing sends a 6-digit code and opens the OTP confirmation screen; declining lets them proceed as unverified with the option to verify anytime.

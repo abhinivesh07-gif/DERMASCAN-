@@ -6,11 +6,11 @@ Persistence tests for DermaScan AI.
 from __future__ import annotations
 
 import io
+import secrets
 import sys
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 from PIL import Image
 import pytest
 from fastapi.testclient import TestClient
@@ -31,6 +31,8 @@ DATA_DIR = PROJECT_ROOT / "data" / "ham10000"
 
 def _sample_ham_image_bytes() -> tuple[str, bytes]:
     if (MODEL_DIR / "splits.csv").exists():
+        import pandas as pd
+
         splits_df = pd.read_csv(MODEL_DIR / "splits.csv")
         test_row = splits_df[splits_df["split"] == "test"].iloc[0]
         img_path = DATA_DIR / "images" / f"{test_row['image_id']}.jpg"
@@ -65,56 +67,77 @@ def test_health_model_info_and_statistics():
 
 def test_full_analyze_history_unsuitable_pdf_and_delete_flow():
     fname, img_bytes = _sample_ham_image_bytes()
+    tag = secrets.token_hex(4)
+    user_id = None
 
     with TestClient(app) as client:
-        # 1. Analyze real HAM10000 test image
-        r_analyze = client.post(
-            "/api/analyze",
-            files={"file": (fname, img_bytes, "image/jpeg")},
-        )
-        assert r_analyze.status_code == 200, r_analyze.text
-        data = r_analyze.json()
-        rec_id = data["id"]
+        try:
+            r_reg = client.post(
+                "/api/auth/register",
+                json={
+                    "username": f"api_flow_{tag}",
+                    "email": f"api_flow_{tag}@local.test",
+                    "password": "StrongLocalPassword123!",
+                },
+            )
+            assert r_reg.status_code == 201, r_reg.text
+            token = r_reg.json()["access_token"]
+            user_id = r_reg.json()["user"]["id"]
+            headers = {"Authorization": f"Bearer {token}"}
 
-        assert data["predicted_category"] in HAM10000_CLASSES
-        assert 0.0 < data["confidence_score"] <= 1.0
-        assert len(data["top_predictions"]) == 3
-        assert data["gradcam_url"] and data["image_url"]
+            # 1. Analyze real HAM10000 test image
+            r_analyze = client.post(
+                "/api/analyze",
+                files={"file": (fname, img_bytes, "image/jpeg")},
+                headers=headers,
+            )
+            assert r_analyze.status_code == 200, r_analyze.text
+            data = r_analyze.json()
+            rec_id = data["id"]
 
-        # Verify uploaded original & Grad-CAM are served locally
-        assert client.get(data["image_url"]).status_code == 200
-        assert client.get(data["gradcam_url"]).status_code == 200
+            assert data["predicted_category"] in HAM10000_CLASSES
+            assert 0.0 < data["confidence_score"] <= 1.0
+            assert len(data["top_predictions"]) == 3
 
-        # 2. Verify record appears in GET /api/history
-        r_hist = client.get("/api/history")
-        assert r_hist.status_code == 200
-        ids = [item["id"] for item in r_hist.json()["items"]]
-        assert rec_id in ids
+            # Verify strict zero-retention photo privacy (no stored photo/Grad-CAM URLs & /uploads unmounted)
+            assert data["image_url"] == ""
+            assert data["gradcam_url"] is None
+            assert client.get("/uploads/nonexistent.jpg").status_code == 404
 
-        # 3. Verify GET /api/history/{id}
-        r_one = client.get(f"/api/history/{rec_id}")
-        assert r_one.status_code == 200
-        assert r_one.json()["id"] == rec_id
+            # 2. Verify record appears in GET /api/history for owner
+            r_hist = client.get("/api/history", headers=headers)
+            assert r_hist.status_code == 200
+            ids = [item["id"] for item in r_hist.json()["items"]]
+            assert rec_id in ids
 
-        # 4. Flag as unsuitable & verify persistence
-        r_flag = client.patch(
-            f"/api/history/{rec_id}/unsuitable",
-            json={"unsuitable": True},
-        )
-        assert r_flag.status_code == 200
-        assert r_flag.json()["unsuitable_flag"] is True
+            # 3. Verify GET /api/history/{id}
+            r_one = client.get(f"/api/history/{rec_id}", headers=headers)
+            assert r_one.status_code == 200
+            assert r_one.json()["id"] == rec_id
 
-        # 5. Generate offline PDF report
-        r_pdf = client.get(f"/api/history/{rec_id}/report")
-        assert r_pdf.status_code == 200
-        assert r_pdf.headers["content-type"] == "application/pdf"
-        assert r_pdf.content.startswith(b"%PDF"), "Generated report is not a valid PDF"
-        assert len(r_pdf.content) > 5000
+            # 4. Flag as unsuitable & verify persistence
+            r_flag = client.patch(
+                f"/api/history/{rec_id}/unsuitable",
+                json={"unsuitable": True},
+                headers=headers,
+            )
+            assert r_flag.status_code == 200
+            assert r_flag.json()["unsuitable_flag"] is True
 
-        # 6. Delete record and verify cleanup
-        r_del = client.delete(f"/api/history/{rec_id}")
-        assert r_del.status_code == 200
-        assert client.get(f"/api/history/{rec_id}").status_code == 404
+            # 5. Generate offline PDF report
+            r_pdf = client.get(f"/api/history/{rec_id}/report", headers=headers)
+            assert r_pdf.status_code == 200
+            assert r_pdf.headers["content-type"] == "application/pdf"
+            assert r_pdf.content.startswith(b"%PDF"), "Generated report is not a valid PDF"
+            assert len(r_pdf.content) > 5000
+
+            # 6. Delete record and verify cleanup
+            r_del = client.delete(f"/api/history/{rec_id}", headers=headers)
+            assert r_del.status_code == 200
+            assert client.get(f"/api/history/{rec_id}", headers=headers).status_code == 404
+        finally:
+            if user_id is not None:
+                client.delete(f"/api/users/{user_id}")
 
 
 def test_invalid_format_oversized_and_blurry_dark_warnings():
@@ -142,20 +165,36 @@ def test_invalid_format_oversized_and_blurry_dark_warnings():
         assert r_big.status_code == 413
 
         # 4. Very dark image gets unsuitable quality warning
-        dark_img = Image.fromarray(np.full((256, 256, 3), 8, dtype=np.uint8))
-        buf = io.BytesIO()
-        dark_img.save(buf, format="PNG")
-        r_dark = client.post(
-            "/api/analyze",
-            files={"file": ("dark.png", buf.getvalue(), "image/png")},
+        tag = secrets.token_hex(4)
+        r_reg = client.post(
+            "/api/auth/register",
+            json={
+                "username": f"dark_chk_{tag}",
+                "email": f"dark_chk_{tag}@local.test",
+                "password": "StrongLocalPassword123!",
+            },
         )
-        assert r_dark.status_code == 200
-        d_json = r_dark.json()
-        assert d_json["image_quality_status"] == "unsuitable"
-        assert d_json["unsuitable_flag"] is True
-        assert len(d_json["quality_assessment"]["warnings"]) >= 1
-        # Clean up test record
-        client.delete(f"/api/history/{d_json['id']}")
+        assert r_reg.status_code == 201
+        uid = r_reg.json()["user"]["id"]
+        hdrs = {"Authorization": f"Bearer {r_reg.json()['access_token']}"}
+        try:
+            dark_img = Image.fromarray(np.full((256, 256, 3), 8, dtype=np.uint8))
+            buf = io.BytesIO()
+            dark_img.save(buf, format="PNG")
+            r_dark = client.post(
+                "/api/analyze",
+                files={"file": ("dark.png", buf.getvalue(), "image/png")},
+                headers=hdrs,
+            )
+            assert r_dark.status_code == 200
+            d_json = r_dark.json()
+            assert d_json["image_quality_status"] == "unsuitable"
+            assert d_json["unsuitable_flag"] is True
+            assert len(d_json["quality_assessment"]["warnings"]) >= 1
+            # Clean up test record
+            client.delete(f"/api/history/{d_json['id']}", headers=hdrs)
+        finally:
+            client.delete(f"/api/users/{uid}")
 
 
 def test_persistence_across_restart_and_bcrypt_password_hashing():
@@ -193,13 +232,14 @@ def test_persistence_across_restart_and_bcrypt_password_hashing():
         assert r_an.status_code == 200
         created_id = r_an.json()["id"]
 
-    # Session 2 (simulated full app restart): verify record persists in SQLite
+    # Session 2 (simulated full app restart): verify record persists in DB
     with TestClient(app) as client2:
-        r_check = client2.get(f"/api/history/{created_id}")
+        hdrs2 = {"X-User-Id": str(user_id)}
+        r_check = client2.get(f"/api/history/{created_id}", headers=hdrs2)
         assert r_check.status_code == 200
         assert r_check.json()["id"] == created_id
 
         # Clean up test user & cascaded record + files
         r_del_user = client2.delete(f"/api/users/{user_id}")
         assert r_del_user.status_code == 200
-        assert client2.get(f"/api/history/{created_id}").status_code == 404
+        assert client2.get(f"/api/history/{created_id}", headers=hdrs2).status_code == 404

@@ -10,14 +10,19 @@ Serves:
 
 from __future__ import annotations
 
+from collections import deque
 from contextlib import asynccontextmanager
+import os
 from pathlib import Path
 import sys
+import threading
+import time
+import uuid
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 # Ensure `backend/` is on sys.path whether run from project root or backend/
@@ -62,15 +67,103 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="DermaScan AI — Offline Skin Condition Recognition API",
+    title="DermaScan AI — Online Skin Condition Recognition API",
     description=(
-        "Offline-first computer vision REST API for dermoscopic pigmented skin-lesion "
-        "analysis using a locally trained PyTorch EfficientNet-B0 model on HAM10000 "
-        "with Grad-CAM visual explainability, SQLite storage, and local PDF reports."
+        "Cloud-native computer vision REST API for educational skin screening using a "
+        "two-stage PyTorch EfficientNet-B0 pipeline (Stage-1 normal-vs-lesion safety gate, "
+        "7-class HAM10000 dermoscopic, and 65-class clinical models) with zero-retention "
+        "in-memory photo privacy, Neon PostgreSQL persistence, Port-443 Email OTP, and "
+        "optional Gemini AI clinical assistant."
     ),
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
+
+# ------------------------------------------------------------------------------
+# TRL-5 Operational Controls: Sliding-Window Rate Limiter, Security Headers &
+# Request-ID Tracing
+# ------------------------------------------------------------------------------
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_LIMIT_BUCKETS: dict[tuple[str, str], deque[float]] = {}
+_RATE_LIMIT_WINDOW_SECONDS = 60.0
+_RATE_LIMIT_RULES: dict[tuple[str, str], int] = {
+    ("POST", "/api/analyze"): 20,
+    ("POST", "/api/auth/otp/send"): 8,
+    ("POST", "/api/auth/login"): 20,
+    ("POST", "/api/auth/register"): 20,
+    ("POST", "/api/auth/forgot-password"): 15,
+    ("POST", "/api/assistant/chat"): 40,
+}
+
+
+def reset_rate_limits() -> None:
+    """Clear sliding-window rate-limit buckets (for isolated automated test runs)."""
+    with _RATE_LIMIT_LOCK:
+        _RATE_LIMIT_BUCKETS.clear()
+
+
+def _extract_client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        first = xff.split(",")[0].strip()
+        if first:
+            return first
+    if request.client and request.client.host:
+        return str(request.client.host)
+    return "unknown"
+
+
+def _apply_security_and_tracing_headers(
+    response, request: Request, request_id: str, elapsed_ms: float
+) -> None:
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.1f}"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
+    if (
+        request.headers.get("x-forwarded-proto", "").lower() == "https"
+        or request.url.scheme == "https"
+    ):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+
+@app.middleware("http")
+async def security_tracing_and_rate_limit_middleware(request: Request, call_next):
+    t0 = time.perf_counter()
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:16]
+
+    enforce_rl = settings.RATE_LIMIT_ENABLED and (
+        not os.getenv("PYTEST_CURRENT_TEST")
+        or os.getenv("DERMASCAN_ENFORCE_RATE_LIMIT_IN_TESTS") == "1"
+    )
+    rule_key = (request.method.upper(), request.url.path)
+    limit = _RATE_LIMIT_RULES.get(rule_key) if enforce_rl else None
+    if limit is not None:
+        now = time.monotonic()
+        bucket_key = (_extract_client_ip(request), f"{rule_key[0]}:{rule_key[1]}")
+        with _RATE_LIMIT_LOCK:
+            q = _RATE_LIMIT_BUCKETS.setdefault(bucket_key, deque())
+            cutoff = now - _RATE_LIMIT_WINDOW_SECONDS
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if len(q) >= limit:
+                retry_after = max(1, int(_RATE_LIMIT_WINDOW_SECONDS - (now - q[0])) + 1)
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                resp_429 = JSONResponse(
+                    status_code=429,
+                    content={"detail": "Rate limit exceeded. Please wait a moment and try again."},
+                    headers={"Retry-After": str(retry_after)},
+                )
+                _apply_security_and_tracing_headers(resp_429, request, request_id, elapsed_ms)
+                return resp_429
+            q.append(now)
+
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    _apply_security_and_tracing_headers(response, request, request_id, elapsed_ms)
+    return response
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(

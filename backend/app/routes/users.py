@@ -8,6 +8,7 @@ structured for seamless Supabase Auth integration when configured.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import os
 import re
 from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -15,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database.db import get_db
 from app.models.tables import (
     AnalysisRecord,
@@ -186,6 +188,17 @@ def auth_me(
 @router.post("/api/auth/forgot-password")
 def auth_forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
+    is_prod = os.getenv("APP_ENV", settings.APP_ENV).strip().lower() in {"production", "prod"}
+    if is_prod:
+        return {
+            "status": "requested",
+            "message": (
+                "If an account with that email exists, please sign in using Email OTP "
+                "verification or contact support to reset your password."
+            ),
+            "offline_reset_token": None,
+        }
+
     user = db.query(User).filter(User.email == email).first()
     if not user:
         # Do not leak account existence in standard message while keeping local UX clear

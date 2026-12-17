@@ -57,9 +57,14 @@ def _assert_record_owner(
     analysis_id: int,
     owner_uid: Optional[int],
 ) -> AnalysisRecord:
+    if owner_uid is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required to access private analysis records.",
+        )
     if record is None:
         raise HTTPException(status_code=404, detail=f"Analysis record #{analysis_id} not found.")
-    if owner_uid is not None and record.user_id != owner_uid:
+    if record.user_id != owner_uid:
         raise HTTPException(
             status_code=403,
             detail="Access denied: private analysis records are visible only to the account owner.",
@@ -262,16 +267,21 @@ def download_analysis_report(
 
 
 @router.post("/reports/generate")
-def generate_report_endpoint(payload: GenerateReportRequest, db: Session = Depends(get_db)):
-    """Generate a multilingual PDF report for an analysis ID and return metadata and download URL."""
+def generate_report_endpoint(
+    payload: GenerateReportRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
+    db: Session = Depends(get_db),
+):
+    """Generate a multilingual PDF report strictly for the owning account holder."""
+    owner_uid = _resolve_owner_user_id(authorization, x_user_id)
     record = (
         db.query(AnalysisRecord)
         .options(joinedload(AnalysisRecord.prediction_details))
         .filter(AnalysisRecord.id == payload.analysis_id)
         .first()
     )
-    if record is None:
-        raise HTTPException(status_code=404, detail=f"Analysis record #{payload.analysis_id} not found.")
+    record = _assert_record_owner(record, payload.analysis_id, owner_uid)
 
     pdf_path = generate_analysis_pdf(record, lang=payload.lang)
     lang_tag = payload.lang.strip().lower().split("-")[0] if payload.lang else "en"
