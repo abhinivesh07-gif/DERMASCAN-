@@ -31,6 +31,7 @@ export default {
       },
       fontFamily: {
         sans: [
+          'IBM Plex Sans',
           'Segoe UI',
           'Nirmala UI',
           'Noto Sans',
@@ -51,6 +52,7 @@ export default {
           'Arial',
           'sans-serif',
         ],
+        mono: ['IBM Plex Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
       boxShadow: {
         card: '0 1px 3px rgba(11, 37, 69, 0.06), 0 6px 20px rgba(11, 37, 69, 0.04)',

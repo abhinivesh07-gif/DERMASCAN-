@@ -4,7 +4,8 @@
 
 @layer base {
   :root {
-    --app-font-family: 'Segoe UI', 'Nirmala UI', 'Noto Sans', 'Tahoma', system-ui, -apple-system, sans-serif;
+    --app-font-family: 'IBM Plex Sans', 'Nirmala UI', 'Noto Sans', 'Tahoma', system-ui, -apple-system, sans-serif;
+    --app-mono-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --app-line-height: 1.55;
     --nav-link-fs: 0.75rem;
     --nav-link-lh: 1.5;
@@ -76,7 +77,38 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-family: var(--app-font-family);
+    font-feature-settings: 'kern' 1, 'liga' 1;
     line-height: var(--app-line-height);
+  }
+
+  /* Precision clinical typography for Latin script (strictly scoped so Urdu cursive joining is unaffected) */
+  html[data-script="latin"] h1,
+  html[data-script="latin"] h2 {
+    font-weight: 600 !important;
+    letter-spacing: -0.025em;
+  }
+
+  html[data-script="latin"] h3 {
+    font-weight: 600 !important;
+    letter-spacing: -0.015em;
+  }
+
+  html[data-script="latin"] .font-extrabold {
+    font-weight: 600;
+  }
+
+  .tabular-nums,
+  code,
+  pre {
+    font-family: var(--app-mono-family);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum' 1;
+  }
+
+  [data-prediction-status] > div > div > span:first-child {
+    font-family: var(--app-mono-family);
+    letter-spacing: 0.06em;
+    font-weight: 600;
   }
 
   /* Ensure form controls inherit active Indic/Urdu font stacks consistently in Firefox, Chrome & Edge */
@@ -287,113 +319,221 @@
 }
 
 /* ==========================================================================
-   PROFESSIONAL CLINICAL DARK THEME (Neutral Obsidian / Graphite Workstation)
-   Restrained neutral charcoal surfaces, crisp 1px architectural hairlines,
-   high-contrast zinc typography, and disciplined clinical teal accents.
+   RADIX COLORS v3 DARK SYSTEM (Sage Dark + Jade Dark + Amber Dark + Ruby Dark)
+   Precision-instrument dark workstation with organic mineral charcoal,
+   stepped Radix contrast surfaces, architectural 1px hairlines, and IBM Plex.
    ========================================================================== */
 html.dark {
   color-scheme: dark;
+
+  /* Radix Sage Dark (Neutral Mineral Slate-Green Canvas & Surfaces) */
+  --sage-1: #101211;
+  --sage-2: #171918;
+  --sage-3: #202221;
+  --sage-4: #272a29;
+  --sage-5: #2f3331;
+  --sage-6: #373b39;
+  --sage-7: #444947;
+  --sage-8: #58605d;
+  --sage-9: #6b7370;
+  --sage-10: #7c8481;
+  --sage-11: #adb5b2;
+  --sage-12: #eceeed;
+
+  /* Radix Jade Dark (Primary Clinical Accent & Normal Status) */
+  --jade-1: #0d1512;
+  --jade-2: #121c18;
+  --jade-3: #0f2e22;
+  --jade-4: #0b3b2c;
+  --jade-5: #114837;
+  --jade-6: #1b5745;
+  --jade-7: #246854;
+  --jade-8: #2a7e68;
+  --jade-9: #29a383;
+  --jade-10: #27b08b;
+  --jade-11: #1fd8a4;
+  --jade-12: #adf0d4;
+
+  /* Radix Amber Dark (Warning, Triage Notice, Inconclusive) */
+  --amber-1: #16120c;
+  --amber-2: #1d180f;
+  --amber-3: #302008;
+  --amber-4: #3f2700;
+  --amber-6: #5c3d05;
+  --amber-7: #714f19;
+  --amber-9: #ffc53d;
+  --amber-11: #ffca16;
+  --amber-12: #ffe7b3;
+
+  /* Radix Ruby Dark (High-Risk Lesions, Errors, Danger Actions) */
+  --ruby-1: #191113;
+  --ruby-2: #1e1517;
+  --ruby-3: #3a141e;
+  --ruby-4: #4e1325;
+  --ruby-6: #6f2539;
+  --ruby-7: #883447;
+  --ruby-9: #e54666;
+  --ruby-10: #ec5a72;
+  --ruby-11: #ff949d;
+  --ruby-12: #fed2e1;
 }
 
 html.dark body {
-  background-color: #09090b;
-  color: #e4e4e7;
+  background-color: var(--sage-1);
+  color: var(--sage-12);
 }
 
 html.dark .app-shell-bg {
-  background-color: #09090b;
+  background-color: var(--sage-1);
   background-image: none;
 }
 
 html.dark .app-header,
 html.dark header {
-  background-color: rgba(9, 9, 11, 0.88) !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: rgba(16, 18, 17, 0.88) !important;
+  border-color: var(--sage-6) !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: none;
 }
 
 html.dark footer {
-  background-color: #09090b !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: var(--sage-1) !important;
+  border-color: var(--sage-6) !important;
 }
 
 html.dark .glass-panel {
-  background: rgba(17, 18, 21, 0.86);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(23, 25, 24, 0.88);
+  border-color: var(--sage-6);
 }
 
-/* Matte graphite cards with crisp 1px architectural borders */
+/* Stepped Radix Sage cards with precision top hairline */
 html.dark .med-card,
 html.dark .med-card-hover,
 html.dark .bg-white,
 html.dark .bg-white\/95,
 html.dark .bg-white\/90,
 html.dark .bg-white\/80 {
-  background-color: #111215 !important;
-  border-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: var(--sage-2) !important;
+  border-color: var(--sage-6) !important;
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.4),
-    0 8px 24px -16px rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 rgba(236, 238, 237, 0.045),
+    0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 html.dark .med-card-hover:hover {
-  border-color: rgba(255, 255, 255, 0.16) !important;
+  border-color: var(--sage-8) !important;
   box-shadow:
-    0 2px 6px rgba(0, 0, 0, 0.45),
-    0 12px 28px -14px rgba(0, 0, 0, 0.75);
+    inset 0 1px 0 rgba(236, 238, 237, 0.07),
+    0 4px 16px -8px rgba(0, 0, 0, 0.65);
 }
 
 /* Nested / inset card panels */
 html.dark .bg-slate-50,
 html.dark .bg-slate-50\/60,
 html.dark .bg-slate-50\/70,
-html.dark .bg-slate-50\/80 {
-  background-color: #16171b !important;
+html.dark .bg-slate-50\/80,
+html.dark .bg-slate-50\/90 {
+  background-color: var(--sage-3) !important;
 }
 
 html.dark .bg-slate-100,
-html.dark .bg-slate-200 {
-  background-color: #1c1e24 !important;
+html.dark .bg-slate-200,
+html.dark .bg-navy-50,
+html.dark .bg-navy-100 {
+  background-color: var(--sage-4) !important;
+  border-color: var(--sage-6) !important;
 }
 
+/* Dark media wells, code blocks, and non-button navy surfaces */
+html.dark .bg-navy-950,
+html.dark .bg-navy-950\/50,
+html.dark .bg-navy-950\/80,
+html.dark .bg-navy-950\/85 {
+  background-color: var(--sage-1) !important;
+}
+
+html.dark .bg-navy-900,
+html.dark .bg-navy-900\/90 {
+  background-color: var(--sage-3) !important;
+  color: var(--sage-12) !important;
+  border-color: var(--sage-6) !important;
+}
+
+/* Subtle Radix Jade accent surfaces */
 html.dark .bg-medical-50,
 html.dark .bg-medical-50\/80,
 html.dark .bg-medical-50\/75,
 html.dark .bg-medical-50\/70,
 html.dark .bg-medical-50\/60,
 html.dark .bg-medical-50\/50,
-html.dark .bg-medical-50\/40 {
-  background-color: rgba(20, 184, 166, 0.08) !important;
-}
-
-html.dark .bg-medical-100,
-html.dark .bg-medical-100\/75 {
-  background-color: rgba(20, 184, 166, 0.14) !important;
-}
-
-html.dark .bg-navy-50,
-html.dark .bg-navy-100 {
-  background-color: #18191e !important;
-  border-color: rgba(255, 255, 255, 0.1) !important;
-}
-
+html.dark .bg-medical-50\/40,
 html.dark .bg-cyan-50,
 html.dark .bg-cyan-50\/90,
 html.dark .bg-sky-50 {
-  background-color: rgba(20, 184, 166, 0.08) !important;
+  background-color: var(--jade-2) !important;
 }
 
-/* Understated clinical status surfaces in dark mode */
+html.dark .bg-medical-100,
+html.dark .bg-medical-100\/80,
+html.dark .bg-medical-100\/75 {
+  background-color: var(--jade-3) !important;
+}
+
+/* Refined Radix Jade chat bubbles / non-button medical pills (replaces bright #0278c1 blue) */
+html.dark .bg-medical-600,
+html.dark .bg-medical-600\/95 {
+  background-color: var(--jade-4) !important;
+  color: var(--jade-12) !important;
+  border-color: var(--jade-7) !important;
+}
+
+html.dark .bg-medical-500,
+html.dark .bg-medical-500\/25 {
+  background-color: var(--jade-4) !important;
+  color: var(--jade-11) !important;
+}
+
+html.dark span.bg-medical-600.rounded-full,
+html.dark div.bg-medical-500.rounded-full {
+  background-color: var(--jade-9) !important;
+  border-color: transparent !important;
+}
+
+html.dark .from-navy-900 {
+  --tw-gradient-from: var(--jade-8) var(--tw-gradient-from-position);
+}
+
+html.dark .to-medical-500 {
+  --tw-gradient-to: var(--jade-10) var(--tw-gradient-to-position);
+}
+
+/* Restrain decorative cyan blurs/dots in dark mode */
+html.dark .bg-cyan-300\/20,
+html.dark .bg-cyan-400\/20,
+html.dark .bg-cyan-500\/10 {
+  background-color: var(--jade-3) !important;
+}
+
+html.dark .bg-cyan-300\/20.blur-3xl {
+  opacity: 0 !important;
+}
+
+/* Radix Jade, Amber & Ruby status surfaces */
 html.dark .bg-emerald-50,
 html.dark .bg-emerald-50\/40,
+html.dark .bg-emerald-50\/60,
 html.dark .bg-emerald-50\/95 {
-  background-color: rgba(16, 185, 129, 0.09) !important;
+  background-color: var(--jade-2) !important;
 }
 
 html.dark .bg-emerald-100 {
-  background-color: rgba(16, 185, 129, 0.15) !important;
+  background-color: var(--jade-3) !important;
+}
+
+html.dark .bg-emerald-700 {
+  background-color: var(--jade-9) !important;
+  color: #081410 !important;
 }
 
 html.dark .bg-amber-50,
@@ -402,110 +542,127 @@ html.dark .bg-amber-50\/70,
 html.dark .bg-amber-50\/80,
 html.dark .bg-amber-50\/90,
 html.dark .bg-amber-50\/95 {
-  background-color: rgba(245, 158, 11, 0.09) !important;
+  background-color: var(--amber-2) !important;
 }
 
 html.dark .bg-amber-100,
 html.dark .bg-amber-200\/70 {
-  background-color: rgba(245, 158, 11, 0.15) !important;
+  background-color: var(--amber-3) !important;
+}
+
+html.dark .bg-amber-600 {
+  background-color: var(--amber-9) !important;
+  color: #16120c !important;
 }
 
 html.dark .bg-red-50,
 html.dark .bg-red-50\/90,
 html.dark .bg-red-50\/95 {
-  background-color: rgba(239, 68, 68, 0.09) !important;
+  background-color: var(--ruby-2) !important;
 }
 
 html.dark .bg-red-100 {
-  background-color: rgba(239, 68, 68, 0.15) !important;
+  background-color: var(--ruby-3) !important;
 }
 
-/* Crisp neutral borders */
+html.dark .bg-red-700 {
+  background-color: var(--ruby-9) !important;
+  color: #ffffff !important;
+}
+
+/* Radix 1px architectural hairline borders */
 html.dark .border-slate-100,
 html.dark .border-slate-200,
 html.dark .border-slate-200\/80,
 html.dark .border-slate-200\/85,
 html.dark .border-slate-200\/90,
 html.dark .border-slate-300 {
-  border-color: rgba(255, 255, 255, 0.09) !important;
+  border-color: var(--sage-6) !important;
 }
 
 html.dark .border-medical-200,
-html.dark .border-medical-300 {
-  border-color: rgba(20, 184, 166, 0.25) !important;
+html.dark .border-medical-300,
+html.dark .border-medical-500 {
+  border-color: var(--jade-6) !important;
 }
 
 html.dark .border-emerald-200,
 html.dark .border-emerald-300 {
-  border-color: rgba(16, 185, 129, 0.26) !important;
+  border-color: var(--jade-6) !important;
 }
 
 html.dark .border-amber-200,
 html.dark .border-amber-200\/80,
 html.dark .border-amber-300,
 html.dark .border-amber-300\/90 {
-  border-color: rgba(245, 158, 11, 0.28) !important;
+  border-color: var(--amber-6) !important;
 }
 
 html.dark .border-red-200,
 html.dark .border-red-300 {
-  border-color: rgba(239, 68, 68, 0.28) !important;
+  border-color: var(--ruby-6) !important;
 }
 
-/* Crisp zinc typographic hierarchy */
+/* Radix Sage / Jade / Amber / Ruby typographic hierarchy */
 html.dark .text-navy-900,
 html.dark .text-navy-900\/90,
 html.dark .text-navy-800,
 html.dark .text-navy-800\/90,
 html.dark .text-slate-900,
-html.dark .text-slate-800 {
-  color: #f4f4f5 !important;
+html.dark .text-slate-800,
+html.dark .text-cyan-100 {
+  color: var(--sage-12) !important;
 }
 
 html.dark .text-slate-700,
 html.dark .text-slate-600 {
-  color: #a1a1aa !important;
+  color: var(--sage-11) !important;
 }
 
 html.dark .text-slate-500 {
-  color: #71717a !important;
+  color: var(--sage-10) !important;
 }
 
 html.dark .text-medical-700,
 html.dark .text-medical-800,
-html.dark .text-medical-600 {
-  color: #2dd4bf !important;
+html.dark .text-medical-600,
+html.dark .text-medical-300,
+html.dark .text-cyan-200,
+html.dark .text-cyan-300 {
+  color: var(--jade-11) !important;
 }
 
 html.dark .text-emerald-700,
 html.dark .text-emerald-800,
 html.dark .text-emerald-900,
 html.dark .text-emerald-950 {
-  color: #34d399 !important;
+  color: var(--jade-12) !important;
 }
 
+html.dark .text-amber-700,
 html.dark .text-amber-800,
 html.dark .text-amber-900,
 html.dark .text-amber-950,
 html.dark .text-amber-950\/90 {
-  color: #fbbf24 !important;
+  color: var(--amber-12) !important;
 }
 
+html.dark .text-red-600,
 html.dark .text-red-700,
 html.dark .text-red-800,
 html.dark .text-red-900,
 html.dark .text-red-950 {
-  color: #f87171 !important;
+  color: var(--ruby-11) !important;
 }
 
-/* Architectural matte primary & clinical action buttons (zero neon gradients) */
+/* Radix precision matte buttons */
 html.dark .btn-primary,
 html.dark button.bg-navy-900,
 html.dark a.bg-navy-900,
 html.dark .header-nav-link.bg-navy-900 {
-  background: #f4f4f5 !important;
-  color: #09090b !important;
-  border-color: #f4f4f5 !important;
+  background: var(--sage-12) !important;
+  color: var(--sage-1) !important;
+  border-color: var(--sage-12) !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
@@ -517,89 +674,101 @@ html.dark a.bg-navy-900:hover {
 }
 
 html.dark .btn-medical {
-  background: #0d9488 !important;
-  color: #ffffff !important;
-  border-color: #0d9488 !important;
+  background: var(--jade-9) !important;
+  color: #081410 !important;
+  border-color: var(--jade-9) !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 html.dark .btn-medical:hover {
-  background: #0f766e !important;
+  background: var(--jade-10) !important;
+  border-color: var(--jade-10) !important;
 }
 
 html.dark .btn-secondary {
-  background-color: #18191e !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  color: #e4e4e7 !important;
+  background-color: var(--sage-3) !important;
+  border-color: var(--sage-7) !important;
+  color: var(--sage-12) !important;
 }
 
 html.dark .btn-secondary:hover {
-  background-color: #22242c !important;
-  border-color: rgba(255, 255, 255, 0.2) !important;
+  background-color: var(--sage-4) !important;
+  border-color: var(--sage-8) !important;
   color: #ffffff !important;
 }
 
 html.dark .btn-danger {
-  background-color: rgba(239, 68, 68, 0.12) !important;
-  border-color: rgba(239, 68, 68, 0.28) !important;
-  color: #f87171 !important;
+  background-color: var(--ruby-3) !important;
+  border-color: var(--ruby-7) !important;
+  color: var(--ruby-11) !important;
 }
 
 html.dark .btn-danger:hover {
-  background-color: rgba(239, 68, 68, 0.2) !important;
+  background-color: var(--ruby-4) !important;
+  border-color: var(--ruby-9) !important;
+}
+
+html.dark .btn-danger-solid {
+  background-color: var(--ruby-9) !important;
+  border-color: var(--ruby-9) !important;
+  color: #ffffff !important;
+}
+
+html.dark .btn-danger-solid:hover {
+  background-color: var(--ruby-10) !important;
 }
 
 /* Hover states on dark lists/buttons */
 html.dark .hover\:bg-medical-50:hover,
 html.dark .hover\:bg-slate-100:hover,
 html.dark .hover\:bg-white:hover {
-  background-color: #1e2027 !important;
+  background-color: var(--sage-4) !important;
 }
 
-/* Clean matte form controls in dark mode */
+/* Precision dark form controls */
 html.dark input,
 html.dark select,
 html.dark textarea {
-  background-color: #0c0d10 !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  color: #f4f4f5 !important;
+  background-color: var(--sage-1) !important;
+  border-color: var(--sage-7) !important;
+  color: var(--sage-12) !important;
 }
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #52525b !important;
+  color: var(--sage-9) !important;
 }
 
 html.dark input:focus,
 html.dark select:focus,
 html.dark textarea:focus {
-  border-color: #14b8a6 !important;
-  box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.18) !important;
+  border-color: var(--jade-8) !important;
+  box-shadow: 0 0 0 2px var(--jade-4) !important;
 }
 
 html.dark option {
-  background-color: #111215;
-  color: #f4f4f5;
+  background-color: var(--sage-2);
+  color: var(--sage-12);
 }
 
 /* Hero dark panel override */
 html.dark .from-navy-950 {
-  --tw-gradient-from: #111215 var(--tw-gradient-from-position);
+  --tw-gradient-from: var(--sage-2) var(--tw-gradient-from-position);
 }
 
 /* Recharts dark-mode readability */
 html.dark .recharts-cartesian-axis-tick-value {
-  fill: #a1a1aa !important;
+  fill: var(--sage-11) !important;
 }
 
 html.dark .recharts-cartesian-grid line {
-  stroke: rgba(255, 255, 255, 0.08) !important;
+  stroke: var(--sage-5) !important;
 }
 
 html.dark .recharts-default-tooltip {
-  background-color: #111215 !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-  color: #f4f4f5 !important;
+  background-color: var(--sage-2) !important;
+  border-color: var(--sage-7) !important;
+  color: var(--sage-12) !important;
   border-radius: 10px !important;
 }
 
@@ -609,14 +778,14 @@ html.dark ::-webkit-scrollbar {
   height: 8px;
 }
 html.dark ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: var(--sage-1);
 }
 html.dark ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: var(--sage-5);
   border-radius: 9999px;
 }
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: var(--sage-7);
 }
 
 @media print {
@@ -725,9 +894,9 @@ html[data-scrolled="true"] .app-header {
 }
 
 html.dark[data-scrolled="true"] .app-header {
-  background-color: rgba(9, 9, 11, 0.94) !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.7);
+  background-color: rgba(16, 18, 17, 0.94) !important;
+  border-color: var(--sage-7) !important;
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.65);
 }
 
 /* Subtle architectural surface lift on interactive dark cards */
@@ -746,28 +915,14 @@ html.dark[data-scrolled="true"] .app-header {
   }
 
   html.dark .med-card-hover::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 260ms ease;
-    background: radial-gradient(
-      280px circle at var(--mx, 50%) var(--my, 50%),
-      rgba(255, 255, 255, 0.03),
-      transparent 65%
-    );
-  }
-
-  html.dark .med-card-hover:hover::after {
-    opacity: 1;
+    display: none;
   }
 }
 
 /* Dark mode styling for native-feel Mobile Touch Bottom Dock */
 html.dark .mobile-touch-dock {
-  background-color: rgba(9, 9, 11, 0.94) !important;
-  border-color: rgba(255, 255, 255, 0.1) !important;
+  background-color: rgba(16, 18, 17, 0.94) !important;
+  border-color: var(--sage-6) !important;
   box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
 }
 
@@ -781,9 +936,14 @@ html.dark .mobile-touch-dock {
 }
 
 html.dark .page-opening-curtain {
-  background: rgba(9, 9, 11, 0.94);
+  background: rgba(16, 18, 17, 0.94);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
+}
+
+html.dark .page-opening-curtain .border-cyan-400,
+html.dark .page-opening-curtain .border-cyan-400\/70 {
+  border-color: var(--jade-8) !important;
 }
 
 .page-opening-medallion {
@@ -793,9 +953,9 @@ html.dark .page-opening-curtain {
 }
 
 html.dark .page-opening-medallion {
-  background: #141519;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.75);
+  background: var(--sage-2);
+  border: 1px solid var(--sage-6);
+  box-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.7);
 }
 
 .page-opening-title {
@@ -803,7 +963,7 @@ html.dark .page-opening-medallion {
 }
 
 html.dark .page-opening-title {
-  color: #f4f4f5;
+  color: var(--sage-12);
   text-shadow: none;
 }
 
@@ -812,7 +972,7 @@ html.dark .page-opening-title {
 }
 
 html.dark .page-opening-subtitle {
-  color: #a1a1aa;
+  color: var(--sage-11);
 }
 
 /* Respect user reduced-motion preference cleanly */
