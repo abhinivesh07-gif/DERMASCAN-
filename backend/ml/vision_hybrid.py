@@ -133,6 +133,12 @@ def analyze_skin_image_with_gemini(
     )
 
     b64_img = _encode_compact_jpeg_b64(pil_image, max_side=512)
+    base_gen_cfg: Dict[str, Any] = {
+        "temperature": 0.25,
+        "maxOutputTokens": 2048,
+        "responseMimeType": "application/json",
+        "thinkingConfig": {"thinkingLevel": "low"},
+    }
     payload = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": [
@@ -144,11 +150,7 @@ def analyze_skin_image_with_gemini(
                 ],
             }
         ],
-        "generationConfig": {
-            "temperature": 0.25,
-            "maxOutputTokens": 2048,
-            "responseMimeType": "application/json",
-        },
+        "generationConfig": base_gen_cfg,
     }
 
     deprecated_models = {
@@ -161,30 +163,54 @@ def analyze_skin_image_with_gemini(
     for candidate in (
         settings.LLM_MODEL_NAME or "gemini-3.5-flash-lite",
         "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
         "gemini-3.8-flash",
         "gemini-3.6-flash",
-        "gemini-3.1-flash-lite",
     ):
         if candidate and candidate not in deprecated_models and candidate not in models_to_try:
             models_to_try.append(candidate)
     if not models_to_try:
-        models_to_try = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+        models_to_try = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"]
 
-    req_timeout = httpx.Timeout(20.0, connect=6.0)
-    for model in models_to_try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        for attempt in range(2):
+    deadline = time.monotonic() + 24.0
+    with httpx.Client(
+        limits=httpx.Limits(max_connections=4, max_keepalive_connections=2)
+    ) as client:
+        for model in models_to_try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 2.0:
+                break
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            req_timeout = httpx.Timeout(min(12.0, remaining), connect=min(4.0, remaining))
+            active_payload = payload
             try:
-                resp = httpx.post(url, json=payload, timeout=req_timeout)
+                resp = client.post(url, json=active_payload, timeout=req_timeout)
+                if (
+                    resp.status_code == 400
+                    and "thinking" in resp.text.lower()
+                    and "thinkingConfig" in active_payload["generationConfig"]
+                ):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 2.0:
+                        break
+                    fallback_cfg = dict(base_gen_cfg)
+                    fallback_cfg.pop("thinkingConfig", None)
+                    active_payload = {
+                        "system_instruction": {"parts": [{"text": system_prompt}]},
+                        "contents": payload["contents"],
+                        "generationConfig": fallback_cfg,
+                    }
+                    resp = client.post(
+                        url,
+                        json=active_payload,
+                        timeout=httpx.Timeout(min(12.0, remaining), connect=min(4.0, remaining)),
+                    )
                 if resp.status_code in {429, 503}:
-                    logger.warning("Gemini vision %s returned HTTP %s (attempt %d)", model, resp.status_code, attempt + 1)
-                    if attempt == 0:
-                        time.sleep(0.6)
-                        continue
-                    break
+                    logger.warning("Gemini vision %s returned HTTP %s", model, resp.status_code)
+                    continue
                 if resp.status_code >= 400:
                     logger.warning("Gemini vision %s returned HTTP %s", model, resp.status_code)
-                    break
+                    continue
                 body = resp.json()
                 candidates = body.get("candidates") or []
                 parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
@@ -194,19 +220,16 @@ def analyze_skin_image_with_gemini(
                     if isinstance(p, dict) and not p.get("thought") and p.get("text")
                 ).strip()
                 if not text:
-                    break
+                    continue
                 # Strip optional markdown code fences if present
                 text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
                 parsed = json.loads(text)
                 if not isinstance(parsed, dict) or "outcome" not in parsed:
-                    break
+                    continue
                 parsed["_vision_model"] = model
                 return parsed
             except Exception as exc:
-                logger.warning("Gemini vision check (%s, attempt %d) failed: %s", model, attempt + 1, exc)
-                if attempt == 0:
-                    time.sleep(0.4)
-                    continue
-                break
+                logger.warning("Gemini vision check (%s) failed: %s", model, exc)
+                continue
 
     return None

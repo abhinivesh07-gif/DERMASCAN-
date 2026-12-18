@@ -375,3 +375,34 @@ def test_gemini_multipart_extraction_skips_thoughts():
     assert _extract_gemini_text_and_reason(max_tok) == ("Partial answer", "MAX_TOKENS")
     assert _extract_gemini_text_and_reason({}) == ("", "")
 
+
+def test_gemini_model_ordering_skips_deprecated_and_deprioritizes_cooldown():
+    from app.services.assistant_service import (
+        _MODEL_COOLDOWN_LOCK,
+        _MODEL_COOLDOWN_UNTIL,
+        _mark_model_cooldown,
+        _order_gemini_models,
+    )
+
+    try:
+        with _MODEL_COOLDOWN_LOCK:
+            _MODEL_COOLDOWN_UNTIL.clear()
+
+        default_order = _order_gemini_models("gemini-2.5-flash")
+        for dep in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.0-flash-lite"):
+            assert dep not in default_order
+        assert default_order[:4] == [
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+        ]
+
+        _mark_model_cooldown("gemini-3.5-flash-lite", 60.0)
+        cooled_order = _order_gemini_models("gemini-3.5-flash-lite")
+        assert cooled_order[0] == "gemini-3.1-flash-lite"
+        assert cooled_order[-1] == "gemini-3.5-flash-lite"
+    finally:
+        with _MODEL_COOLDOWN_LOCK:
+            _MODEL_COOLDOWN_UNTIL.clear()
+

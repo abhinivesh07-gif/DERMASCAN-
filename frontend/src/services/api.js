@@ -476,7 +476,7 @@ export async function chatWithAssistant({
         history,
       }),
     },
-    90000
+    48000
   );
   return handleResponse(res);
 }

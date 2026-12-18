@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -277,6 +278,45 @@ _DEPRECATED_GEMINI_MODELS = {
     "gemini-2.0-flash",
     "gemini-2.0-flash-lite",
 }
+_DEFAULT_GEMINI_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+)
+_MODEL_COOLDOWN_LOCK = threading.Lock()
+_MODEL_COOLDOWN_UNTIL: Dict[str, float] = {}
+
+
+def _mark_model_cooldown(model: str, seconds: float = 45.0) -> None:
+    if not model:
+        return
+    with _MODEL_COOLDOWN_LOCK:
+        _MODEL_COOLDOWN_UNTIL[model] = time.monotonic() + seconds
+
+
+def _clear_model_cooldown(model: str) -> None:
+    if not model:
+        return
+    with _MODEL_COOLDOWN_LOCK:
+        _MODEL_COOLDOWN_UNTIL.pop(model, None)
+
+
+def _order_gemini_models(preferred: Optional[str]) -> List[str]:
+    ordered: List[str] = []
+    for m in (preferred, *_DEFAULT_GEMINI_MODELS):
+        if m and m not in _DEPRECATED_GEMINI_MODELS and m not in ordered:
+            ordered.append(m)
+    if not ordered:
+        ordered = list(_DEFAULT_GEMINI_MODELS)
+    now = time.monotonic()
+    with _MODEL_COOLDOWN_LOCK:
+        healthy = [m for m in ordered if _MODEL_COOLDOWN_UNTIL.get(m, 0.0) <= now]
+        cooled = sorted(
+            [m for m in ordered if _MODEL_COOLDOWN_UNTIL.get(m, 0.0) > now],
+            key=lambda m: _MODEL_COOLDOWN_UNTIL.get(m, 0.0),
+        )
+    return healthy + cooled
 
 
 def _extract_gemini_text_and_reason(data: Dict[str, Any]) -> Tuple[str, str]:
@@ -332,9 +372,13 @@ def _call_optional_cloud_llm(
         if settings.LLM_API_BASE_URL:
             url = settings.LLM_API_BASE_URL.rstrip("/") + "/chat/completions"
             msgs = [{"role": "system", "content": full_system}]
-            for h in history[-10:]:
+            trimmed_hist: List[Dict[str, str]] = []
+            for h in history[-6:]:
                 if h.get("role") in {"user", "assistant"} and h.get("content"):
-                    msgs.append({"role": h["role"], "content": h["content"][:6000]})
+                    trimmed_hist.append({"role": h["role"], "content": str(h["content"]).strip()[:3000]})
+            while trimmed_hist and sum(len(x["content"]) for x in trimmed_hist) > 12000:
+                trimmed_hist.pop(0)
+            msgs.extend(trimmed_hist)
             msgs.append({"role": "user", "content": message})
             resp = httpx.post(
                 url,
@@ -345,7 +389,7 @@ def _call_optional_cloud_llm(
                     "temperature": 0.5,
                     "max_tokens": 4096,
                 },
-                timeout=httpx.Timeout(35.0, connect=8.0),
+                timeout=httpx.Timeout(25.0, connect=5.0),
             )
             if resp.status_code < 400:
                 data = resp.json()
@@ -353,55 +397,83 @@ def _call_optional_cloud_llm(
             logger.warning("OpenAI-compatible LLM HTTP %s: %s", resp.status_code, resp.text[:160])
             return None
 
-        contents = []
-        for h in history[-10:]:
+        recent_turns: List[Dict[str, Any]] = []
+        for h in history[-6:]:
             role = "model" if h.get("role") == "assistant" else "user"
-            txt = (h.get("content") or "").strip()
+            txt = (h.get("content") or "").strip()[:3000]
             if txt:
-                contents.append({"role": role, "parts": [{"text": txt[:6000]}]})
+                recent_turns.append({"role": role, "parts": [{"text": txt}]})
+        while recent_turns and sum(len(t["parts"][0]["text"]) for t in recent_turns) > 12000:
+            recent_turns.pop(0)
+
+        contents = list(recent_turns)
         if not contents or contents[-1]["parts"][0]["text"] != message.strip():
             contents.append({"role": "user", "parts": [{"text": message}]})
 
+        base_gen_cfg: Dict[str, Any] = {
+            "temperature": 0.5,
+            "maxOutputTokens": 6144,
+            "thinkingConfig": {"thinkingLevel": "low"},
+        }
         payload = {
             "system_instruction": {"parts": [{"text": full_system}]},
             "contents": contents,
-            "generationConfig": {"temperature": 0.55, "maxOutputTokens": 8192},
+            "generationConfig": base_gen_cfg,
         }
-        models_to_try = []
-        for m in (
-            settings.LLM_MODEL_NAME or "gemini-3.5-flash-lite",
-            "gemini-3.5-flash-lite",
-            "gemini-3.8-flash",
-            "gemini-3.6-flash",
-            "gemini-3.1-flash-lite",
-        ):
-            if m and m not in _DEPRECATED_GEMINI_MODELS and m not in models_to_try:
-                models_to_try.append(m)
-        if not models_to_try:
-            models_to_try = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+        models_to_try = _order_gemini_models(settings.LLM_MODEL_NAME)
+        deadline = time.monotonic() + 38.0
 
-        req_timeout = httpx.Timeout(35.0, connect=8.0)
-        for model in models_to_try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-            for attempt in range(2):
+        with httpx.Client(
+            limits=httpx.Limits(max_connections=8, max_keepalive_connections=4)
+        ) as client:
+            for model in models_to_try:
+                remaining = deadline - time.monotonic()
+                if remaining <= 2.0:
+                    break
+
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                read_limit = 15.0 if "lite" in model else 18.0
+                req_timeout = httpx.Timeout(min(read_limit, remaining), connect=min(4.0, remaining))
+                active_payload = payload
+
                 try:
-                    resp = httpx.post(url, json=payload, timeout=req_timeout)
+                    resp = client.post(url, json=active_payload, timeout=req_timeout)
+                    if (
+                        resp.status_code == 400
+                        and "thinking" in resp.text.lower()
+                        and "thinkingConfig" in active_payload["generationConfig"]
+                    ):
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 2.0:
+                            break
+                        fallback_cfg = dict(base_gen_cfg)
+                        fallback_cfg.pop("thinkingConfig", None)
+                        active_payload = {
+                            "system_instruction": {"parts": [{"text": full_system}]},
+                            "contents": contents,
+                            "generationConfig": fallback_cfg,
+                        }
+                        resp = client.post(
+                            url,
+                            json=active_payload,
+                            timeout=httpx.Timeout(min(read_limit, remaining), connect=min(4.0, remaining)),
+                        )
+
                     if resp.status_code in {429, 503}:
-                        logger.warning("Gemini assistant %s HTTP %s (attempt %d): %s", model, resp.status_code, attempt + 1, resp.text[:160])
-                        if attempt == 0:
-                            time.sleep(0.8)
-                            continue
-                        break
+                        _mark_model_cooldown(model, 45.0)
+                        logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
+                        continue
                     if resp.status_code >= 400:
                         logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
-                        break
+                        continue
 
                     txt, finish_reason = _extract_gemini_text_and_reason(resp.json())
                     if not txt:
-                        break
+                        continue
 
-                    if finish_reason == "MAX_TOKENS":
+                    if finish_reason == "MAX_TOKENS" and (deadline - time.monotonic()) > 6.0:
                         try:
+                            cont_remaining = deadline - time.monotonic()
                             cont_contents = contents + [
                                 {"role": "model", "parts": [{"text": txt}]},
                                 {
@@ -419,9 +491,13 @@ def _call_optional_cloud_llm(
                             cont_payload = {
                                 "system_instruction": {"parts": [{"text": full_system}]},
                                 "contents": cont_contents,
-                                "generationConfig": {"temperature": 0.55, "maxOutputTokens": 8192},
+                                "generationConfig": active_payload["generationConfig"],
                             }
-                            cont_resp = httpx.post(url, json=cont_payload, timeout=req_timeout)
+                            cont_resp = client.post(
+                                url,
+                                json=cont_payload,
+                                timeout=httpx.Timeout(min(14.0, cont_remaining), connect=min(4.0, cont_remaining)),
+                            )
                             if cont_resp.status_code < 400:
                                 cont_txt, _ = _extract_gemini_text_and_reason(cont_resp.json())
                                 if cont_txt:
@@ -436,13 +512,12 @@ def _call_optional_cloud_llm(
                         except Exception as cont_exc:
                             logger.warning("Gemini assistant %s continuation failed: %s", model, cont_exc)
 
+                    _clear_model_cooldown(model)
                     return txt
                 except Exception as exc:
-                    logger.warning("Gemini assistant %s call failed (attempt %d): %s", model, attempt + 1, exc)
-                    if attempt == 0:
-                        time.sleep(0.5)
-                        continue
-                    break
+                    _mark_model_cooldown(model, 45.0)
+                    logger.warning("Gemini assistant %s call failed: %s", model, exc)
+                    continue
         return None
     except Exception as exc:
         logger.warning("Cloud LLM call failed: %s", exc)

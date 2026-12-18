@@ -360,7 +360,7 @@ export default function AssistantPage() {
         ...prev,
         {
           role: 'assistant',
-          content: `Unable to reach the assistant right now: ${err.message || 'Unknown error'}.`,
+          content: `Unable to reach the assistant right now: ${String(err?.message || 'Unknown error').replace(/\.+$/, '')}.`,
         },
       ]);
     } finally {
