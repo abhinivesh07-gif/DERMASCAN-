@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional
 
 from PIL import Image
@@ -72,8 +73,9 @@ def analyze_skin_image_with_gemini(
     language: str = "en",
 ) -> Optional[Dict[str, Any]]:
     """
-    Ask Gemini Vision (2.5-flash -> 2.5-flash-lite -> 2.0-flash) for an image-grounded
-    clinical second-opinion and specific visual description of the uploaded skin photo.
+    Ask Gemini Vision (3.5-flash-lite -> 3.8-flash -> 3.6-flash -> 3.1-flash-lite)
+    for an image-grounded clinical second-opinion and specific visual description of
+    the uploaded skin photo.
     Returns None gracefully if unconfigured, offline, or any transient error occurs.
     """
     api_key = _get_gemini_api_key()
@@ -144,39 +146,67 @@ def analyze_skin_image_with_gemini(
         ],
         "generationConfig": {
             "temperature": 0.25,
-            "maxOutputTokens": 650,
+            "maxOutputTokens": 2048,
             "responseMimeType": "application/json",
         },
     }
 
-    models_to_try = []
-    for candidate in (
-        settings.LLM_MODEL_NAME or "gemini-2.5-flash",
+    deprecated_models = {
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
         "gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
+    }
+    models_to_try = []
+    for candidate in (
+        settings.LLM_MODEL_NAME or "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.1-flash-lite",
     ):
-        if candidate and candidate not in models_to_try:
+        if candidate and candidate not in deprecated_models and candidate not in models_to_try:
             models_to_try.append(candidate)
+    if not models_to_try:
+        models_to_try = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
 
+    req_timeout = httpx.Timeout(20.0, connect=6.0)
     for model in models_to_try:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-            resp = httpx.post(url, json=payload, timeout=16.0)
-            if resp.status_code >= 400:
-                logger.warning("Gemini vision %s returned HTTP %s", model, resp.status_code)
-                continue
-            body = resp.json()
-            text = body["candidates"][0]["content"]["parts"][0]["text"].strip()
-            # Strip optional markdown code fences if present
-            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
-            parsed = json.loads(text)
-            if not isinstance(parsed, dict) or "outcome" not in parsed:
-                continue
-            parsed["_vision_model"] = model
-            return parsed
-        except Exception as exc:
-            logger.warning("Gemini vision check (%s) failed: %s", model, exc)
-            continue
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        for attempt in range(2):
+            try:
+                resp = httpx.post(url, json=payload, timeout=req_timeout)
+                if resp.status_code in {429, 503}:
+                    logger.warning("Gemini vision %s returned HTTP %s (attempt %d)", model, resp.status_code, attempt + 1)
+                    if attempt == 0:
+                        time.sleep(0.6)
+                        continue
+                    break
+                if resp.status_code >= 400:
+                    logger.warning("Gemini vision %s returned HTTP %s", model, resp.status_code)
+                    break
+                body = resp.json()
+                candidates = body.get("candidates") or []
+                parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+                text = "".join(
+                    str(p.get("text") or "")
+                    for p in parts
+                    if isinstance(p, dict) and not p.get("thought") and p.get("text")
+                ).strip()
+                if not text:
+                    break
+                # Strip optional markdown code fences if present
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+                parsed = json.loads(text)
+                if not isinstance(parsed, dict) or "outcome" not in parsed:
+                    break
+                parsed["_vision_model"] = model
+                return parsed
+            except Exception as exc:
+                logger.warning("Gemini vision check (%s, attempt %d) failed: %s", model, attempt + 1, exc)
+                if attempt == 0:
+                    time.sleep(0.4)
+                    continue
+                break
 
     return None

@@ -343,3 +343,35 @@ def test_assistant_safety_guardrail_and_self_learning():
                 db.close()
             if uid is not None:
                 client.delete(f"/api/users/{uid}")
+
+
+def test_gemini_multipart_extraction_skips_thoughts():
+    from app.services.assistant_service import _extract_gemini_text_and_reason
+
+    sample = {
+        "candidates": [
+            {
+                "finishReason": "STOP",
+                "content": {
+                    "parts": [
+                        {"thought": True, "text": "internal"},
+                        {"text": "Hello "},
+                        {"text": "world!"},
+                    ]
+                },
+            }
+        ]
+    }
+    assert _extract_gemini_text_and_reason(sample) == ("Hello world!", "STOP")
+
+    max_tok = {
+        "candidates": [
+            {
+                "finishReason": "MAX_TOKENS",
+                "content": {"parts": [{"text": "Partial answer"}]},
+            }
+        ]
+    }
+    assert _extract_gemini_text_and_reason(max_tok) == ("Partial answer", "MAX_TOKENS")
+    assert _extract_gemini_text_and_reason({}) == ("", "")
+

@@ -85,6 +85,7 @@ function AnimatedRoutes({
   useEffect(() => {
     // Only trigger cinematic opening visual when switching between distinct pages
     if (location.pathname === prevPathRef.current) {
+      setCurtainState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
       setDisplayedLocation(location);
       return;
     }

@@ -21,8 +21,9 @@ import json
 import logging
 import os
 import re
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session, joinedload
 
@@ -270,6 +271,30 @@ def get_bot_status(db: Session) -> Dict[str, Any]:
     }
 
 
+_DEPRECATED_GEMINI_MODELS = {
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+}
+
+
+def _extract_gemini_text_and_reason(data: Dict[str, Any]) -> Tuple[str, str]:
+    """Extract concatenated non-thought text parts and finishReason from a Gemini response."""
+    candidates = data.get("candidates") or []
+    if not candidates or not isinstance(candidates[0], dict):
+        return ("", "")
+    cand = candidates[0]
+    finish_reason = str(cand.get("finishReason") or "")
+    parts = (cand.get("content") or {}).get("parts") or []
+    chunks = [
+        str(p.get("text"))
+        for p in parts
+        if isinstance(p, dict) and not p.get("thought") and p.get("text")
+    ]
+    return ("".join(chunks).strip(), finish_reason)
+
+
 def _call_optional_cloud_llm(
     message: str,
     context_str: str,
@@ -291,6 +316,7 @@ def _call_optional_cloud_llm(
         "Conversational Style (Gemini-like Interactive Experience): "
         "Be warm, calm, reassuring, and genuinely interactive — never robotic or repetitive. "
         "Answer the user's exact question directly using clean Markdown formatting (short paragraphs, crisp bullet points, bold key terms). "
+        "Always finish your complete answer (every requested item, section, or sentence) before ending; never stop mid-sentence or mid-list. "
         "Remember earlier messages in the conversation and connect your answer naturally to any referenced scan context. "
         "At the end of your reply, offer 1–2 short, natural follow-up questions the user can ask next to explore further.",
         f"Respond naturally and directly to the user's exact input in {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script). "
@@ -306,9 +332,9 @@ def _call_optional_cloud_llm(
         if settings.LLM_API_BASE_URL:
             url = settings.LLM_API_BASE_URL.rstrip("/") + "/chat/completions"
             msgs = [{"role": "system", "content": full_system}]
-            for h in history[-8:]:
+            for h in history[-10:]:
                 if h.get("role") in {"user", "assistant"} and h.get("content"):
-                    msgs.append({"role": h["role"], "content": h["content"][:1200]})
+                    msgs.append({"role": h["role"], "content": h["content"][:6000]})
             msgs.append({"role": "user", "content": message})
             resp = httpx.post(
                 url,
@@ -317,9 +343,9 @@ def _call_optional_cloud_llm(
                     "model": settings.LLM_MODEL_NAME or "gpt-4o-mini",
                     "messages": msgs,
                     "temperature": 0.5,
-                    "max_tokens": 700,
+                    "max_tokens": 4096,
                 },
-                timeout=20.0,
+                timeout=httpx.Timeout(35.0, connect=8.0),
             )
             if resp.status_code < 400:
                 data = resp.json()
@@ -328,39 +354,95 @@ def _call_optional_cloud_llm(
             return None
 
         contents = []
-        for h in history[-8:]:
+        for h in history[-10:]:
             role = "model" if h.get("role") == "assistant" else "user"
             txt = (h.get("content") or "").strip()
             if txt:
-                contents.append({"role": role, "parts": [{"text": txt[:1200]}]})
+                contents.append({"role": role, "parts": [{"text": txt[:6000]}]})
         if not contents or contents[-1]["parts"][0]["text"] != message.strip():
             contents.append({"role": "user", "parts": [{"text": message}]})
 
         payload = {
             "system_instruction": {"parts": [{"text": full_system}]},
             "contents": contents,
-            "generationConfig": {"temperature": 0.55, "maxOutputTokens": 750},
+            "generationConfig": {"temperature": 0.55, "maxOutputTokens": 8192},
         }
         models_to_try = []
         for m in (
             settings.LLM_MODEL_NAME or "gemini-3.5-flash-lite",
             "gemini-3.5-flash-lite",
             "gemini-3.8-flash",
-            "gemini-2.5-flash",
+            "gemini-3.6-flash",
+            "gemini-3.1-flash-lite",
         ):
-            if m and m not in models_to_try:
+            if m and m not in _DEPRECATED_GEMINI_MODELS and m not in models_to_try:
                 models_to_try.append(m)
+        if not models_to_try:
+            models_to_try = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
 
+        req_timeout = httpx.Timeout(35.0, connect=8.0)
         for model in models_to_try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-            resp = httpx.post(url, json=payload, timeout=20.0)
-            if resp.status_code < 400:
-                data = resp.json()
-                txt = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                if txt:
+            for attempt in range(2):
+                try:
+                    resp = httpx.post(url, json=payload, timeout=req_timeout)
+                    if resp.status_code in {429, 503}:
+                        logger.warning("Gemini assistant %s HTTP %s (attempt %d): %s", model, resp.status_code, attempt + 1, resp.text[:160])
+                        if attempt == 0:
+                            time.sleep(0.8)
+                            continue
+                        break
+                    if resp.status_code >= 400:
+                        logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
+                        break
+
+                    txt, finish_reason = _extract_gemini_text_and_reason(resp.json())
+                    if not txt:
+                        break
+
+                    if finish_reason == "MAX_TOKENS":
+                        try:
+                            cont_contents = contents + [
+                                {"role": "model", "parts": [{"text": txt}]},
+                                {
+                                    "role": "user",
+                                    "parts": [
+                                        {
+                                            "text": (
+                                                "Continue directly from the exact word or item where you stopped "
+                                                "without repeating anything already written."
+                                            )
+                                        }
+                                    ],
+                                },
+                            ]
+                            cont_payload = {
+                                "system_instruction": {"parts": [{"text": full_system}]},
+                                "contents": cont_contents,
+                                "generationConfig": {"temperature": 0.55, "maxOutputTokens": 8192},
+                            }
+                            cont_resp = httpx.post(url, json=cont_payload, timeout=req_timeout)
+                            if cont_resp.status_code < 400:
+                                cont_txt, _ = _extract_gemini_text_and_reason(cont_resp.json())
+                                if cont_txt:
+                                    cont_stripped = cont_txt.lstrip()
+                                    if txt.endswith(("\n", " ", "-", "*")):
+                                        sep = ""
+                                    elif cont_stripped.startswith(("#", "-", "*", "•")) or re.match(r"^\d+[\.\)]", cont_stripped):
+                                        sep = "\n"
+                                    else:
+                                        sep = " "
+                                    txt = (txt + sep + cont_txt).strip()
+                        except Exception as cont_exc:
+                            logger.warning("Gemini assistant %s continuation failed: %s", model, cont_exc)
+
                     return txt
-            else:
-                logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
+                except Exception as exc:
+                    logger.warning("Gemini assistant %s call failed (attempt %d): %s", model, attempt + 1, exc)
+                    if attempt == 0:
+                        time.sleep(0.5)
+                        continue
+                    break
         return None
     except Exception as exc:
         logger.warning("Cloud LLM call failed: %s", exc)
@@ -806,9 +888,19 @@ def generate_assistant_response(
         }
 
     # 4. Interactive 65-condition + multi-turn conversational fallback (localized in all 14 languages)
+    cloud_configured = bool(_read_llm_api_key()) and not os.getenv("PYTEST_CURRENT_TEST")
     fallback_en, detected_topic = _offline_fallback_reply_with_topic(
         message_en, record, custom_memories, history=history or []
     )
+    if (
+        cloud_configured
+        and detected_topic is None
+        and fallback_en.startswith("I'd love to help with that! To give you a clear, tailored answer")
+    ):
+        fallback_en = (
+            "The AI server is temporarily busy right now — please send your message again in a few seconds "
+            "and I'll give you the complete answer!"
+        )
     fallback_reply = (
         offline_translator.translate_markdown(fallback_en, src_lang="en", tgt_lang=effective_lang)
         if effective_lang != "en"

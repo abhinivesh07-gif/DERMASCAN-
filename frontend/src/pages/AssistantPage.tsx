@@ -334,7 +334,7 @@ export default function AssistantPage() {
         analysis_id: selectedAnalysisId ? Number(selectedAnalysisId) : null,
         conversation_id: activeConversationId,
         language: i18n.language || 'en',
-        history: nextMessages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+        history: nextMessages.slice(-10).map((m) => ({ role: m.role, content: m.content })),
       });
       setEngineMode(res.mode || 'offline_clinical_engine');
       if (Array.isArray(res.suggested_prompts) && res.suggested_prompts.length > 0) {

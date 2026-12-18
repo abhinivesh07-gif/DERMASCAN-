@@ -7,6 +7,23 @@
 
 const API_BASE = import.meta.env.VITE_API_BASE || '';
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 45000) {
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const timeoutErr = new Error('The request timed out. Please try again.');
+      timeoutErr.isTimeout = true;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timerId);
+  }
+}
+
 async function handleResponse(res) {
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
@@ -113,18 +130,22 @@ export async function analyzeImage(file, mode = 'dermoscopic', researchConsent =
     const formData = new FormData();
     formData.append('file', file);
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: getHeaders(),
-        body: formData,
-      });
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: getHeaders(),
+          body: formData,
+        },
+        75000
+      );
       if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
         await new Promise((resolve) => setTimeout(resolve, 2500));
         continue;
       }
       return handleResponse(res);
     } catch (err) {
-      if (attempt === 0) {
+      if (attempt === 0 && !err?.isTimeout) {
         await new Promise((resolve) => setTimeout(resolve, 2500));
         continue;
       }
@@ -442,17 +463,21 @@ export async function chatWithAssistant({
   language = 'en',
   history = [],
 }) {
-  const res = await fetch(`${API_BASE}/api/assistant/chat`, {
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({
-      message,
-      analysis_id,
-      conversation_id,
-      language: language || 'en',
-      history,
-    }),
-  });
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/assistant/chat`,
+    {
+      method: 'POST',
+      headers: getHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        message,
+        analysis_id,
+        conversation_id,
+        language: language || 'en',
+        history,
+      }),
+    },
+    90000
+  );
   return handleResponse(res);
 }
 
