@@ -186,6 +186,41 @@ export function getReportDownloadUrl(id, lang) {
   return `${API_BASE}/api/history/${id}/report?lang=${encodeURIComponent(effectiveLang)}`;
 }
 
+export async function downloadAnalysisReport(id, lang) {
+  const url = getReportDownloadUrl(id, lang);
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    return handleResponse(res);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i);
+  let langTag = lang || 'en';
+  if (!lang) {
+    try {
+      langTag = localStorage.getItem('dermascan_language') || 'en';
+    } catch {
+      langTag = 'en';
+    }
+  }
+  langTag = String(langTag).split('-')[0] || 'en';
+  const filename = match?.[1]
+    ? decodeURIComponent(match[1])
+    : `DermaScan_Report_DS-${String(id).padStart(5, '0')}_${langTag}.pdf`;
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 export function getMediaUrl(path) {
   if (!path) return '';
   if (path.startsWith('http://') || path.startsWith('https://')) return path;

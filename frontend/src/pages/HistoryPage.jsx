@@ -15,7 +15,7 @@ import {
   fetchHistory,
   deleteAnalysis,
   getMediaUrl,
-  getReportDownloadUrl,
+  downloadAnalysisReport,
 } from '../services/api';
 import { getLocalizedCategory } from '../i18n';
 import QualityBadge from '../components/QualityBadge';
@@ -34,6 +34,7 @@ export default function HistoryPage() {
   const [qualityFilter, setQualityFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [deletingId, setDeletingId] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const loadHistory = async (langOverride) => {
@@ -96,6 +97,19 @@ export default function HistoryPage() {
       );
     });
   }, [items, searchTerm, i18n.language]);
+
+  const handleDownloadReport = async (reportId) => {
+    if (downloadingId === reportId) return;
+    setDownloadingId(reportId);
+    setError('');
+    try {
+      await downloadAnalysisReport(reportId, i18n.language);
+    } catch (err) {
+      setError(err.message || 'Unable to download PDF report.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const executeDelete = async () => {
     if (!confirmDeleteId) return;
@@ -299,14 +313,15 @@ export default function HistoryPage() {
                       <Eye className="h-3.5 w-3.5 shrink-0" />
                       {t('history.detailsBtn')}
                     </Link>
-                    <a
-                      href={getReportDownloadUrl(item.id, i18n.language)}
-                      download
+                    <button
+                      type="button"
+                      disabled={downloadingId === item.id}
+                      onClick={() => handleDownloadReport(item.id)}
                       className="btn-secondary px-3 py-2 text-xs"
                     >
                       <FileDown className="h-3.5 w-3.5 text-medical-600 shrink-0" />
                       {t('history.reportBtn')}
-                    </a>
+                    </button>
                     <button
                       type="button"
                       disabled={deletingId === item.id}

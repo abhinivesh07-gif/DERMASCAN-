@@ -17,6 +17,52 @@ const AuthPage = lazy(() => import('./pages/AuthPage'));
 const MlopsPage = lazy(() => import('./pages/MlopsPage'));
 const KnowledgePage = lazy(() => import('./pages/KnowledgePage'));
 
+class RouteErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      message: error?.message || 'Unexpected rendering error.',
+    };
+  }
+
+  componentDidCatch(error) {
+    console.error('RouteErrorBoundary caught:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="med-card mx-auto max-w-lg p-6 space-y-4 text-center">
+          <p className="text-base font-bold text-navy-900">
+            Something went wrong while displaying this page.
+          </p>
+          {this.state.message && (
+            <p className="text-xs text-slate-500 break-words">{this.state.message}</p>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="btn-primary px-4 py-2 text-xs"
+            >
+              Reload Page
+            </button>
+            <a href="/history" className="btn-secondary px-4 py-2 text-xs">
+              Go to History
+            </a>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function AnimatedRoutes({
   health,
   isBrowserOnline,
@@ -236,25 +282,27 @@ export default function App() {
           pendingSyncCount={pendingSyncCount}
           currentUser={isAuthenticated ? currentUser : null}
         >
-          <Suspense
-            fallback={
-              <div className="med-card p-10 text-center text-sm font-semibold text-slate-500">
-                Loading...
-              </div>
-            }
-          >
-            <AnimatedRoutes
-              health={health}
-              isBrowserOnline={isBrowserOnline}
-              pendingSyncCount={pendingSyncCount}
-              currentUser={currentUser}
-              isAuthenticated={isAuthenticated}
-              authChecked={authChecked}
-              hybridStatus={hybridStatus}
-              refreshHybridStatus={refreshHybridStatus}
-              setCurrentUser={setCurrentUser}
-            />
-          </Suspense>
+          <RouteErrorBoundary>
+            <Suspense
+              fallback={
+                <div className="med-card p-10 text-center text-sm font-semibold text-slate-500">
+                  Loading...
+                </div>
+              }
+            >
+              <AnimatedRoutes
+                health={health}
+                isBrowserOnline={isBrowserOnline}
+                pendingSyncCount={pendingSyncCount}
+                currentUser={currentUser}
+                isAuthenticated={isAuthenticated}
+                authChecked={authChecked}
+                hybridStatus={hybridStatus}
+                refreshHybridStatus={refreshHybridStatus}
+                setCurrentUser={setCurrentUser}
+              />
+            </Suspense>
+          </RouteErrorBoundary>
         </Layout>
       </AuthenticMotionProvider>
     </BrowserRouter>

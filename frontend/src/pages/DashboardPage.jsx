@@ -29,7 +29,7 @@ import {
   runPendingSync,
   cancelSyncRecord,
   getMediaUrl,
-  getReportDownloadUrl,
+  downloadAnalysisReport,
 } from '../services/api';
 import { getLocalizedCategory } from '../i18n';
 import QualityBadge from '../components/QualityBadge';
@@ -55,6 +55,7 @@ export default function DashboardPage({
   const [formState, setFormState] = useState({ username: '', email: '', password: '' });
   const [authMsg, setAuthMsg] = useState({ type: '', text: '' });
   const [clearing, setClearing] = useState(false);
+  const [downloadingId, setDownloadingId] = useState(null);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   // Hybrid online/offline sync & updates state
@@ -97,6 +98,19 @@ export default function DashboardPage({
   useEffect(() => {
     loadData(i18n.language || 'en');
   }, [i18n.language]);
+
+  const handleDownloadReport = async (reportId) => {
+    if (downloadingId === reportId) return;
+    setDownloadingId(reportId);
+    setError('');
+    try {
+      await downloadAnalysisReport(reportId, i18n.language);
+    } catch (err) {
+      setError(err.message || 'Unable to download PDF report.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const handleCheckUpdates = async () => {
     setCheckingUpdates(true);
@@ -553,14 +567,15 @@ export default function DashboardPage({
                         <Eye className="h-3.5 w-3.5" />
                         {t('dashboard.viewBtn')}
                       </Link>
-                      <a
-                        href={getReportDownloadUrl(item.id, i18n.language)}
+                      <button
+                        type="button"
+                        disabled={downloadingId === item.id}
+                        onClick={() => handleDownloadReport(item.id)}
                         className="btn-medical px-3 py-1.5 text-xs"
-                        download
                       >
                         <FileDown className="h-3.5 w-3.5" />
                         {t('dashboard.pdfBtn')}
-                      </a>
+                      </button>
                     </div>
                   </div>
                 );

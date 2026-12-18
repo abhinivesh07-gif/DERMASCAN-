@@ -14,6 +14,7 @@ import {
   ChevronUp,
   Info,
   ShieldAlert,
+  ShieldCheck,
   Printer,
   Bot,
   ClipboardCheck,
@@ -27,7 +28,7 @@ import {
   contributeAnalysisForResearch,
   queueRecordForSync,
   getMediaUrl,
-  getReportDownloadUrl,
+  downloadAnalysisReport,
 } from '../services/api';
 import { getLocalizedCategory } from '../i18n';
 import QualityBadge from '../components/QualityBadge';
@@ -53,6 +54,7 @@ export default function ResultsPage({ onHybridChange }) {
   const [queueingBackup, setQueueingBackup] = useState(false);
   const [backupQueued, setBackupQueued] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [actionError, setActionError] = useState('');
   const [pendingModal, setPendingModal] = useState(null); // 'research' | 'backup' | 'delete' | null
 
@@ -128,6 +130,19 @@ export default function ResultsPage({ onHybridChange }) {
       setPendingModal(null);
     } finally {
       setQueueingBackup(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!analysis || downloadingPdf) return;
+    setDownloadingPdf(true);
+    setActionError('');
+    try {
+      await downloadAnalysisReport(analysis.id, i18n.language);
+    } catch (err) {
+      setActionError(err.message || 'Unable to download PDF report.');
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -281,14 +296,15 @@ export default function ResultsPage({ onHybridChange }) {
             {t('results.printReport')}
           </button>
 
-          <a
-            href={getReportDownloadUrl(analysis.id, i18n.language)}
-            download
+          <button
+            type="button"
+            disabled={downloadingPdf}
+            onClick={handleDownloadPdf}
             className="btn-medical px-3.5 py-2 text-xs"
           >
             <FileDown className="h-4 w-4" />
             {t('results.downloadPdf')}
-          </a>
+          </button>
 
           <Link to="/analyze" className="btn-primary px-3.5 py-2 text-xs">
             <ScanSearch className="h-4 w-4" />
@@ -365,7 +381,7 @@ export default function ResultsPage({ onHybridChange }) {
           </div>
           {predStatus === 'POSSIBLE LESION' && (
             <span dir="ltr" className="bidi-isolate text-xs sm:text-sm font-extrabold tabular-nums">
-              {analysis.confidence_percentage.toFixed(2)}%
+              {Number(analysis.confidence_percentage ?? 0).toFixed(2)}%
             </span>
           )}
         </div>
@@ -555,13 +571,13 @@ export default function ResultsPage({ onHybridChange }) {
                   {t('results.calibratedConfidence')}
                 </span>
                 <span dir="ltr" className="text-2xl font-extrabold text-navy-900 tabular-nums bidi-isolate">
-                  {analysis.confidence_percentage.toFixed(2)}%
+                  {Number(analysis.confidence_percentage ?? 0).toFixed(2)}%
                 </span>
               </div>
               <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-white">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-navy-900 to-medical-500"
-                  style={{ width: `${Math.min(100, Math.max(2, analysis.confidence_percentage))}%` }}
+                  style={{ width: `${Math.min(100, Math.max(2, Number(analysis.confidence_percentage ?? 0)))}%` }}
                 />
               </div>
               <p className="mt-2 text-[11px] text-slate-600">{t('results.confidenceNote')}</p>
@@ -842,8 +858,8 @@ export default function ResultsPage({ onHybridChange }) {
                   <span>
                     {predStatus === 'POSSIBLE LESION' ? (
                       <>
-                        {locPrimary.name} ({analysis.predicted_category.toUpperCase()}) —{' '}
-                        <span dir="ltr" className="bidi-isolate">{analysis.confidence_percentage.toFixed(2)}%</span>
+                        {locPrimary.name} ({(analysis.predicted_category || '').toUpperCase()}) —{' '}
+                        <span dir="ltr" className="bidi-isolate">{Number(analysis.confidence_percentage ?? 0).toFixed(2)}%</span>
                       </>
                     ) : predStatus === 'NORMAL' ? (
                       t('results.outcomeNormalTitle')
