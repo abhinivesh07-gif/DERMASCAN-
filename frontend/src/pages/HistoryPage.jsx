@@ -376,9 +376,9 @@ export default function HistoryPage() {
 
       <ConfirmModal
         open={Boolean(confirmDeleteId)}
-        title={t('history.title')}
-        message={t('history.deleteConfirm', { id: confirmDeleteId })}
-        confirmLabel={t('dashboard.hybrid.removeSync')}
+        title="Delete Analysis Record"
+        message={`Permanently delete analysis #${confirmDeleteId} and its private report from your account?`}
+        confirmLabel="Delete"
         danger
         busy={Boolean(deletingId)}
         onConfirm={executeDelete}

@@ -266,3 +266,26 @@ def test_normal_skin_consensus_and_surface_marking_guard(monkeypatch):
                 for rid in created_ids:
                     client.delete(f"/api/history/{rid}", headers=hdr)
                 client.delete(f"/api/users/{uid}")
+
+
+def test_knowledge_centre_has_thorough_diagnosis_fields_for_all_conditions():
+    with TestClient(app) as client:
+        resp = client.get("/api/knowledge?lang=en")
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        conditions = data["conditions"]
+        assert len(conditions) >= 72
+        for c in conditions:
+            assert c.get("possible_causes"), f"Missing possible_causes for {c.get('code')}"
+            assert c.get("diagnostic_methods_used_by_doctors"), f"Missing diagnostic_methods for {c.get('code')}"
+            assert c.get("differential_diagnoses"), f"Missing differential_diagnoses for {c.get('code')}"
+            assert c.get("common_body_sites"), f"Missing common_body_sites for {c.get('code')}"
+            assert c.get("contagious_status"), f"Missing contagious_status for {c.get('code')}"
+            assert c.get("self_care_and_prevention"), f"Missing self_care_and_prevention for {c.get('code')}"
+            assert c.get("when_to_seek_urgent_care"), f"Missing when_to_seek_urgent_care for {c.get('code')}"
+
+        # Verify Indian / lay synonyms resolve cleanly in POST /api/conditions/assess
+        r_syn = client.post("/api/conditions/assess", json={"query": "safed daag", "lang": "en"})
+        assert r_syn.status_code == 200, r_syn.text
+        codes = [m["code"] for m in r_syn.json().get("matches", [])]
+        assert "vitiligo" in codes

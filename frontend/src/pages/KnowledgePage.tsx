@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -8,6 +9,11 @@ import {
   CheckCircle2,
   AlertTriangle,
   Cloud,
+  BookOpen,
+  X,
+  Stethoscope,
+  ShieldCheck,
+  MessageSquare,
 } from 'lucide-react';
 import { fetchKnowledgeCentre, assessConditionInput } from '../services/api';
 import { getLocalizedCategory } from '../i18n';
@@ -21,10 +27,49 @@ export default function KnowledgePage() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [modeFilter, setModeFilter] = useState<'all' | 'dermoscopic' | 'clinical'>('all');
+  const [groupFilter, setGroupFilter] = useState<'all' | 'inflammatory' | 'infection' | 'pigment_hair' | 'high_risk'>('all');
   const [riskOnly, setRiskOnly] = useState(false);
+  const [selectedCondition, setSelectedCondition] = useState<any>(null);
   const [assessQuery, setAssessQuery] = useState('');
   const [assessLoading, setAssessLoading] = useState(false);
   const [assessResult, setAssessResult] = useState<any>(null);
+
+  useEffect(() => {
+    if (!selectedCondition) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedCondition(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [selectedCondition]);
+
+  const matchesGroupFilter = (item: any, gf: string) => {
+    if (gf === 'all') return true;
+    const grp = `${item.clinical_group || ''} ${item.code || ''} ${item.name || ''}`.toLowerCase();
+    if (gf === 'high_risk') {
+      return (
+        item.risk_level === 'high' ||
+        item.urgency === 'emergency' ||
+        item.urgency === 'high' ||
+        /malignant|carcinoma|melanoma|sarcoma|lymphoma|stevens_johnson|actini|akiec|ack|bcc|scc/.test(grp)
+      );
+    }
+    if (gf === 'inflammatory') {
+      return /inflammatory|dermatitis|eczema|psoriasis|rosacea|lichen|urticaria|pityriasis|prurigo|lupus|papulosquamous|allergic|pilosebaceous|acne|hidradenitis/.test(grp);
+    }
+    if (gf === 'infection') {
+      return /fungal|bacterial|viral|parasitic|mycosis|tinea|scabies|impetigo|cellulitis|folliculitis|boil|abscess|shingles|herpes|cold_sore|wart|molluscum|chickenpox|paronychia|nail_fungus|insect_bite/.test(grp);
+    }
+    if (gf === 'pigment_hair') {
+      return /pigment|vitiligo|melasma|alopecia|hair|acanthosis|keloid|keratosis|milia|dermatofibroma|nevus|nev\b|bkl|nv\b|vasc/.test(grp);
+    }
+    return true;
+  };
 
   const handleAssessSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,6 +115,7 @@ export default function KnowledgePage() {
     const q = search.trim().toLowerCase();
     return data.conditions.filter((item: any) => {
       if (modeFilter !== 'all' && item.mode !== modeFilter) return false;
+      if (!matchesGroupFilter(item, groupFilter)) return false;
       if (riskOnly && item.risk_level !== 'high') return false;
       if (!q) return true;
       const loc = getLocalizedCategory(item.code, { name: item.name, desc: item.description });
@@ -80,11 +126,14 @@ export default function KnowledgePage() {
         (item.code || '').toLowerCase().includes(q) ||
         (item.clinical_group || '').toLowerCase().includes(q) ||
         (item.description || '').toLowerCase().includes(q) ||
+        (item.common_body_sites || '').toLowerCase().includes(q) ||
+        (Array.isArray(item.differential_diagnoses) &&
+          item.differential_diagnoses.some((d: string) => d.toLowerCase().includes(q))) ||
         (Array.isArray(item.symptoms) &&
           item.symptoms.some((s: string) => s.toLowerCase().includes(q)))
       );
     });
-  }, [data, search, modeFilter, riskOnly]);
+  }, [data, search, modeFilter, groupFilter, riskOnly]);
 
   if (loading) {
     return (
@@ -220,6 +269,14 @@ export default function KnowledgePage() {
                         <strong>{data.ui?.recommended_next_steps || 'Next Steps'}:</strong>{' '}
                         {(m.recommended_next_steps || [])[0] || m.triage_note}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCondition(m)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-medical-300 bg-white px-3 py-2 text-[11.5px] font-bold text-medical-700 hover:bg-medical-50 transition-colors"
+                      >
+                        <BookOpen className="h-3.5 w-3.5" />
+                        Full Diagnosis &amp; Care Guide
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -306,6 +363,31 @@ export default function KnowledgePage() {
               {t('knowledge.filterHighRisk')}
             </button>
           </div>
+          <div className="w-full flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+            {[
+              { id: 'all', label: 'All Groups' },
+              { id: 'inflammatory', label: 'Inflammatory' },
+              { id: 'infection', label: 'Infections' },
+              { id: 'pigment_hair', label: 'Pigment & Hair' },
+              { id: 'high_risk', label: 'Malignant / High-Risk' },
+            ].map((gf) => (
+              <button
+                key={gf.id}
+                type="button"
+                onClick={() => setGroupFilter(gf.id as any)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors border ${
+                  groupFilter === gf.id
+                    ? 'border-medical-500 bg-medical-50 text-medical-700'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {gf.label}
+              </button>
+            ))}
+            <span className="ms-auto text-[11px] font-semibold text-slate-500">
+              Showing {filtered.length} of {data.total_supported_entries} conditions
+            </span>
+          </div>
         </CardContent>
       </Card>
 
@@ -371,6 +453,14 @@ export default function KnowledgePage() {
                     <strong>{t('knowledge.clinicalGuidance')}</strong>{' '}
                     {i18n.language !== 'en' ? item.when_to_see_doctor : loc.triage}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCondition(item)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-navy-900 hover:border-medical-400 hover:bg-medical-50 hover:text-medical-700 transition-colors"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Full Diagnosis &amp; Care Guide
+                  </button>
                   <p className="text-[10.5px] text-slate-400">
                     {t('knowledge.sourceLabel')} {item.source_dataset}
                   </p>
@@ -424,6 +514,215 @@ export default function KnowledgePage() {
       </div>
 
       <MedicalDisclaimer />
+
+      {/* Viewport-centered Clinical Condition Dossier Modal (Portal avoids Framer Motion transform traps) */}
+      {selectedCondition &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="condition-dossier-title"
+            onClick={() => setSelectedCondition(null)}
+          >
+            <div
+              className="w-full max-w-3xl max-h-[88vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={selectedCondition.risk_level === 'high' || selectedCondition.urgency === 'emergency' || selectedCondition.urgency === 'high' ? 'danger' : 'medical'}>
+                      {selectedCondition.clinical_group}
+                    </Badge>
+                    <span dir="ltr" className="bidi-isolate rounded bg-navy-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-navy-900">
+                      {selectedCondition.code}
+                    </span>
+                    {selectedCondition.urgency && (
+                      <Badge variant={selectedCondition.urgency === 'emergency' || selectedCondition.urgency === 'high' ? 'danger' : 'default'}>
+                        {String(selectedCondition.urgency).toUpperCase()} PRIORITY
+                      </Badge>
+                    )}
+                  </div>
+                  <h2 id="condition-dossier-title" className="text-lg font-extrabold text-navy-900 leading-snug">
+                    {selectedCondition.simple_name || selectedCondition.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCondition(null)}
+                  aria-label="Close condition guide"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-navy-900 shrink-0"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs leading-relaxed text-slate-700">
+                <p className="text-sm text-slate-700">
+                  {selectedCondition.clinical_assessment_summary || selectedCondition.description}
+                </p>
+
+                {(selectedCondition.common_body_sites || selectedCondition.contagious_status) && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {selectedCondition.common_body_sites && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-1">
+                        <p className="font-extrabold text-navy-900">Typical Body Sites</p>
+                        <p>{selectedCondition.common_body_sites}</p>
+                      </div>
+                    )}
+                    {selectedCondition.contagious_status && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-1">
+                        <p className="font-extrabold text-navy-900">Contagiousness</p>
+                        <p>{selectedCondition.contagious_status}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {Array.isArray(selectedCondition.symptoms) && selectedCondition.symptoms.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-1.5">
+                    <p className="font-extrabold text-navy-900 flex items-center gap-1.5">
+                      <Stethoscope className="h-4 w-4 text-medical-600" />
+                      {data.ui?.common_symptoms || 'Common Symptoms'}
+                    </p>
+                    <ul className="space-y-1">
+                      {selectedCondition.symptoms.map((s: string, i: number) => (
+                        <li key={i} className="flex gap-2">
+                          <span className="font-bold text-medical-600 shrink-0">•</span>
+                          <span>{s}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {Array.isArray(selectedCondition.possible_causes) && selectedCondition.possible_causes.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-1.5">
+                      <p className="font-extrabold text-navy-900">
+                        {data.ui?.possible_causes || 'Possible Causes & Risk Factors'}
+                      </p>
+                      <ul className="space-y-1">
+                        {selectedCondition.possible_causes.map((c: string, i: number) => (
+                          <li key={i} className="flex gap-2">
+                            <span className="font-bold text-medical-600 shrink-0">•</span>
+                            <span>{c}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {Array.isArray(selectedCondition.diagnostic_methods_used_by_doctors) &&
+                    selectedCondition.diagnostic_methods_used_by_doctors.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-1.5">
+                        <p className="font-extrabold text-navy-900">
+                          {data.ui?.how_doctors_confirm || 'How Doctors Confirm Diagnosis'}
+                        </p>
+                        <ul className="space-y-1">
+                          {selectedCondition.diagnostic_methods_used_by_doctors.map((d: string, i: number) => (
+                            <li key={i} className="flex gap-2">
+                              <span className="font-bold text-navy-700 shrink-0">•</span>
+                              <span>{d}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                </div>
+
+                {Array.isArray(selectedCondition.differential_diagnoses) &&
+                  selectedCondition.differential_diagnoses.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-1.5">
+                      <p className="font-extrabold text-navy-900">
+                        Similar Conditions Doctors Commonly Rule Out (Differential Diagnosis)
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {selectedCondition.differential_diagnoses.map((d: string, i: number) => (
+                          <span
+                            key={i}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-navy-900"
+                          >
+                            {d}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                {Array.isArray(selectedCondition.self_care_and_prevention) &&
+                  selectedCondition.self_care_and_prevention.length > 0 && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-1.5">
+                      <p className="font-extrabold text-emerald-950 flex items-center gap-1.5">
+                        <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                        Self-Care &amp; Prevention (Non-Prescription Support)
+                      </p>
+                      <ul className="space-y-1 text-emerald-950">
+                        {selectedCondition.self_care_and_prevention.map((tip: string, i: number) => (
+                          <li key={i} className="flex gap-2">
+                            <span className="font-bold text-emerald-600 shrink-0">•</span>
+                            <span>{tip}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                {Array.isArray(selectedCondition.when_to_seek_urgent_care) &&
+                  selectedCondition.when_to_seek_urgent_care.length > 0 && (
+                    <div className="rounded-xl border border-red-200 bg-red-50 p-4 space-y-1.5 text-red-950">
+                      <p className="font-extrabold flex items-center gap-1.5">
+                        <AlertTriangle className="h-4 w-4 text-red-600" />
+                        {data.ui?.urgent_warning_signs || 'When to Seek Urgent Medical Care'}
+                      </p>
+                      <ul className="space-y-1">
+                        {selectedCondition.when_to_seek_urgent_care.map((w: string, i: number) => (
+                          <li key={i} className="flex gap-2">
+                            <span className="font-bold text-red-600 shrink-0">•</span>
+                            <span>{w}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-3">
+                  Educational reference only — never replaces an in-person dermatologist examination. Source dataset:{' '}
+                  {selectedCondition.source_dataset}
+                </p>
+              </div>
+
+              <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white px-5 py-3.5">
+                <Link
+                  to="/assistant"
+                  onClick={() => setSelectedCondition(null)}
+                  className="btn-secondary px-4 py-2 text-xs"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  Ask AI Assistant
+                </Link>
+                <Link
+                  to="/analyze"
+                  onClick={() => setSelectedCondition(null)}
+                  className="btn-primary px-4 py-2 text-xs"
+                >
+                  <ScanSearch className="h-3.5 w-3.5" />
+                  Scan This Area Now
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCondition(null)}
+                  className="btn-secondary px-4 py-2 text-xs"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

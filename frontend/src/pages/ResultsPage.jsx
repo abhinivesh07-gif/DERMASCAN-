@@ -699,6 +699,40 @@ export default function ResultsPage({ onHybridChange }) {
                       </ul>
                     </div>
                   )}
+                {(analysis.common_body_sites || analysis.contagious_status) && (
+                  <div className="border-t border-slate-100 pt-2 grid gap-2 sm:grid-cols-2">
+                    {analysis.common_body_sites && (
+                      <div className="rounded-lg bg-slate-50 p-2.5">
+                        <p className="font-extrabold text-navy-900 mb-0.5">Typical Body Sites</p>
+                        <p className="text-slate-600 leading-relaxed">{analysis.common_body_sites}</p>
+                      </div>
+                    )}
+                    {analysis.contagious_status && (
+                      <div className="rounded-lg bg-slate-50 p-2.5">
+                        <p className="font-extrabold text-navy-900 mb-0.5">Contagiousness</p>
+                        <p className="text-slate-600 leading-relaxed">{analysis.contagious_status}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {Array.isArray(analysis.differential_diagnoses) &&
+                  analysis.differential_diagnoses.length > 0 && (
+                    <div className="border-t border-slate-100 pt-2">
+                      <p className="font-extrabold text-navy-900 mb-1">
+                        Similar Conditions Doctors Rule Out
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {analysis.differential_diagnoses.map((d, idx) => (
+                          <span
+                            key={idx}
+                            className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-navy-900"
+                          >
+                            {d}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 {Array.isArray(analysis.when_to_seek_urgent_care) &&
                   analysis.when_to_seek_urgent_care.length > 0 && (
                     <div className="border-t border-slate-100 pt-2 text-red-900">
@@ -1066,9 +1100,9 @@ export default function ResultsPage({ onHybridChange }) {
 
       <ConfirmModal
         open={pendingModal === 'delete'}
-        title={t('results.title', { id: analysis.id })}
-        message={t('results.deleteConfirm', { id: analysis.id })}
-        confirmLabel={t('dashboard.hybrid.removeSync')}
+        title="Delete Analysis Record"
+        message={`Permanently delete analysis #${analysis.id} and its private report from your account?`}
+        confirmLabel="Delete"
         danger
         busy={deleting}
         onConfirm={executeDelete}

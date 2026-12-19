@@ -1,12 +1,13 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, X } from 'lucide-react';
 import { getDirection } from '../i18n';
 
 /**
- * Accessible, localized, RTL-aware confirmation modal replacing native OS window.confirm()
- * so dialogs always match the active language, Indic/Urdu script, and text direction across
- * Chrome, Edge, and Firefox.
+ * Accessible, localized, RTL-aware confirmation modal rendered via a React Portal
+ * directly into document.body so parent CSS transforms (e.g. Framer Motion wrappers)
+ * never trap `position: fixed` off-screen or in the middle of a tall page.
  */
 export default function ConfirmModal({
   open,
@@ -23,20 +24,25 @@ export default function ConfirmModal({
 
   useEffect(() => {
     if (!open) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKey = (e) => {
       if (e.key === 'Escape' && !busy) {
         onCancel?.();
       }
     };
     document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKey);
+    };
   }, [open, busy, onCancel]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/50 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
@@ -46,7 +52,7 @@ export default function ConfirmModal({
       }}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xl space-y-4 min-w-0"
+        className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xl space-y-4 min-w-0"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -102,6 +108,7 @@ export default function ConfirmModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

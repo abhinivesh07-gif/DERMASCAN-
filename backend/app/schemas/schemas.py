@@ -54,6 +54,9 @@ class AnalysisResponse(BaseModel):
     symptoms: List[str] = Field(default_factory=list)
     possible_causes: List[str] = Field(default_factory=list)
     diagnostic_methods_used_by_doctors: List[str] = Field(default_factory=list)
+    differential_diagnoses: List[str] = Field(default_factory=list)
+    common_body_sites: str = ""
+    contagious_status: str = ""
     self_care_and_prevention: List[str] = Field(default_factory=list)
     when_to_seek_urgent_care: List[str] = Field(default_factory=list)
     recommended_next_steps: List[str] = Field(default_factory=list)
