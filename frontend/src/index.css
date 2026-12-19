@@ -431,6 +431,7 @@ html.dark .med-card-hover:hover {
 
 /* Nested / inset card panels */
 html.dark .bg-slate-50,
+html.dark .bg-slate-50\/50,
 html.dark .bg-slate-50\/60,
 html.dark .bg-slate-50\/70,
 html.dark .bg-slate-50\/80,
@@ -523,7 +524,9 @@ html.dark .bg-cyan-300\/20.blur-3xl {
 /* Radix Jade, Amber & Ruby status surfaces */
 html.dark .bg-emerald-50,
 html.dark .bg-emerald-50\/40,
+html.dark .bg-emerald-50\/50,
 html.dark .bg-emerald-50\/60,
+html.dark .bg-emerald-50\/70,
 html.dark .bg-emerald-50\/95 {
   background-color: var(--jade-2) !important;
 }
@@ -721,6 +724,7 @@ html.dark .btn-danger-solid:hover {
 
 /* Hover states on dark lists/buttons */
 html.dark .hover\:bg-medical-50:hover,
+html.dark .hover\:bg-slate-50:hover,
 html.dark .hover\:bg-slate-100:hover,
 html.dark .hover\:bg-white:hover {
   background-color: var(--sage-4) !important;
