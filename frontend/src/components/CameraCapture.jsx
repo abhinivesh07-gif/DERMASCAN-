@@ -88,6 +88,7 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
   const [capturedFile, setCapturedFile] = useState(null);
   const [liveQuality, setLiveQuality] = useState(null);
   const [capturedQuality, setCapturedQuality] = useState(null);
+  const [showScaleGuide, setShowScaleGuide] = useState(true);
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -619,6 +620,17 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
                   Front Camera
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowScaleGuide((v) => !v)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                  showScaleGuide
+                    ? 'border-emerald-500/60 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-300 bg-white text-slate-600'
+                }`}
+              >
+                6 mm ABCDE Guide: {showScaleGuide ? 'On' : 'Off'}
+              </button>
               <span className="text-[11px] font-semibold text-medical-700">
                 Center frame only • Auto-cropped for accuracy
               </span>
@@ -681,6 +693,19 @@ export default function CameraCapture({ onCapture, onClose, onFallbackUpload }) 
                     <span className="absolute -top-1 -end-1 h-5 w-5 border-t-4 border-e-4 border-white rounded-tr-lg" />
                     <span className="absolute -bottom-1 -start-1 h-5 w-5 border-b-4 border-s-4 border-white rounded-bl-lg" />
                     <span className="absolute -bottom-1 -end-1 h-5 w-5 border-b-4 border-e-4 border-white rounded-br-lg" />
+                    {showScaleGuide && (
+                      <>
+                        <span className="absolute top-1.5 inset-x-0 text-center text-[9px] font-bold tracking-[0.22em] text-white/85 pointer-events-none">
+                          A • B • C • D • E
+                        </span>
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1">
+                          <span className="h-10 w-10 rounded-full border border-dashed border-emerald-300/90 shadow-sm" />
+                          <span className="rounded bg-black/55 px-1.5 py-0.5 text-[8.5px] font-semibold text-emerald-200 tabular-nums">
+                            6 mm ref • 10–15 cm
+                          </span>
+                        </div>
+                      </>
+                    )}
                   </div>
                   <span className="absolute bottom-2.5 max-w-[92%] truncate rounded-full bg-navy-950/85 px-3 py-1 text-[11px] font-semibold text-cyan-100 shadow">
                     {liveQuality?.grade === 'excellent'

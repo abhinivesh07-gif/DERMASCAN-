@@ -17,6 +17,10 @@ import {
   Check,
   X,
   BookmarkCheck,
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   chatWithAssistant,
@@ -33,6 +37,23 @@ import {
 import { getLocalizedCategory } from '../i18n';
 import { Button, Card, CardContent, Badge, Input } from '../components/ui/primitives';
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
+
+const LANG_TO_BCP47: Record<string, string> = {
+  en: 'en-IN',
+  ta: 'ta-IN',
+  hi: 'hi-IN',
+  te: 'te-IN',
+  ml: 'ml-IN',
+  kn: 'kn-IN',
+  bn: 'bn-IN',
+  mr: 'mr-IN',
+  gu: 'gu-IN',
+  pa: 'pa-IN',
+  or: 'or-IN',
+  as: 'as-IN',
+  ur: 'ur-IN',
+  ks: 'ks-IN',
+};
 
 interface Message {
   id?: number;
@@ -158,6 +179,86 @@ export default function AssistantPage() {
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesBoxRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<any>(null);
+  const [listening, setListening] = useState(false);
+  const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
+
+  const speechRecAvailable =
+    typeof window !== 'undefined' &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  const speechSynthAvailable =
+    typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined';
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
+
+  const toggleVoiceInput = () => {
+    if (!speechRecAvailable) return;
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setListening(false);
+      return;
+    }
+    const Rec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!Rec) return;
+    const rec = new Rec();
+    rec.lang = LANG_TO_BCP47[i18n.language] || 'en-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event: any) => {
+      const transcript = event?.results?.[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+    }
+  };
+
+  const toggleSpeakMessage = (idx: number, content: string) => {
+    if (!speechSynthAvailable) return;
+    if (speakingIdx === idx) {
+      window.speechSynthesis.cancel();
+      setSpeakingIdx(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const cleanText = String(content || '')
+      .replace(/```[\s\S]*?```/g, '')
+      .replace(/[*_`#>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleanText) return;
+    const utter = new SpeechSynthesisUtterance(cleanText);
+    utter.lang = LANG_TO_BCP47[i18n.language] || 'en-IN';
+    utter.onend = () => setSpeakingIdx(null);
+    utter.onerror = () => setSpeakingIdx(null);
+    setSpeakingIdx(idx);
+    window.speechSynthesis.speak(utter);
+  };
 
   const loadConversations = async (autoRestoreLast = false) => {
     try {
@@ -713,7 +814,31 @@ export default function AssistantPage() {
                   {msg.role === 'user' ? (
                     <p className="text-xs sm:text-sm leading-relaxed break-words">{msg.content}</p>
                   ) : (
-                    <div className="space-y-1 break-words">{renderFormattedText(msg.content)}</div>
+                    <div className="space-y-1.5 break-words">
+                      <div>{renderFormattedText(msg.content)}</div>
+                      {speechSynthAvailable && (
+                        <div className="pt-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => toggleSpeakMessage(idx, msg.content)}
+                            aria-label={speakingIdx === idx ? 'Stop reading aloud' : 'Listen to reply'}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-0.5 text-[10.5px] font-semibold text-slate-500 hover:text-medical-700 hover:border-medical-300 transition-colors"
+                          >
+                            {speakingIdx === idx ? (
+                              <>
+                                <VolumeX className="h-3 w-3" />
+                                Stop
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="h-3 w-3" />
+                                Listen
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -758,10 +883,26 @@ export default function AssistantPage() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={t('assistant.inputPlaceholder')}
+              placeholder={listening ? 'Listening… speak now' : t('assistant.inputPlaceholder')}
               disabled={sending}
               className="flex-1 text-xs sm:text-sm"
             />
+            {speechRecAvailable && (
+              <button
+                type="button"
+                onClick={toggleVoiceInput}
+                disabled={sending}
+                aria-label={listening ? 'Stop voice input' : 'Speak question'}
+                title={listening ? 'Stop listening' : `Speak in ${i18n.language?.toUpperCase() || 'EN'}`}
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                  listening
+                    ? 'border-red-400 bg-red-50 text-red-700 animate-pulse'
+                    : 'border-slate-300 bg-white text-slate-700 hover:border-medical-400 hover:text-medical-700'
+                }`}
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
+            )}
             <Button type="submit" disabled={sending || !input.trim()} className="shrink-0">
               <Send className="h-4 w-4 rtl:-scale-x-100" />
               {t('assistant.sendBtn')}

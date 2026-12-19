@@ -48,6 +48,11 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    lesion_spots = relationship(
+        "LesionSpot",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
 
 
 class AnalysisRecord(Base):
@@ -326,3 +331,35 @@ class OtpChallenge(Base):
     delivery_mode = Column(String(32), nullable=False, default="local_demo")
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)
+
+
+class LesionSpot(Base):
+    """
+    Zero-retention Body Map lesion pin for longitudinal evolution tracking.
+    Stores ONLY coordinates, physical measurements (mm), ABCDE self-check flags,
+    and recheck schedule — NEVER raw user photos.
+    """
+
+    __tablename__ = "lesion_spots"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    label = Column(String(120), nullable=False)
+    body_region = Column(String(64), nullable=False, default="other")
+    side = Column(String(16), nullable=False, default="front")  # "front" | "back"
+    x_pct = Column(Float, nullable=False, default=50.0)
+    y_pct = Column(Float, nullable=False, default=35.0)
+    diameter_mm = Column(Float, nullable=True)
+    fitzpatrick_type = Column(String(16), nullable=True)
+    abcde_flags_json = Column(Text, nullable=True)
+    notes = Column(Text, nullable=True)
+    next_check_date = Column(String(32), nullable=True)  # ISO YYYY-MM-DD
+    created_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)
+
+    user = relationship("User", back_populates="lesion_spots")

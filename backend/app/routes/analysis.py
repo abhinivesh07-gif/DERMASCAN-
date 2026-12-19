@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 import json
 from typing import Optional
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
@@ -85,6 +85,7 @@ async def analyze_skin_image(
         description="Explicit user opt-in consent to contribute an anonymized copy to isolated research storage",
     ),
     lang: str = Query(default="en", description="Response localization language code (14 supported languages)"),
+    clinical_intake: Optional[str] = Form(default=None),
     authorization: Optional[str] = Header(default=None),
     x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
     db: Session = Depends(get_db),
@@ -94,6 +95,14 @@ async def analyze_skin_image(
     inference + Grad-CAM in the chosen mode, store record in SQLite, and optionally
     store an anonymized research copy ONLY when explicit opt-in consent is granted.
     """
+    parsed_intake = None
+    if clinical_intake:
+        try:
+            raw_obj = json.loads(clinical_intake)
+            if isinstance(raw_obj, dict):
+                parsed_intake = raw_obj
+        except Exception:
+            parsed_intake = None
     predictor = request.app.state.predictor
     return await process_image_analysis(
         file=file,
@@ -104,6 +113,7 @@ async def analyze_skin_image(
         mode=mode,
         research_consent=research_consent,
         lang=lang,
+        clinical_intake=parsed_intake,
     )
 
 

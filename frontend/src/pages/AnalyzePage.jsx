@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   UploadCloud,
@@ -12,10 +12,11 @@ import {
   Sparkles,
   Info,
 } from 'lucide-react';
-import { analyzeImage, deleteAnalysis } from '../services/api';
+import { analyzeImage, deleteAnalysis, fetchBodySpots } from '../services/api';
 import CameraCapture from '../components/CameraCapture';
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
 import PhotoQualityCoach from '../components/PhotoQualityCoach';
+import ClinicalIntakePanel from '../components/ClinicalIntakePanel';
 import { evaluateImageElement } from '../utils/imageQualityCoach';
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
@@ -24,6 +25,8 @@ const MAX_MB = 10;
 export default function AnalyzePage({ health }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialSpotId = Number(searchParams.get('spotId') || '0') || null;
   const fileInputRef = useRef(null);
   const loadIdRef = useRef(0);
 
@@ -35,6 +38,36 @@ export default function AnalyzePage({ health }) {
   const [qualityReport, setQualityReport] = useState(null);
   const [showCamera, setShowCamera] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [spots, setSpots] = useState([]);
+  const [clinicalIntake, setClinicalIntake] = useState(
+    initialSpotId ? { lesion_spot_id: initialSpotId } : {}
+  );
+
+  useEffect(() => {
+    let active = true;
+    fetchBodySpots()
+      .then((res) => {
+        if (!active) return;
+        const list = res.items || [];
+        setSpots(list);
+        if (initialSpotId) {
+          const match = list.find((s) => s.id === initialSpotId);
+          if (match) {
+            setClinicalIntake((prev) => ({
+              ...prev,
+              lesion_spot_id: match.id,
+              body_region: prev.body_region || match.body_region || '',
+              fitzpatrick_type: prev.fitzpatrick_type || match.fitzpatrick_type || '',
+              diameter_mm: prev.diameter_mm || (match.diameter_mm != null ? String(match.diameter_mm) : ''),
+            }));
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [initialSpotId]);
 
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
@@ -118,7 +151,18 @@ export default function AnalyzePage({ health }) {
     setAnalyzing(true);
     setError('');
     try {
-      const result = await analyzeImage(selectedFile, analysisMode, researchConsent, i18n.language || 'en');
+      const hasIntake =
+        clinicalIntake &&
+        Object.values(clinicalIntake).some((v) =>
+          Array.isArray(v) ? v.length > 0 : v !== '' && v !== null && v !== undefined
+        );
+      const result = await analyzeImage(
+        selectedFile,
+        analysisMode,
+        researchConsent,
+        i18n.language || 'en',
+        hasIntake ? clinicalIntake : null
+      );
       const warnLower = (result?.warning_message || '').toLowerCase();
       const isNonSkin = Boolean(
         result?.ood_assessment?.is_unrelated_non_skin ||
@@ -375,6 +419,12 @@ export default function AnalyzePage({ health }) {
                     onChooseAnother={() => fileInputRef.current?.click()}
                   />
                 )}
+
+                <ClinicalIntakePanel
+                  value={clinicalIntake}
+                  onChange={setClinicalIntake}
+                  spots={spots}
+                />
 
                 <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 text-xs leading-relaxed text-slate-700">
                   <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />

@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
-from app.models.tables import AnalysisRecord, PredictionDetail
+from app.models.tables import AnalysisRecord, LesionSpot, PredictionDetail
 from app.services.auth_service import resolve_user
 from ml.categories import MODEL_LIMITATIONS as DERM_LIMITATIONS
 from ml.clinical_categories import CLINICAL_MODEL_LIMITATIONS
@@ -105,6 +105,151 @@ def build_clinical_report_guidance(
     }
 
 
+def _sanitize_clinical_intake(raw: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return None
+    out: Dict[str, Any] = {}
+    body_region = str(raw.get("body_region") or "").strip().lower()[:64]
+    if body_region:
+        out["body_region"] = body_region
+    duration = str(raw.get("duration") or "").strip()[:48]
+    if duration:
+        out["duration"] = duration
+    syms_raw = raw.get("symptoms")
+    if isinstance(syms_raw, list):
+        syms = [str(s).strip()[:48] for s in syms_raw if str(s).strip()][:8]
+        if syms:
+            out["symptoms"] = syms
+    recent_change = str(raw.get("recent_change") or "").strip().lower()[:32]
+    if recent_change:
+        out["recent_change"] = recent_change
+    fitz = str(raw.get("fitzpatrick_type") or "").strip()[:16]
+    if fitz:
+        out["fitzpatrick_type"] = fitz
+    if raw.get("diameter_mm") not in (None, ""):
+        try:
+            d = float(raw["diameter_mm"])
+            if 0.5 <= d <= 200.0:
+                out["diameter_mm"] = round(d, 1)
+        except (TypeError, ValueError):
+            pass
+    if raw.get("lesion_spot_id") not in (None, ""):
+        try:
+            sid = int(raw["lesion_spot_id"])
+            if sid > 0:
+                out["lesion_spot_id"] = sid
+        except (TypeError, ValueError):
+            pass
+    return out or None
+
+
+def build_sbar_and_doctor_questions(
+    cat_code: str,
+    cat_name: str,
+    pred_status: str,
+    conf_pct: float,
+    clinical_intake: Optional[Dict[str, Any]],
+    quality_status: str,
+    urgency: str,
+    mode: str = "dermoscopic",
+) -> tuple[Dict[str, str], List[str]]:
+    intake = clinical_intake or {}
+    region = str(intake.get("body_region") or "").replace("_", " ")
+    duration = str(intake.get("duration") or "")
+    symptoms = [str(s) for s in (intake.get("symptoms") or [])]
+    sym_lower = " ".join(symptoms).lower()
+    recent_change = str(intake.get("recent_change") or "")
+    fitz = str(intake.get("fitzpatrick_type") or "")
+    diameter = intake.get("diameter_mm")
+
+    high_risk = cat_code in {"mel", "bcc", "scc", "akiec", "ack"} or urgency in {"emergency", "high"}
+    has_bleeding = "bleed" in sym_lower or "ooz" in sym_lower
+    has_fever = "fever" in sym_lower or "warm" in sym_lower
+    is_changing = "chang" in recent_change or "grow" in recent_change or "spread" in sym_lower
+    large_size = isinstance(diameter, (int, float)) and diameter >= 6.0
+
+    red_flags = []
+    if high_risk:
+        red_flags.append("high-risk or malignant/pre-malignant screening category")
+    if has_bleeding:
+        red_flags.append("reported bleeding or oozing")
+    if has_fever:
+        red_flags.append("reported fever or spreading warmth")
+    if is_changing and (has_bleeding or large_size):
+        red_flags.append("rapidly changing appearance combined with size or bleeding")
+    elif large_size:
+        red_flags.append(f"estimated diameter >= 6 mm ({diameter} mm)")
+
+    red_flag_alert = (
+        "Priority Review Notice: " + "; ".join(red_flags).capitalize()
+        + ". Please arrange prompt in-person evaluation with a qualified dermatologist or physician."
+        if red_flags
+        else ""
+    )
+
+    loc_phrase = f" on the {region}" if region else ""
+    dur_phrase = f" present for {duration}" if duration else ""
+    situation = (
+        f"Educational AI skin screening{loc_phrase}{dur_phrase} flagged as [{pred_status}] "
+        f"({cat_name}, {conf_pct:.1f}% model probability in {mode} mode)."
+    )
+
+    bg_parts = []
+    if symptoms:
+        bg_parts.append(f"Reported symptoms: {', '.join(symptoms)}")
+    if recent_change:
+        bg_parts.append(f"Recent trend: {recent_change}")
+    if diameter is not None:
+        bg_parts.append(f"Estimated size: ~{diameter} mm")
+    if fitz:
+        bg_parts.append(f"Fitzpatrick tone: Type {fitz}")
+    background = (
+        ". ".join(bg_parts) + "."
+        if bg_parts
+        else "No optional pre-scan symptom intake was recorded. Adding body zone, duration, and symptoms improves visit context."
+    )
+
+    if pred_status == "NORMAL":
+        assessment = (
+            f"Automated screening found no obvious supported lesion pattern (image quality: {quality_status.upper()}). "
+            "Self-monitoring remains important if any symptom or visual change develops."
+        )
+    elif pred_status == "INCONCLUSIVE":
+        assessment = (
+            f"Screening was inconclusive (image quality: {quality_status.upper()}). "
+            "Do not treat this as reassuring — retake under bright diffused daylight or consult a clinician."
+        )
+    else:
+        assessment = (
+            f"Visual pattern most resembles {cat_name} ({cat_code.upper()}, image quality: {quality_status.upper()}). "
+            "This score is strictly non-diagnostic and requires in-person clinical correlation."
+        )
+
+    if red_flag_alert:
+        recommendation = "Schedule an in-person dermatology appointment promptly (seek urgent care if fever, severe pain, or spreading redness worsens). Bring this SBAR sheet and clear daylight photos."
+    elif pred_status == "NORMAL":
+        recommendation = "Continue routine sun protection (SPF 30+) and gentle skin care. Pin this area on your Body Map and re-check in 30 days or sooner if anything changes."
+    else:
+        recommendation = "Book a routine dermatology visit for confirmation with a dermatoscope, track changes over the next 14 days on your Body Map, and avoid unverified topical treatments."
+
+    sbar = {
+        "situation": situation,
+        "background": background,
+        "assessment": assessment,
+        "recommendation": recommendation,
+        "red_flag_alert": red_flag_alert,
+    }
+
+    questions = [
+        f"Based on an in-person exam{loc_phrase}, does this look consistent with {cat_name if pred_status == 'POSSIBLE LESION' else 'healthy skin'} or another condition?",
+        "Would you recommend dermoscopy, a skin scraping (KOH test), swab, or biopsy to confirm this accurately?",
+        "Which daily skincare ingredients, cleansers, or sun protection steps are safest while this area heals or is monitored?",
+        "What specific warning signs (ABCDE changes, spreading redness, bleeding, fever, or pain) should make me return urgently?",
+        "How often should I re-check or measure this exact spot on my Body Map during follow-up?",
+    ]
+    return sbar, questions
+
+
 def _extract_stored_outcome_meta(record: AnalysisRecord) -> Dict[str, Any]:
     """Read persisted prediction_status / warning_message / screening / OOD metadata cleanly."""
     quality_data = {
@@ -163,6 +308,8 @@ def _extract_stored_outcome_meta(record: AnalysisRecord) -> Dict[str, Any]:
         "ai_personalized_summary": meta.get("ai_personalized_summary"),
         "ai_tailored_next_steps": meta.get("ai_tailored_next_steps"),
         "gradcam_focus_summary": meta.get("gradcam_focus_summary"),
+        "clinical_intake": meta.get("clinical_intake"),
+        "lesion_spot_id": meta.get("lesion_spot_id"),
     }
 
 
@@ -258,6 +405,19 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         if extracted.get("ai_tailored_next_steps"):
             loc_payload["recommended_next_steps"] = list(extracted["ai_tailored_next_steps"])
 
+    sbar_summary, doctor_questions = build_sbar_and_doctor_questions(
+        cat_code=cat_code,
+        cat_name=loc_payload["name"],
+        pred_status=prediction_status,
+        conf_pct=float(record.confidence_score) * 100.0,
+        clinical_intake=extracted.get("clinical_intake"),
+        quality_status=str(record.image_quality_status or "good"),
+        urgency=str(cat_info.get("urgency", "routine")),
+        mode=mode,
+    )
+    if sbar_summary.get("red_flag_alert"):
+        guidance["precautions"].insert(0, sbar_summary["red_flag_alert"])
+
     return {
         "id": record.id,
         "user_id": record.user_id,
@@ -303,6 +463,10 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         "model_limitations": limitations,
         "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
         "report_url": f"/api/history/{record.id}/report",
+        "clinical_intake": extracted.get("clinical_intake"),
+        "lesion_spot_id": extracted.get("lesion_spot_id"),
+        "sbar_summary": sbar_summary,
+        "doctor_questions": doctor_questions,
     }
 
 
@@ -335,6 +499,10 @@ def serialize_history_summary(record: AnalysisRecord, lang: str = "en") -> Dict[
         "image_quality_status": record.image_quality_status,
         "unsuitable_flag": bool(record.unsuitable_flag),
         "report_url": f"/api/history/{record.id}/report?lang={lang_code}",
+        "lesion_spot_id": extracted.get("lesion_spot_id"),
+        "body_region": (extracted.get("clinical_intake") or {}).get("body_region")
+        if isinstance(extracted.get("clinical_intake"), dict)
+        else None,
     }
 
 
@@ -347,7 +515,10 @@ async def process_image_analysis(
     mode: str = "dermoscopic",
     research_consent: bool = False,
     lang: str = "en",
+    clinical_intake: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    sanitized_intake = _sanitize_clinical_intake(clinical_intake)
+    linked_spot_id = sanitized_intake.get("lesion_spot_id") if sanitized_intake else None
     filename = file.filename or "upload.jpg"
     ext = Path(filename).suffix.lower()
 
@@ -410,6 +581,7 @@ async def process_image_analysis(
             mode,
             result,
             lang,
+            sanitized_intake,
         )
         if isinstance(v_res, dict):
             v_obs = [str(x).strip() for x in (v_res.get("visual_observations") or []) if str(x).strip()]
@@ -503,6 +675,8 @@ async def process_image_analysis(
         "ai_personalized_summary": ai_personal_summary,
         "ai_tailored_next_steps": ai_tailored_steps,
         "gradcam_focus_summary": result.get("gradcam_focus_summary"),
+        "clinical_intake": sanitized_intake,
+        "lesion_spot_id": linked_spot_id,
     }
 
     record = AnalysisRecord(
@@ -520,6 +694,17 @@ async def process_image_analysis(
     )
     db.add(record)
     db.flush()
+
+    if linked_spot_id is not None:
+        spot = (
+            db.query(LesionSpot)
+            .filter(LesionSpot.id == linked_spot_id, LesionSpot.user_id == user.id)
+            .first()
+        )
+        if spot is not None:
+            if sanitized_intake and sanitized_intake.get("diameter_mm") is not None:
+                spot.diameter_mm = float(sanitized_intake["diameter_mm"])
+            spot.updated_at = datetime.now(timezone.utc)
 
     for pred in result["all_predictions"]:
         db.add(

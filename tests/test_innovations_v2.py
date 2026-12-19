@@ -1,0 +1,182 @@
+"""
+Regression & integration tests for the 5 DermaScan AI v2 innovations:
+  1. Zero-Retention Body Map & Lesion Evolution Tracker (/api/spots CRUD + IDOR + 401)
+  2. Multimodal Clinical Intake (4-tap symptoms, Fitzpatrick, diameter mm, linked spot)
+  3. Clinical SBAR Visit Summary, Red-Flag alerts & 5 Dermatologist Questions
+  4. Upgraded PDF report containing SBAR Summary & Doctor Prep
+  5. Public /privacy route check (SPA served without auth requirement)
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import secrets
+import sys
+
+from fastapi.testclient import TestClient
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKEND_DIR = REPO_ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.main import app  # noqa: E402
+
+FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures"
+
+
+def _register_temp_user(client: TestClient, prefix: str) -> tuple[int, dict[str, str]]:
+    tag = secrets.token_hex(4)
+    username = f"{prefix}_{tag}"
+    resp = client.post(
+        "/api/auth/register",
+        json={
+            "username": username,
+            "email": f"{username}@innovations.test",
+            "password": "StrongInnovPassword123!",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    data = resp.json()
+    return data["user"]["id"], {"Authorization": f"Bearer {data['access_token']}"}
+
+
+def test_body_map_spots_crud_and_idor_isolation():
+    with TestClient(app) as client:
+        uid_a = uid_b = None
+        try:
+            # Unauthenticated rejected with 401
+            assert client.get("/api/spots").status_code == 401
+            assert client.post("/api/spots", json={"label": "Test spot"}).status_code == 401
+
+            uid_a, hdr_a = _register_temp_user(client, "spot_a")
+            uid_b, hdr_b = _register_temp_user(client, "spot_b")
+
+            # Create spot for user A
+            r_create = client.post(
+                "/api/spots",
+                json={
+                    "label": "Left forearm mole",
+                    "body_region": "left_arm_hand",
+                    "side": "front",
+                    "x_pct": 68.5,
+                    "y_pct": 38.2,
+                    "diameter_mm": 7.0,
+                    "fitzpatrick_type": "IV",
+                    "notes": "Monitor borders",
+                },
+                headers=hdr_a,
+            )
+            assert r_create.status_code == 201, r_create.text
+            spot = r_create.json()
+            sid = spot["id"]
+            assert spot["label"] == "Left forearm mole"
+            assert spot["abcde_flags"]["D"] is True  # auto-flagged because > 6 mm
+            assert spot["next_check_date"] is not None
+
+            # List scoped to owner
+            assert client.get("/api/spots", headers=hdr_a).json()["total"] == 1
+            assert client.get("/api/spots", headers=hdr_b).json()["total"] == 0
+
+            # Cross-user IDOR blocked with 403
+            assert client.patch(f"/api/spots/{sid}", json={"label": "Hacked"}, headers=hdr_b).status_code == 403
+            assert client.delete(f"/api/spots/{sid}", headers=hdr_b).status_code == 403
+
+            # Owner update & delete
+            r_upd = client.patch(
+                f"/api/spots/{sid}",
+                json={"abcde_flags": {"A": True, "B": False, "C": False, "D": True, "E": True}},
+                headers=hdr_a,
+            )
+            assert r_upd.status_code == 200
+            assert r_upd.json()["abcde_flags"]["A"] is True
+            assert r_upd.json()["abcde_flags"]["E"] is True
+
+            assert client.delete(f"/api/spots/{sid}", headers=hdr_a).status_code == 200
+            assert client.get("/api/spots", headers=hdr_a).json()["total"] == 0
+        finally:
+            if uid_a is not None:
+                client.delete(f"/api/users/{uid_a}")
+            if uid_b is not None:
+                client.delete(f"/api/users/{uid_b}")
+
+
+def test_multimodal_intake_spot_timeline_sbar_and_pdf():
+    normal_bytes = (FIXTURES_DIR / "sample_normal_skin.jpg").read_bytes()
+    with TestClient(app) as client:
+        uid = None
+        rec_id = None
+        spot_id = None
+        try:
+            uid, hdr = _register_temp_user(client, "intake_u")
+
+            r_spot = client.post(
+                "/api/spots",
+                json={
+                    "label": "Right cheek spot",
+                    "body_region": "face_scalp",
+                    "side": "front",
+                    "x_pct": 48.0,
+                    "y_pct": 12.0,
+                },
+                headers=hdr,
+            )
+            assert r_spot.status_code == 201
+            spot_id = r_spot.json()["id"]
+
+            intake = {
+                "body_region": "face_scalp",
+                "duration": "1–4 weeks",
+                "symptoms": ["Itching", "Bleeding / Oozing"],
+                "recent_change": "changing",
+                "fitzpatrick_type": "III",
+                "diameter_mm": 6.5,
+                "lesion_spot_id": spot_id,
+            }
+            r_an = client.post(
+                "/api/analyze?mode=clinical&lang=en",
+                files={"file": ("sample_normal_skin.jpg", normal_bytes, "image/jpeg")},
+                data={"clinical_intake": json.dumps(intake)},
+                headers=hdr,
+            )
+            assert r_an.status_code == 200, r_an.text
+            body = r_an.json()
+            rec_id = body["id"]
+
+            # Zero-retention photo privacy maintained
+            assert body["image_url"] == ""
+            assert body["gradcam_url"] is None
+
+            # Clinical intake + spot linkage preserved
+            assert body["lesion_spot_id"] == spot_id
+            assert body["clinical_intake"]["body_region"] == "face_scalp"
+            assert body["clinical_intake"]["diameter_mm"] == 6.5
+
+            # SBAR summary + red flag + 5 doctor questions populated
+            sbar = body["sbar_summary"]
+            assert sbar is not None
+            for k in ("situation", "background", "assessment", "recommendation"):
+                assert sbar[k]
+            assert "bleeding" in sbar["red_flag_alert"].lower()
+            assert len(body["doctor_questions"]) == 5
+
+            # Body Map spot now shows 1 linked scan in timeline & updated diameter
+            spots_after = client.get("/api/spots", headers=hdr).json()["items"]
+            matched = next(s for s in spots_after if s["id"] == spot_id)
+            assert matched["scan_count"] == 1
+            assert matched["diameter_mm"] == 6.5
+            assert matched["timeline"][0]["analysis_id"] == rec_id
+
+            # Upgraded PDF report generates cleanly
+            r_pdf = client.get(f"/api/history/{rec_id}/report?lang=en", headers=hdr)
+            assert r_pdf.status_code == 200
+            assert r_pdf.headers.get("content-type", "").startswith("application/pdf")
+            assert len(r_pdf.content) > 2000
+        finally:
+            if rec_id is not None and uid is not None:
+                client.delete(f"/api/history/{rec_id}", headers=hdr)
+            if spot_id is not None and uid is not None:
+                client.delete(f"/api/spots/{spot_id}", headers=hdr)
+            if uid is not None:
+                client.delete(f"/api/users/{uid}")

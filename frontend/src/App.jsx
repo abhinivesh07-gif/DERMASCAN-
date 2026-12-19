@@ -16,6 +16,7 @@ const AssistantPage = lazy(() => import('./pages/AssistantPage'));
 const AuthPage = lazy(() => import('./pages/AuthPage'));
 const MlopsPage = lazy(() => import('./pages/MlopsPage'));
 const KnowledgePage = lazy(() => import('./pages/KnowledgePage'));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 
 class RouteErrorBoundary extends React.Component {
   constructor(props) {
@@ -190,6 +191,7 @@ function AnimatedRoutes({
             }
           />
           <Route path="/about" element={requireAuth(<AboutPage />)} />
+          <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="*" element={<Navigate to={isAuthenticated ? '/' : '/auth'} replace />} />
         </Routes>
       </motion.div>

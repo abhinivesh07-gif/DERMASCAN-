@@ -260,7 +260,13 @@ export default function Layout({
               <strong>{t('nav.footerPrivacyLabel')}</strong> {t('nav.footerPrivacyText')}
             </span>
           </div>
-          <p className="text-xs text-slate-500">{t('nav.footerTitle')}</p>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+            <NavLink to="/privacy" className="font-semibold text-medical-700 hover:underline">
+              Privacy Policy
+            </NavLink>
+            <span>•</span>
+            <p>{t('nav.footerTitle')}</p>
+          </div>
         </div>
       </footer>
 

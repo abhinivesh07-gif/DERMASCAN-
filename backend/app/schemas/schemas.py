@@ -77,6 +77,10 @@ class AnalysisResponse(BaseModel):
     medical_disclaimer: str
     report_url: str
     research_contribution_id: Optional[int] = None
+    clinical_intake: Optional[Dict[str, Any]] = None
+    lesion_spot_id: Optional[int] = None
+    sbar_summary: Optional[Dict[str, str]] = None
+    doctor_questions: List[str] = Field(default_factory=list)
 
 
 class HistorySummaryItem(BaseModel):
@@ -98,6 +102,8 @@ class HistorySummaryItem(BaseModel):
     image_quality_status: str
     unsuitable_flag: bool
     report_url: str
+    lesion_spot_id: Optional[int] = None
+    body_region: Optional[str] = None
 
 
 class HistoryListResponse(BaseModel):

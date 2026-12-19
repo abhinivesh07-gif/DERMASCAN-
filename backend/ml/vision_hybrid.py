@@ -71,6 +71,7 @@ def analyze_skin_image_with_gemini(
     mode: str,
     local_result: Dict[str, Any],
     language: str = "en",
+    clinical_intake: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Ask Gemini Vision (3.5-flash-lite -> 3.8-flash -> 3.6-flash -> 3.1-flash-lite)
@@ -115,8 +116,27 @@ def analyze_skin_image_with_gemini(
         "4. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
     )
 
+    intake_block = ""
+    if isinstance(clinical_intake, dict) and clinical_intake:
+        bits = []
+        if clinical_intake.get("body_region"):
+            bits.append(f"body_region={clinical_intake['body_region']}")
+        if clinical_intake.get("duration"):
+            bits.append(f"duration={clinical_intake['duration']}")
+        if clinical_intake.get("symptoms"):
+            bits.append(f"symptoms={', '.join(str(s) for s in clinical_intake['symptoms'])}")
+        if clinical_intake.get("recent_change"):
+            bits.append(f"recent_change={clinical_intake['recent_change']}")
+        if clinical_intake.get("fitzpatrick_type"):
+            bits.append(f"fitzpatrick={clinical_intake['fitzpatrick_type']}")
+        if clinical_intake.get("diameter_mm") is not None:
+            bits.append(f"estimated_diameter_mm={clinical_intake['diameter_mm']}")
+        if bits:
+            intake_block = f"Patient-Reported Clinical Intake: {'; '.join(bits)}\n"
+
     user_text = (
         f"Mode: {mode}\n"
+        f"{intake_block}"
         f"Local Stage-1 screen: status={local_result.get('prediction_status')}, "
         f"normal_prob={scr.get('normal_probability')}, lesion_prob={scr.get('lesion_probability')}, "
         f"unrelated_prob={scr.get('unrelated_probability')}\n"

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Search,
@@ -10,6 +10,7 @@ import {
   Filter,
   Calendar,
   RefreshCw,
+  MapPin,
 } from 'lucide-react';
 import {
   fetchHistory,
@@ -20,11 +21,14 @@ import {
 import { getLocalizedCategory } from '../i18n';
 import QualityBadge from '../components/QualityBadge';
 import ConfirmModal from '../components/ConfirmModal';
+import BodyMapTracker from '../components/BodyMapTracker';
 
 const CATEGORY_CODES = ['akiec', 'bcc', 'bkl', 'df', 'mel', 'nv', 'vasc'];
 
 export default function HistoryPage() {
   const { t, i18n } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') === 'bodymap' ? 'bodymap' : 'list';
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -135,17 +139,46 @@ export default function HistoryPage() {
           <h1 className="text-2xl font-extrabold text-navy-900">{t('history.title')}</h1>
           <p className="text-sm text-slate-600">{t('history.subtitle', { total })}</p>
         </div>
-        <div className="flex items-center gap-2.5">
-          <button type="button" onClick={loadHistory} className="btn-secondary px-3.5 py-2 text-xs">
-            <RefreshCw className="h-4 w-4" />
-            {t('history.refreshBtn')}
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1">
+            <button
+              type="button"
+              onClick={() => setSearchParams({})}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                activeTab === 'list' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              Scan History
+            </button>
+            <button
+              type="button"
+              onClick={() => setSearchParams({ tab: 'bodymap' })}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                activeTab === 'bodymap' ? 'bg-navy-900 text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              Body Map &amp; Evolution
+            </button>
+          </div>
+          {activeTab === 'list' && (
+            <button type="button" onClick={() => loadHistory()} className="btn-secondary px-3.5 py-2 text-xs">
+              <RefreshCw className="h-4 w-4" />
+              {t('history.refreshBtn')}
+            </button>
+          )}
           <Link to="/analyze" className="btn-primary text-xs">
             <ScanSearch className="h-4 w-4" />
             {t('history.newAnalysisBtn')}
           </Link>
         </div>
       </div>
+
+      {activeTab === 'bodymap' ? (
+        <BodyMapTracker />
+      ) : (
+        <>
 
       {/* Filters Toolbar */}
       <div className="med-card p-4 grid gap-3 grid-cols-1 md:grid-cols-12">
@@ -337,6 +370,8 @@ export default function HistoryPage() {
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       <ConfirmModal

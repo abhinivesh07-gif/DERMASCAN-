@@ -511,6 +511,64 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
     pdf.ln(3)
 
     # ------------------------------------------------------------------
+    # CLINICAL SBAR VISIT SUMMARY & QUESTIONS FOR YOUR DERMATOLOGIST
+    # ------------------------------------------------------------------
+    try:
+        from app.services.analysis_service import build_sbar_and_doctor_questions
+
+        stored_intake = None
+        if record.quality_details_json:
+            _raw_meta = json.loads(record.quality_details_json)
+            if isinstance(_raw_meta, dict):
+                stored_intake = (_raw_meta.get("_outcome_meta") or {}).get("clinical_intake")
+
+        sbar_data, doc_questions = build_sbar_and_doctor_questions(
+            cat_code=cat_code,
+            cat_name=localized_cat_name,
+            pred_status=outcome_status,
+            conf_pct=conf_pct,
+            clinical_intake=stored_intake,
+            quality_status=q_status,
+            urgency=str(cat_info.get("urgency", "routine")),
+            mode=mode_str,
+        )
+        if pdf.get_y() + 62 > pdf.h - pdf.b_margin:
+            pdf.add_page()
+        section_heading("CLINICAL SBAR SUMMARY & DERMATOLOGIST VISIT PREP")
+        if sbar_data.get("red_flag_alert"):
+            pdf.set_fill_color(*DANGER_BG)
+            pdf.set_draw_color(*DANGER_BORDER)
+            pdf.set_text_color(*DANGER_TEXT)
+            pdf.set_font(font_family, "B", 8.2)
+            pdf.multi_cell(usable_w, 4.8, sbar_data["red_flag_alert"], border=1, align=align_main, fill=True)
+            pdf.ln(1.5)
+        for label_key, title_txt in (
+            ("situation", "S — Situation"),
+            ("background", "B — Background"),
+            ("assessment", "A — Assessment"),
+            ("recommendation", "R — Recommendation"),
+        ):
+            pdf.set_text_color(*NAVY)
+            pdf.set_font(font_family, "B", 8.5)
+            pdf.cell(usable_w, 4.8, title_txt, new_x="LMARGIN", new_y="NEXT", align=align_main)
+            pdf.set_text_color(*SLATE)
+            pdf.set_font(font_family, "", 8.2)
+            pdf.multi_cell(usable_w, 4.5, sbar_data.get(label_key, ""), align=align_main)
+            pdf.ln(0.8)
+        if doc_questions:
+            pdf.ln(1)
+            pdf.set_text_color(*NAVY)
+            pdf.set_font(font_family, "B", 8.8)
+            pdf.cell(usable_w, 5.2, "5 Questions to Ask Your Dermatologist", new_x="LMARGIN", new_y="NEXT", align=align_main)
+            pdf.set_text_color(*SLATE)
+            pdf.set_font(font_family, "", 8.1)
+            for q_idx, q_txt in enumerate(doc_questions[:5], 1):
+                pdf.multi_cell(usable_w, 4.4, f"{q_idx}. {q_txt}", align=align_main)
+        pdf.ln(3)
+    except Exception:
+        pass
+
+    # ------------------------------------------------------------------
     # SECTION 5: PRIVACY & IMPORTANT LIMITATIONS
     # ------------------------------------------------------------------
     if pdf.get_y() + 30 > pdf.h - pdf.b_margin:

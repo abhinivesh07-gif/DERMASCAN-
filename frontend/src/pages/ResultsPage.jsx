@@ -20,6 +20,9 @@ import {
   ClipboardCheck,
   HeartPulse,
   CloudUpload,
+  MapPin,
+  ExternalLink,
+  Stethoscope,
 } from 'lucide-react';
 import {
   fetchAnalysisById,
@@ -921,6 +924,108 @@ export default function ResultsPage({ onHybridChange }) {
           </ul>
         </div>
       </div>
+      )}
+
+      {/* Clinical SBAR Visit Summary & Dermatologist Prep Card */}
+      {!isNotSkin && analysis.sbar_summary && (
+        <div className="med-card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-navy-900">
+              <Stethoscope className="h-5 w-5 text-medical-600 shrink-0" />
+              <div>
+                <h2 className="text-base font-bold">Clinical SBAR Visit Summary &amp; Doctor Prep</h2>
+                <p className="text-[11px] text-slate-500">
+                  Structured handover notes to share with a dermatologist (educational, non-diagnostic)
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 no-print">
+              <Link to="/history?tab=bodymap" className="btn-secondary px-3 py-1.5 text-xs">
+                <MapPin className="h-3.5 w-3.5 text-medical-600" />
+                Track on Body Map
+              </Link>
+              <a
+                href="https://www.google.com/maps/search/dermatologist+near+me"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-medical px-3 py-1.5 text-xs"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Find Dermatologists Near Me
+              </a>
+            </div>
+          </div>
+
+          {analysis.sbar_summary.red_flag_alert && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-900">
+              <ShieldAlert className="h-4.5 w-4.5 shrink-0 mt-0.5" />
+              <span>{analysis.sbar_summary.red_flag_alert}</span>
+            </div>
+          )}
+
+          {analysis.clinical_intake && Object.keys(analysis.clinical_intake).length > 0 && (
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {analysis.clinical_intake.body_region && (
+                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-semibold text-slate-700 capitalize">
+                  Area: {String(analysis.clinical_intake.body_region).replace(/_/g, ' ')}
+                </span>
+              )}
+              {analysis.clinical_intake.duration && (
+                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-semibold text-slate-700">
+                  Duration: {analysis.clinical_intake.duration}
+                </span>
+              )}
+              {Array.isArray(analysis.clinical_intake.symptoms) &&
+                analysis.clinical_intake.symptoms.map((sym) => (
+                  <span key={sym} className="rounded-full border border-medical-200 bg-medical-50 px-2.5 py-0.5 font-semibold text-medical-700">
+                    {sym}
+                  </span>
+                ))}
+              {analysis.clinical_intake.recent_change && (
+                <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900 capitalize">
+                  Trend: {analysis.clinical_intake.recent_change}
+                </span>
+              )}
+              {analysis.clinical_intake.fitzpatrick_type && (
+                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-semibold text-slate-700">
+                  Fitzpatrick {analysis.clinical_intake.fitzpatrick_type}
+                </span>
+              )}
+              {analysis.clinical_intake.diameter_mm != null && (
+                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-semibold text-slate-700 tabular-nums">
+                  ~{analysis.clinical_intake.diameter_mm} mm
+                </span>
+              )}
+            </div>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              { code: 'S', title: 'Situation', text: analysis.sbar_summary.situation },
+              { code: 'B', title: 'Background', text: analysis.sbar_summary.background },
+              { code: 'A', title: 'Assessment', text: analysis.sbar_summary.assessment },
+              { code: 'R', title: 'Recommendation', text: analysis.sbar_summary.recommendation },
+            ].map((row) => (
+              <div key={row.code} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-medical-700">
+                  {row.code} — {row.title}
+                </p>
+                <p className="text-xs leading-relaxed text-slate-700">{row.text}</p>
+              </div>
+            ))}
+          </div>
+
+          {Array.isArray(analysis.doctor_questions) && analysis.doctor_questions.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
+              <p className="text-xs font-bold text-navy-900">5 Questions to Ask Your Dermatologist</p>
+              <ol className="list-decimal ps-5 space-y-1 text-xs text-slate-700 leading-relaxed">
+                {analysis.doctor_questions.map((q, idx) => (
+                  <li key={idx}>{q}</li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Model Limitations Card */}

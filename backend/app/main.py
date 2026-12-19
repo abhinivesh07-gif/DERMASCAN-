@@ -33,7 +33,7 @@ if str(BACKEND_DIR) not in sys.path:
 from app.config import settings
 from app.database.db import SessionLocal, init_db
 from app.models.tables import ModelVersion
-from app.routes import analysis, assistant, hybrid, mlops, system, users
+from app.routes import analysis, assistant, body_map, hybrid, mlops, system, users
 from ml.predict import DermaScanPredictor
 
 
@@ -178,6 +178,7 @@ app.add_middleware(
 # Register API routers
 app.include_router(system.router)
 app.include_router(analysis.router)
+app.include_router(body_map.router)
 app.include_router(assistant.router)
 app.include_router(hybrid.router)
 app.include_router(mlops.router)

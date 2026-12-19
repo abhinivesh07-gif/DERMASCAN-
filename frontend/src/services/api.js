@@ -117,7 +117,13 @@ export async function fetchStatistics(lang = 'en') {
   return handleResponse(res);
 }
 
-export async function analyzeImage(file, mode = 'dermoscopic', researchConsent = false, lang = 'en') {
+export async function analyzeImage(
+  file,
+  mode = 'dermoscopic',
+  researchConsent = false,
+  lang = 'en',
+  clinicalIntake = null
+) {
   const params = new URLSearchParams({
     mode,
     research_consent: researchConsent ? 'true' : 'false',
@@ -129,6 +135,9 @@ export async function analyzeImage(file, mode = 'dermoscopic', researchConsent =
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const formData = new FormData();
     formData.append('file', file);
+    if (clinicalIntake && typeof clinicalIntake === 'object' && Object.keys(clinicalIntake).length > 0) {
+      formData.append('clinical_intake', JSON.stringify(clinicalIntake));
+    }
     try {
       const res = await fetchWithTimeout(
         url,
@@ -697,6 +706,42 @@ export async function runPendingSync(isOnline = true) {
 
 export async function cancelSyncRecord(syncId) {
   const res = await fetch(`${API_BASE}/api/hybrid/sync/queue/${syncId}`, {
+    method: 'DELETE',
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
+// --- Zero-Retention Body Map & Lesion Evolution Endpoints ---
+
+export async function fetchBodySpots() {
+  const res = await fetch(`${API_BASE}/api/spots`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function createBodySpot(payload) {
+  const res = await fetch(`${API_BASE}/api/spots`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function updateBodySpot(spotId, payload) {
+  const res = await fetch(`${API_BASE}/api/spots/${spotId}`, {
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleResponse(res);
+}
+
+export async function deleteBodySpot(spotId) {
+  const res = await fetch(`${API_BASE}/api/spots/${spotId}`, {
     method: 'DELETE',
     headers: getHeaders(),
   });
