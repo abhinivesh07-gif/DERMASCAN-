@@ -29,6 +29,7 @@ from ml.clinical_categories import (
     CLINICAL_DATASET_CITATION,
 )
 from ml.condition_diagnosis_profiles import (
+    EXTENDED_REFERENCE_CONDITIONS,
     assess_user_condition_input,
     get_condition_diagnosis_profile,
 )
@@ -215,6 +216,35 @@ def get_knowledge_centre(lang: str = Query(default="en")):
         }
         conditions.append(apply_condition_localization(code, entry, lang_code))
 
+    for code, ref in EXTENDED_REFERENCE_CONDITIONS.items():
+        urg = ref.get("urgency", "routine")
+        conditions.append(
+            {
+                "id": f"ref_{code}",
+                "code": code,
+                "mode": "reference",
+                "mode_label": "Clinical Reference Guide",
+                "name": ref["name"],
+                "short_name": ref["short_name"],
+                "clinical_group": ref["clinical_group"],
+                "urgency": urg,
+                "risk_level": "high" if urg in {"emergency", "high"} else "standard",
+                "source_dataset": ref["source_dataset"],
+                "description": ref["description"],
+                "symptoms": ref.get("symptoms", []),
+                "recommended_next_steps": ref.get("recommended_next_steps", []),
+                "when_to_see_doctor": ref["triage_note"],
+                "clinical_assessment_summary": f"{ref['name']} ({ref['clinical_group']}): {ref['description']}",
+                "possible_causes": ref.get("possible_causes", []),
+                "diagnostic_methods_used_by_doctors": ref.get("diagnostic_methods_used_by_doctors", []),
+                "differential_diagnoses": ref.get("differential_diagnoses", []),
+                "common_body_sites": ref.get("common_body_sites", ""),
+                "contagious_status": ref.get("contagious_status", ""),
+                "self_care_and_prevention": ref.get("self_care_and_prevention", []),
+                "when_to_seek_urgent_care": ref.get("when_to_seek_urgent_care", []),
+            }
+        )
+
     abcde_guide = [
         {"letter": "A", "title": "Asymmetry", "detail": "One half of the spot or mole does not match the other half in shape or color."},
         {"letter": "B", "title": "Border Irregularity", "detail": "Edges are scalloped, notched, jagged, or poorly defined rather than smooth."},
@@ -238,6 +268,7 @@ def get_knowledge_centre(lang: str = Query(default="en")):
         "total_supported_entries": len(conditions),
         "dermoscopic_count": len(HAM10000_CLASSES),
         "clinical_count": len(CLINICAL_CLASSES),
+        "reference_count": len(EXTENDED_REFERENCE_CONDITIONS),
         "conditions": conditions,
         "abcde_guide": abcde_guide,
         "general_care_tips": general_care_tips,

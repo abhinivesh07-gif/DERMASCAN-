@@ -12,14 +12,15 @@
 
 | Feature | Highlights |
 | :--- | :--- |
-| **Dual-Mode Skin Vision AI** | 65-condition Clinical + 7-class HAM10000 Dermoscopic FP16 EfficientNet-B0 models with 3-view weighted TTA, Stage-1 Normal-vs-Lesion screening, calm Gate-0 non-skin rejection, and Grad-CAM spatial focus. |
+| **Dual-Mode Skin Vision AI** | 72 AI-trained vision classes (65 Clinical + 7 HAM10000 FP16 EfficientNet-B0 with 3-view TTA) + Stage-1 Normal-vs-Lesion screening, **cultural/surface-marking guard** (chandanam, tilak, vibhuti, kumkum, haldi, cosmetics), anti-hallucination Gemini 3.x vision verification, calm non-skin rejection, and Grad-CAM spatial focus. |
+| **100-Condition Clinical Encyclopedia** | 72 AI-trained classes + 28 curated Clinical Reference Guides (`GET /api/knowledge`) with causes, doctor diagnostic tests, differential diagnoses, typical body sites, contagiousness, self-care, urgent red flags, category filters, and 85+ English/Indian lay synonyms (`safed daag`, `daad`, `khujli`, `ghamauri`, etc.) grounded into the AI Assistant. |
 | **Zero-Retention Photo Privacy** | Uploaded photos are analyzed strictly in volatile memory and discarded immediately (`stored_user_images: 0`, `/uploads` disabled, strict per-account ownership, and a public `/privacy` disclosure). |
 | **Zero-Retention Body Map & Evolution** | Interactive Front/Back SVG map (`/history?tab=bodymap`) tracking coordinates, ABCDE flags, diameter (mm), 14-day recheck reminders, and Recharts evolution timelines without storing raw photos. |
 | **4-Tap Pre-Scan Clinical Intake** | Optional body area, duration, symptoms, recent change, Fitzpatrick tone (`I–VI`), size (`mm`), and Body Map pin link fed into Gemini Vision and red-flag triage. |
 | **Live Camera `6 mm` ABCDE Guide** | Rear/front centered-frame capture with real-time sharpness, lighting, and framing HUD plus a toggleable `6 mm` visual reference reticle. |
-| **Doctor-Ready SBAR & PDF Reports** | Structured `S · B · A · R` visit summary, 5 tailored dermatologist questions, Nearby Dermatologist Finder, and authenticated multilingual PDF downloads. |
-| **Voice-First 14-Language Assistant** | Fast-fail Gemini 3.x routing (`thinkingLevel: "low"`, cooldown failover, saved per-user chats, self-learning memory) with Web Speech Mic input and Listen/Stop read-aloud across English + 13 Indian languages. |
-| **Radix Dark UI & Precision Typography** | Official Radix Colors v3 dark scales (`Sage`, `Jade`, `Amber`, `Ruby`) paired with `IBM Plex Sans` & `IBM Plex Mono`, light-mode toggle, native mobile touch scrolling, and `RouteErrorBoundary`. |
+| **Doctor-Ready SBAR & PDF Reports** | Structured `S · B · A · R` visit summary, 5 tailored dermatologist questions, Nearby Dermatologist Finder, and resilient Docker-packaged 14-language PDF downloads featuring Zero-Retention Privacy disclosure and clinical differentials. |
+| **Voice-First 14-Language Assistant** | Fast-fail Gemini 3.x routing (`thinkingLevel: "low"`, cooldown failover, 100-condition grounded RAG, saved per-user chats, self-learning memory) with Web Speech Mic input and Listen/Stop read-aloud across English + 13 Indian languages. |
+| **Radix Dark UI & Precision Typography** | Official Radix Colors v3 dark scales (`Sage`, `Jade`, `Amber`, `Ruby`) paired with `IBM Plex Sans` & `IBM Plex Mono`, light-mode toggle, viewport-portaled Delete & Condition Dossier modals, native mobile touch scrolling, and `RouteErrorBoundary`. |
 | **Secure Account & Email OTP Flow** | Register → Verification Consent → 6-Digit Email OTP (HTTPS Port-443 relay) → Sign In, plus portable JSON data export and instant cascading account deletion. |
 
 ---
@@ -80,7 +81,7 @@ DERMASCAN-/
 ├── .github/workflows/      # CI verification gate & GHCR Docker image publishing
 ├── backend/
 │   ├── app/                # FastAPI routes (analysis, body_map, assistant, users, hybrid, mlops, system) & services
-│   ├── ml/                 # 3-model PyTorch engine, 3-view TTA, Grad-CAM, Gemini 3.x vision & 14-language pack
+│   ├── ml/                 # 3-model PyTorch engine, 3-view TTA, Grad-CAM, Gemini 3.x vision & 100-condition reference pack
 │   ├── assets/             # Compressed 14-language condition data & Unicode PDF fonts
 │   └── saved_model/        # FP16 EfficientNet-B0 checkpoints (24.2 MB) & evaluation artifacts
 ├── frontend/               # React 18 SPA (Radix Dark UI, Body Map, Clinical Intake, Voice Assistant, /privacy)
@@ -88,7 +89,7 @@ DERMASCAN-/
 ├── docs/                   # TRL-5 validation reports, FMEA, Apps Script relay & demo screenshots
 ├── scripts/                # Reproducible TRL-5 validation suite
 ├── tests/                  # Automated pytest suites
-├── Dockerfile              # Multi-stage production container (Node 20 + Python 3.11)
+├── Dockerfile              # Multi-stage production container (Node 20 + Python 3.11 + 14-lang PDF locales)
 └── run.py                  # Local server launcher
 ```
 

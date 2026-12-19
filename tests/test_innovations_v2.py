@@ -274,7 +274,10 @@ def test_knowledge_centre_has_thorough_diagnosis_fields_for_all_conditions():
         assert resp.status_code == 200, resp.text
         data = resp.json()
         conditions = data["conditions"]
-        assert len(conditions) >= 72
+        assert data["dermoscopic_count"] == 7
+        assert data["clinical_count"] == 65
+        assert data["reference_count"] >= 28
+        assert len(conditions) >= 100
         for c in conditions:
             assert c.get("possible_causes"), f"Missing possible_causes for {c.get('code')}"
             assert c.get("diagnostic_methods_used_by_doctors"), f"Missing diagnostic_methods for {c.get('code')}"
@@ -289,3 +292,71 @@ def test_knowledge_centre_has_thorough_diagnosis_fields_for_all_conditions():
         assert r_syn.status_code == 200, r_syn.text
         codes = [m["code"] for m in r_syn.json().get("matches", [])]
         assert "vitiligo" in codes
+
+        r_heat = client.post("/api/conditions/assess", json={"query": "prickly heat", "lang": "en"})
+        assert r_heat.status_code == 200, r_heat.text
+        heat_codes = [m["code"] for m in r_heat.json().get("matches", [])]
+        assert "miliaria_prickly_heat" in heat_codes
+
+
+def test_pdf_report_resilient_without_locales_and_dockerfile_copies_locales(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    import app.services.report_service as rs
+
+    dockerfile_text = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "frontend/src/locales" in dockerfile_text
+
+    # Simulate a container where locales dir is absent — MUST NOT raise FileNotFoundError
+    fake_missing = REPO_ROOT / "_nonexistent_locales_dir_check"
+    monkeypatch.setattr(rs, "LOCALES_DIR", fake_missing)
+    rs.load_locale.cache_clear()
+    try:
+        dummy_record = SimpleNamespace(
+            id=999991,
+            predicted_category="seborrheic_dermatitis",
+            confidence_score=0.72,
+            model_version="efficientnet_b0_clinical_50plus_v2.0",
+            image_quality_status="good",
+            unsuitable_flag=0,
+            original_filename="test_zero_retention.jpg",
+            image_path="",
+            gradcam_path=None,
+            analysis_date=datetime.now(timezone.utc),
+            quality_details_json=json.dumps({
+                "warnings": [],
+                "_outcome_meta": {"prediction_status": "POSSIBLE LESION"},
+            }),
+            prediction_details=[
+                SimpleNamespace(category="seborrheic_dermatitis", probability=0.72),
+                SimpleNamespace(category="eczema", probability=0.15),
+                SimpleNamespace(category="psoriasis", probability=0.08),
+            ],
+        )
+        pdf_path = rs.generate_analysis_pdf(dummy_record, lang="en")
+        try:
+            assert pdf_path.exists()
+            raw = pdf_path.read_bytes()
+            assert len(raw) > 2000
+            assert raw.startswith(b"%PDF")
+        finally:
+            if pdf_path.exists():
+                pdf_path.unlink()
+    finally:
+        rs.load_locale.cache_clear()
+
+
+def test_assistant_grounded_rag_uses_100_conditions_and_indian_synonyms():
+    from app.services.assistant_service import _retrieve_grounded_dermatology_facts
+
+    vit_facts = _retrieve_grounded_dermatology_facts("safed daag", "safed daag", "en")
+    assert "Vitiligo" in vit_facts
+    assert "Possible Causes:" in vit_facts
+    assert "How Doctors Confirm:" in vit_facts
+    assert "Differential Diagnoses:" in vit_facts
+
+    heat_facts = _retrieve_grounded_dermatology_facts("prickly heat", "prickly heat", "en")
+    assert "Prickly Heat" in heat_facts
+    assert "Possible Causes:" in heat_facts
+    assert "How Doctors Confirm:" in heat_facts
+    assert "Differential Diagnoses:" in heat_facts

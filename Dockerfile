@@ -53,6 +53,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY --chown=user:user backend/ ./backend/
 COPY --chown=user:user run.py ./run.py
 COPY --chown=user:user --from=frontend-build /app/frontend/dist ./frontend/dist
+COPY --chown=user:user frontend/src/locales ./frontend/src/locales
 
 RUN mkdir -p /app/backend/uploads /app/backend/reports /app/data && \
     chown -R user:user /app

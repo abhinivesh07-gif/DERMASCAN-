@@ -34,6 +34,10 @@ logger = logging.getLogger(__name__)
 from app.models.tables import AnalysisRecord, BotKnowledgeItem
 from ml.categories import CATEGORY_INFO as DERM_CATEGORY_INFO
 from ml.clinical_categories import CLINICAL_CATEGORY_INFO
+from ml.condition_diagnosis_profiles import (
+    assess_user_condition_input,
+    get_condition_diagnosis_profile,
+)
 from ml.condition_translations import (
     SUPPORTED_LANGUAGE_META,
     find_condition_codes_by_localized_text,
@@ -99,7 +103,14 @@ def _format_analysis_context(record: AnalysisRecord) -> str:
         for p in sorted_preds
     )
     syms = ", ".join((info.get("symptoms") or [])[:3])
+    prof = get_condition_diagnosis_profile(record.predicted_category, info)
     extra_notes = ""
+    if prof.get("common_body_sites"):
+        extra_notes += f", Typical Body Sites = {prof['common_body_sites']}"
+    if prof.get("contagious_status"):
+        extra_notes += f", Contagiousness = {prof['contagious_status']}"
+    if prof.get("differential_diagnoses"):
+        extra_notes += f", Differential Diagnoses = {', '.join(prof['differential_diagnoses'][:4])}"
     if record.quality_details_json:
         try:
             qd = json.loads(record.quality_details_json)
@@ -156,33 +167,78 @@ def _retrieve_grounded_dermatology_facts(
             "(warm red/yellow = high attention, cool blue = low attention); it is an interpretability aid, not confirmed pathology."
         )
 
-    matched_codes: List[str] = []
-    for code, info in CLINICAL_CATEGORY_INFO.items():
-        short_l = info["short_name"].lower()
-        code_spaced = code.replace("_", " ")
-        if (len(short_l) >= 4 and short_l in q) or (len(code_spaced) >= 4 and code_spaced in q):
-            matched_codes.append(code)
-            if len(matched_codes) >= 2:
-                break
+    # Ground against ALL 100 dermatology conditions (65 AI clinical + 7 HAM10000 + 28 clinical reference)
+    # including 85+ English & Indian lay synonyms (safed daag, daad, khujli, ghamauri, prickly heat, etc.)
+    lookup_query = (message_en or raw_message or "").strip()
+    seen_codes = set()
+    matched_entries: List[Dict[str, Any]] = []
 
-    if not matched_codes and raw_message:
-        matched_codes = find_condition_codes_by_localized_text(raw_message, lang=lang_code)[:2]
-    if not matched_codes:
-        matched_codes = find_condition_codes_by_localized_text(message_en, lang="en")[:2]
+    if lookup_query:
+        try:
+            assess_res = assess_user_condition_input(lookup_query, max_results=2, lang="en")
+            for m in assess_res.get("matches") or []:
+                if float(m.get("match_score") or 0) >= 22.0 and m.get("code") not in seen_codes:
+                    seen_codes.add(m["code"])
+                    matched_entries.append(m)
+        except Exception:
+            pass
 
-    for code in matched_codes:
-        info = CLINICAL_CATEGORY_INFO.get(code) or DERM_CATEGORY_INFO.get(code)
-        if not info:
-            continue
+    if len(matched_entries) < 2 and raw_message:
+        for code in find_condition_codes_by_localized_text(raw_message, lang=lang_code)[:2]:
+            if code in seen_codes:
+                continue
+            info = CLINICAL_CATEGORY_INFO.get(code) or DERM_CATEGORY_INFO.get(code)
+            if not info:
+                continue
+            prof = get_condition_diagnosis_profile(code, info)
+            seen_codes.add(code)
+            matched_entries.append(
+                {
+                    "code": code,
+                    "name": info.get("name", code),
+                    "clinical_group": info.get("clinical_group", "Skin Condition"),
+                    "description": info.get("description", ""),
+                    "symptoms": info.get("symptoms") or [],
+                    "recommended_next_steps": info.get("recommended_next_steps") or [],
+                    **prof,
+                }
+            )
+
+    for entry in matched_entries[:2]:
+        code = entry["code"]
         loc_en = get_localized_condition(code, "en")
-        simple_name = (loc_en or {}).get("simple_name") or info["name"]
-        desc = (loc_en or {}).get("description") or info["description"]
-        syms = "; ".join(((loc_en or {}).get("symptoms") or info.get("symptoms") or [])[:3])
-        steps = "; ".join(((loc_en or {}).get("recommended_next_steps") or info.get("recommended_next_steps") or [])[:2])
-        snippets.append(
-            f"Verified Plain-Language Condition — {simple_name} ({info.get('clinical_group', 'Skin Condition')}): "
-            f"{desc} Common Symptoms: {syms}. Recommended Next Steps: {steps}"
-        )
+        simple_name = (loc_en or {}).get("simple_name") or entry.get("name", code)
+        desc = (loc_en or {}).get("description") or entry.get("description", "")
+        syms = "; ".join(((loc_en or {}).get("symptoms") or entry.get("symptoms") or [])[:4])
+        causes = "; ".join((entry.get("possible_causes") or [])[:3])
+        dx_methods = "; ".join((entry.get("diagnostic_methods_used_by_doctors") or [])[:3])
+        diffs = "; ".join((entry.get("differential_diagnoses") or [])[:4])
+        sites = entry.get("common_body_sites") or ""
+        contagious = entry.get("contagious_status") or ""
+        care = "; ".join((entry.get("self_care_and_prevention") or [])[:3])
+        urgent = "; ".join((entry.get("when_to_seek_urgent_care") or [])[:2])
+        steps = "; ".join(((loc_en or {}).get("recommended_next_steps") or entry.get("recommended_next_steps") or [])[:2])
+
+        parts = [f"Verified Condition — {simple_name} ({entry.get('clinical_group', 'Skin Condition')}): {desc}"]
+        if syms:
+            parts.append(f"Common Symptoms: {syms}.")
+        if causes:
+            parts.append(f"Possible Causes: {causes}.")
+        if dx_methods:
+            parts.append(f"How Doctors Confirm: {dx_methods}.")
+        if sites:
+            parts.append(f"Typical Body Sites: {sites}")
+        if contagious:
+            parts.append(f"Contagiousness: {contagious}")
+        if diffs:
+            parts.append(f"Differential Diagnoses: {diffs}.")
+        if care:
+            parts.append(f"Self-Care & Prevention: {care}.")
+        if urgent:
+            parts.append(f"Urgent Warning Signs: {urgent}.")
+        if steps:
+            parts.append(f"Recommended Next Steps: {steps}")
+        snippets.append(" ".join(parts))
 
     return "\n".join(snippets)
 

@@ -58,14 +58,81 @@ def normalize_lang(lang: Optional[str]) -> str:
     return code if code in SUPPORTED_PDF_LANGUAGES else "en"
 
 
+_BUILTIN_EN_LOCALE: Dict[str, Any] = {
+    "meta": {"code": "en", "nativeName": "English", "englishName": "English", "dir": "ltr"},
+    "disclaimer": {
+        "heading": "Educational AI Research Prototype — Medical Safety Notice",
+        "body": "DermaScan AI provides experimental AI-based image analysis and is not a substitute for professional medical diagnosis. Predictions may be inaccurate. Consult a qualified dermatologist for medical evaluation.",
+    },
+    "quality": {
+        "good": "Good Quality",
+        "warning": "Quality Warning",
+        "unsuitable": "Unsuitable Quality",
+    },
+    "results": {
+        "unsuitableAlertNote": "This image was flagged as unsuitable for reliable AI screening. Please capture a clearer close-up photo under even lighting.",
+    },
+    "pdf": {
+        "reportTitle": "DERMASCAN AI",
+        "reportSubtitle": "Online Intelligent Skin-Condition Analysis Report",
+        "reportId": "Report ID",
+        "dateUtc": "Date (UTC)",
+        "language": "Language",
+        "modeLabel": "Engine Mode",
+        "modeOffline": "Online AI Vision Engine",
+        "disclaimerTitle": "MEDICAL SAFETY DISCLAIMER",
+        "sec1": "1. Primary AI Prediction Summary",
+        "predictedCategory": "Predicted Category",
+        "clinicalGrouping": "Clinical Grouping",
+        "calibratedConfidence": "Calibrated Confidence",
+        "confidenceDisclaimer": "Model probability — NOT diagnostic certainty",
+        "imageQuality": "Image Quality Status",
+        "flaggedUnsuitable": "FLAGGED UNSUITABLE",
+        "originalFilename": "Original Filename",
+        "clinicalGuidance": "Clinical Guidance Note",
+        "qualityWarnings": "Image Quality Warnings",
+        "sec2": "2. Visual Inspection & Attention Heatmap (Grad-CAM)",
+        "uploadedImage": "Uploaded Skin Image",
+        "gradcamOverlay": "Visual Attention Overlay (Grad-CAM)",
+        "gradcamCaption": "Warm regions influenced the model's top score.",
+        "sec3": "3. Top-Three Model Predictions",
+        "colRank": "Rank",
+        "colCategory": "Skin Lesion Category",
+        "colCode": "Code",
+        "colConfidence": "Confidence",
+        "sec4": "4. Observations, Recommendations & Precautions",
+        "observations": "General Observations",
+        "recommendations": "Educational Recommendations",
+        "precautions": "Precautions",
+        "sec5": "5. Privacy & Important Limitations",
+        "privacyNote": "Zero-Retention Privacy Active: Uploaded skin photos are analyzed strictly in volatile memory and discarded immediately.",
+        "rec1": "Share this educational summary with a qualified dermatologist if you have any concern.",
+        "rec2": "Track the skin area periodically under consistent daylight to monitor any change in size, border, color, or spread.",
+        "rec3": "Practice daily broad-spectrum sun protection (SPF 30+) and gentle fragrance-free skincare.",
+        "prec1High": "Priority precaution: The top matched category falls under a malignant or pre-malignant clinical grouping. Arrange prompt in-person dermatological evaluation.",
+        "prec1Std": "Even when an AI outputs a benign category, automated models cannot guarantee safety or rule out skin cancer.",
+        "prec2": "Watch for ABCDE warning signs (Asymmetry, Border irregularity, Color variation, Diameter > 6 mm, Evolving appearance) or bleeding.",
+        "prec3": "Do not self-diagnose, delay professional medical care, or start prescription treatments based on an AI score.",
+        "lim1": "AI predictions are educational screening aids only and do not constitute a confirmed clinical diagnosis.",
+        "lim2": "AI vision models cover 72 trained categories (65 clinical + 7 dermoscopic) and cannot detect all skin diseases.",
+        "lim3": "Poor lighting, blur, glare, or wrong camera distance can reduce accuracy.",
+    },
+}
+
+
 @lru_cache(maxsize=16)
 def load_locale(lang: str) -> Dict[str, Any]:
     code = normalize_lang(lang)
-    path = LOCALES_DIR / f"{code}.json"
-    if not path.exists():
-        path = LOCALES_DIR / "en.json"
-    with open(path, "r", encoding="utf-8") as fh:
-        return json.load(fh)
+    for candidate in (LOCALES_DIR / f"{code}.json", LOCALES_DIR / "en.json"):
+        if candidate.is_file():
+            try:
+                with open(candidate, "r", encoding="utf-8") as fh:
+                    loaded = json.load(fh)
+                    if isinstance(loaded, dict):
+                        return loaded
+            except Exception:
+                continue
+    return _BUILTIN_EN_LOCALE
 
 
 def _ensure_unicode_fonts() -> Dict[str, Tuple[Path, Path]]:
@@ -189,10 +256,13 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
     pdf.add_font(font_family, style="B", fname=str(font_bold_path))
 
     # Enable genuine HarfBuzz OpenType complex script shaping (Indic matras/conjuncts & Urdu RTL)
-    pdf.set_text_shaping(
-        use_shaping_engine=True,
-        direction="rtl" if is_rtl else "ltr",
-    )
+    try:
+        pdf.set_text_shaping(
+            use_shaping_engine=True,
+            direction="rtl" if is_rtl else "ltr",
+        )
+    except Exception:
+        pass
 
     pdf.set_title(f"DermaScan AI Report DS-{record.id:05d} ({lang_code.upper()})")
     pdf.set_author("DermaScan AI Offline Engine")
@@ -220,9 +290,10 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
     pdf.cell(usable_w - 10, 5, txt("pdf", "reportSubtitle"), align=align_main)
 
     lang_native = _t(loc, "meta", "nativeName", default=lang_code.upper())
+    date_str = record.analysis_date.strftime("%Y-%m-%d %H:%M") if record.analysis_date else "N/A"
     meta_line = (
         f"{txt('pdf', 'reportId')}: DS-{record.id:05d}  |  "
-        f"{txt('pdf', 'dateUtc')}: {record.analysis_date.strftime('%Y-%m-%d %H:%M')}  |  "
+        f"{txt('pdf', 'dateUtc')}: {date_str}  |  "
         f"{txt('pdf', 'language')}: {lang_native}"
     )
     pdf.set_xy(pdf.l_margin + 5, hdr_y + 19)
@@ -328,6 +399,12 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
             summary_rows.append((ui_lbl.get("possible_causes", "Possible Causes"), "; ".join(loc_info["possible_causes"][:3])))
         if loc_info.get("diagnostic_methods_used_by_doctors"):
             summary_rows.append((ui_lbl.get("how_doctors_confirm", "How Doctors Confirm"), "; ".join(loc_info["diagnostic_methods_used_by_doctors"][:2])))
+        if prof.get("common_body_sites"):
+            summary_rows.append(("Typical Body Sites", str(prof["common_body_sites"])))
+        if prof.get("contagious_status"):
+            summary_rows.append(("Contagiousness", str(prof["contagious_status"])))
+        if prof.get("differential_diagnoses"):
+            summary_rows.append(("Similar Conditions Doctors Rule Out", "; ".join(prof["differential_diagnoses"][:4])))
         if loc_info.get("recommended_next_steps"):
             summary_rows.append((ui_lbl.get("recommended_next_steps", "Recommended Next Steps"), " | ".join(loc_info["recommended_next_steps"][:3])))
         if loc_info.get("when_to_seek_urgent_care"):
@@ -404,34 +481,55 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
 
     section_heading(txt("pdf", "sec2"))
 
-    img_box_w = usable_w / 2.0
-    img_box_h = 52.0
-    img_y = pdf.get_y()
-    pdf.set_draw_color(*BORDER)
-    pdf.rect(pdf.l_margin, img_y, img_box_w, img_box_h)
-    pdf.rect(pdf.l_margin + img_box_w, img_y, img_box_w, img_box_h)
-
     orig_path = _safe_image_for_fpdf(Path(record.image_path) if record.image_path else None)
     gcam_path = _safe_image_for_fpdf(Path(record.gradcam_path) if record.gradcam_path else None)
 
-    if orig_path:
-        fw, fh = _fit_dims(orig_path, img_box_w - 8, img_box_h - 14)
-        pdf.image(str(orig_path), x=pdf.l_margin + (img_box_w - fw) / 2, y=img_y + 3, w=fw, h=fh)
-    if gcam_path:
-        fw, fh = _fit_dims(gcam_path, img_box_w - 8, img_box_h - 14)
-        pdf.image(str(gcam_path), x=pdf.l_margin + img_box_w + (img_box_w - fw) / 2, y=img_y + 3, w=fw, h=fh)
+    if orig_path is None and gcam_path is None:
+        pdf.set_fill_color(*LIGHT_BLUE)
+        pdf.set_draw_color(*BLUE)
+        box_y = pdf.get_y()
+        pdf.rect(pdf.l_margin, box_y, usable_w, 26, style="DF")
+        pdf.set_xy(pdf.l_margin + 5, box_y + 4)
+        pdf.set_text_color(*NAVY)
+        pdf.set_font(font_family, "B", 9.5)
+        pdf.cell(usable_w - 10, 5.5, "Zero-Retention Photo Privacy Active", new_x="LMARGIN", new_y="NEXT", align="C")
+        pdf.set_xy(pdf.l_margin + 6, box_y + 11)
+        pdf.set_text_color(*SLATE)
+        pdf.set_font(font_family, "", 8.2)
+        pdf.multi_cell(
+            usable_w - 12,
+            4.5,
+            "Your uploaded photo was processed strictly in volatile memory and discarded immediately after screening. "
+            "No raw image or heatmap file is stored on the server or embedded in this report.",
+            align="C",
+        )
+        pdf.set_y(box_y + 30)
+    else:
+        img_box_w = usable_w / 2.0
+        img_box_h = 52.0
+        img_y = pdf.get_y()
+        pdf.set_draw_color(*BORDER)
+        pdf.rect(pdf.l_margin, img_y, img_box_w, img_box_h)
+        pdf.rect(pdf.l_margin + img_box_w, img_y, img_box_w, img_box_h)
 
-    pdf.set_text_color(*MUTED)
-    pdf.set_font(font_family, "B", 8)
-    pdf.set_xy(pdf.l_margin + 2, img_y + img_box_h - 10)
-    pdf.cell(img_box_w - 4, 4.5, txt("pdf", "uploadedImage"), align="C")
-    pdf.set_xy(pdf.l_margin + img_box_w + 2, img_y + img_box_h - 10)
-    pdf.cell(img_box_w - 4, 4.5, txt("pdf", "gradcamOverlay"), align="C")
-    pdf.set_font(font_family, "", 7.3)
-    pdf.set_xy(pdf.l_margin + img_box_w + 2, img_y + img_box_h - 5.5)
-    pdf.cell(img_box_w - 4, 4.2, txt("pdf", "gradcamCaption"), align="C")
+        if orig_path:
+            fw, fh = _fit_dims(orig_path, img_box_w - 8, img_box_h - 14)
+            pdf.image(str(orig_path), x=pdf.l_margin + (img_box_w - fw) / 2, y=img_y + 3, w=fw, h=fh)
+        if gcam_path:
+            fw, fh = _fit_dims(gcam_path, img_box_w - 8, img_box_h - 14)
+            pdf.image(str(gcam_path), x=pdf.l_margin + img_box_w + (img_box_w - fw) / 2, y=img_y + 3, w=fw, h=fh)
 
-    pdf.set_y(img_y + img_box_h + 4)
+        pdf.set_text_color(*MUTED)
+        pdf.set_font(font_family, "B", 8)
+        pdf.set_xy(pdf.l_margin + 2, img_y + img_box_h - 10)
+        pdf.cell(img_box_w - 4, 4.5, txt("pdf", "uploadedImage"), align="C")
+        pdf.set_xy(pdf.l_margin + img_box_w + 2, img_y + img_box_h - 10)
+        pdf.cell(img_box_w - 4, 4.5, txt("pdf", "gradcamOverlay"), align="C")
+        pdf.set_font(font_family, "", 7.3)
+        pdf.set_xy(pdf.l_margin + img_box_w + 2, img_y + img_box_h - 5.5)
+        pdf.cell(img_box_w - 4, 4.2, txt("pdf", "gradcamCaption"), align="C")
+
+        pdf.set_y(img_y + img_box_h + 4)
 
     # ------------------------------------------------------------------
     # SECTION 3: TOP-THREE MODEL PREDICTIONS

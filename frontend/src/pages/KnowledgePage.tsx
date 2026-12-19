@@ -26,7 +26,7 @@ export default function KnowledgePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-  const [modeFilter, setModeFilter] = useState<'all' | 'dermoscopic' | 'clinical'>('all');
+  const [modeFilter, setModeFilter] = useState<'all' | 'dermoscopic' | 'clinical' | 'reference'>('all');
   const [groupFilter, setGroupFilter] = useState<'all' | 'inflammatory' | 'infection' | 'pigment_hair' | 'high_risk'>('all');
   const [riskOnly, setRiskOnly] = useState(false);
   const [selectedCondition, setSelectedCondition] = useState<any>(null);
@@ -337,6 +337,7 @@ export default function KnowledgePage() {
               { id: 'all', label: t('knowledge.filterAll', { count: data.total_supported_entries }) },
               { id: 'dermoscopic', label: t('knowledge.filterDerm', { count: data.dermoscopic_count }) },
               { id: 'clinical', label: t('knowledge.filterClinical', { count: data.clinical_count }) },
+              { id: 'reference', label: `Reference (${data.reference_count || 28})` },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -404,10 +405,12 @@ export default function KnowledgePage() {
             <Card key={item.id} className="flex flex-col justify-between">
               <CardHeader className="space-y-2">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <Badge variant={item.mode === 'clinical' ? 'medical' : 'default'}>
+                  <Badge variant={item.mode === 'clinical' ? 'medical' : item.mode === 'reference' ? 'success' : 'default'}>
                     {item.mode === 'clinical'
                       ? t('analyze.clinicalTitle').split('(')[0].trim()
-                      : t('analyze.dermoscopicTitle').split('(')[0].trim()}
+                      : item.mode === 'reference'
+                        ? 'Clinical Reference'
+                        : t('analyze.dermoscopicTitle').split('(')[0].trim()}
                   </Badge>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {item.risk_level === 'high' && (
@@ -689,7 +692,10 @@ export default function KnowledgePage() {
                   )}
 
                 <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-3">
-                  Educational reference only — never replaces an in-person dermatologist examination. Source dataset:{' '}
+                  {selectedCondition.mode === 'reference' || selectedCondition.source_type === 'clinical_reference'
+                    ? 'Clinical Reference Guide (not a separate PyTorch image class — used to ground the AI Assistant & educational lookup). '
+                    : 'AI Vision-trained condition class + curated clinical reference. '}
+                  Educational reference only — never replaces an in-person dermatologist examination. Source:{' '}
                   {selectedCondition.source_dataset}
                 </p>
               </div>

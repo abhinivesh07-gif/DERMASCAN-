@@ -30,8 +30,8 @@ from typing import Any, Dict, List, Optional
 from PIL import Image
 
 from app.config import ENV_PATH, settings
-from ml.categories import HAM10000_CLASSES
-from ml.clinical_categories import CLINICAL_CLASSES
+from ml.categories import CATEGORY_INFO, HAM10000_CLASSES
+from ml.clinical_categories import CLINICAL_CATEGORY_INFO, CLINICAL_CLASSES
 from ml.condition_translations import SUPPORTED_LANGUAGE_META, normalize_lang
 
 logger = logging.getLogger(__name__)
@@ -92,6 +92,11 @@ def analyze_skin_image_with_gemini(
     lang_meta = SUPPORTED_LANGUAGE_META.get(lang_code, SUPPORTED_LANGUAGE_META["en"])
 
     allowed_codes = list(HAM10000_CLASSES if mode == "dermoscopic" else CLINICAL_CLASSES)
+    info_map = CATEGORY_INFO if mode == "dermoscopic" else CLINICAL_CATEGORY_INFO
+    allowed_catalog = ", ".join(
+        f"{c}: {info_map[c].get('short_name', c)}" if c in info_map else c
+        for c in allowed_codes
+    )
     top5 = [
         f"{p.get('category')} ({p.get('category_name')}): {p.get('percentage')}%"
         for p in (local_result.get("top_predictions") or [])[:5]
@@ -111,11 +116,12 @@ def analyze_skin_image_with_gemini(
         "1. CULTURAL, COSMETIC & NON-MEDICAL SURFACE MARKINGS: Carefully distinguish genuine biological skin disease from non-medical substances or markings sitting on top of healthy skin — including dried sandalwood paste (chandanam/chandan), tilak, vibhuti (sacred ash), kumkum/sindoor, turmeric (haldi) paste, bindi/pottu, mehndi/henna, face cream/sunscreen residue, makeup, ink, paint, adhesive, eyebrows/facial hair, normal pores, natural skin shine, and camera date/brand watermarks. Dried sandalwood paste (chandanam) or tilak on the forehead naturally cracks into pale-tan/yellowish flakes — NEVER misclassify this as seborrheic dermatitis, psoriasis, eczema, or a scaly plaque! If the visible spot is a cultural/cosmetic/topical marking on healthy skin, set `outcome` to `\"normal_skin\"`, `condition_code` to `\"normal_skin\"`, `surface_marking_detected` to `true`, and calmly note in `personalized_summary` and `visual_observations` that the visible skin appears healthy and a non-medical surface/cultural marking was recognized and excluded from disease detection.\n"
         "2. HIGH BAR BEFORE OVERRIDING NORMAL SKIN: Normal pores, subtle indoor shadows, eyebrows, minor isolated blemishes, or natural oil shine are healthy `normal_skin`. When `Local Stage-1 screen` already reports `status=NORMAL` (`normal_prob >= 0.65`), default to `\"normal_skin\"` unless you visually observe an unmistakable, active biological skin condition with high certainty (`confidence_pct >= 88`).\n"
         "3. Do NOT blindly trust the local EfficientNet top-1 prediction if your visual inspection clearly shows healthy skin or a different condition.\n"
-        "4. For `condition_code`, if outcome is `possible_lesion`, choose the SINGLE closest matching code from this exact list:\n"
-        f"   {', '.join(allowed_codes)}\n"
+        "4. ANTI-HALLUCINATION & USER TRUST: NEVER invent visible clinical signs (such as bleeding, crusting, pus, oozing, blistering, or silvery scaling) unless they are genuinely and clearly visible in THIS photograph. If you are uncertain between healthy skin and a faint artifact, shadow, cosmetic/cultural marking, or harmless lighting variation, choose `normal_skin` (or `inconclusive` if photo quality is poor) rather than frightening the user with an unverified disease label.\n"
+        "5. For `condition_code`, if outcome is `possible_lesion`, choose the SINGLE closest matching code from this exact catalog:\n"
+        f"   {allowed_catalog}\n"
         "   Otherwise use `normal_skin`, `inconclusive`, or `non_skin`.\n"
-        f"5. Write ALL descriptive text (`visual_observations`, `personalized_summary`, `tailored_next_steps`) in natural, simple {lang_meta['name']} ({lang_meta['native']}), describing concrete visual details you actually observe in THIS photo (color, texture, borders, location, lighting/focus).\n"
-        "6. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
+        f"6. Write ALL descriptive text (`visual_observations`, `personalized_summary`, `tailored_next_steps`, `confidence_rationale`) in natural, simple {lang_meta['name']} ({lang_meta['native']}), describing concrete visual details you actually observe in THIS photo (color, texture, borders, location, lighting/focus).\n"
+        "7. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
     )
 
     intake_block = ""
@@ -150,6 +156,8 @@ def analyze_skin_image_with_gemini(
         '"condition_code": "string", '
         '"confidence_pct": number (1-99), '
         '"surface_marking_detected": boolean, '
+        '"differential_possibilities": ["code1", "code2"], '
+        '"confidence_rationale": "string", '
         '"visual_observations": ["string", "string", "string"], '
         '"personalized_summary": "string", '
         '"tailored_next_steps": ["string", "string", "string"]}'
