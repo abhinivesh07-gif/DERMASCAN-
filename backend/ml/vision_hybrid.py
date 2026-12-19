@@ -108,12 +108,14 @@ def analyze_skin_image_with_gemini(
         '  - "normal_skin": if the visible skin looks like healthy/unremarkable bare skin (face, arm, hand, neck, cheek) with normal pores/hair/shadows and NO notable disease lesion, rash, acne cluster, infection, or suspicious mole.\n'
         '  - "possible_lesion": if you visibly see a skin condition, rash, acne/pimples, eczema/dermatitis, psoriasis plaque, ringworm, vitiligo patch, warts, cyst, pigmented mole/nevus, or suspicious lesion.\n\n'
         "CRITICAL RULES:\n"
-        "1. Do NOT blindly trust the local EfficientNet top-1 prediction if your visual inspection clearly shows healthy skin or a different condition.\n"
-        "2. For `condition_code`, if outcome is `possible_lesion`, choose the SINGLE closest matching code from this exact list:\n"
+        "1. CULTURAL, COSMETIC & NON-MEDICAL SURFACE MARKINGS: Carefully distinguish genuine biological skin disease from non-medical substances or markings sitting on top of healthy skin — including dried sandalwood paste (chandanam/chandan), tilak, vibhuti (sacred ash), kumkum/sindoor, turmeric (haldi) paste, bindi/pottu, mehndi/henna, face cream/sunscreen residue, makeup, ink, paint, adhesive, eyebrows/facial hair, normal pores, natural skin shine, and camera date/brand watermarks. Dried sandalwood paste (chandanam) or tilak on the forehead naturally cracks into pale-tan/yellowish flakes — NEVER misclassify this as seborrheic dermatitis, psoriasis, eczema, or a scaly plaque! If the visible spot is a cultural/cosmetic/topical marking on healthy skin, set `outcome` to `\"normal_skin\"`, `condition_code` to `\"normal_skin\"`, `surface_marking_detected` to `true`, and calmly note in `personalized_summary` and `visual_observations` that the visible skin appears healthy and a non-medical surface/cultural marking was recognized and excluded from disease detection.\n"
+        "2. HIGH BAR BEFORE OVERRIDING NORMAL SKIN: Normal pores, subtle indoor shadows, eyebrows, minor isolated blemishes, or natural oil shine are healthy `normal_skin`. When `Local Stage-1 screen` already reports `status=NORMAL` (`normal_prob >= 0.65`), default to `\"normal_skin\"` unless you visually observe an unmistakable, active biological skin condition with high certainty (`confidence_pct >= 88`).\n"
+        "3. Do NOT blindly trust the local EfficientNet top-1 prediction if your visual inspection clearly shows healthy skin or a different condition.\n"
+        "4. For `condition_code`, if outcome is `possible_lesion`, choose the SINGLE closest matching code from this exact list:\n"
         f"   {', '.join(allowed_codes)}\n"
         "   Otherwise use `normal_skin`, `inconclusive`, or `non_skin`.\n"
-        f"3. Write ALL descriptive text (`visual_observations`, `personalized_summary`, `tailored_next_steps`) in natural, simple {lang_meta['name']} ({lang_meta['native']}), describing concrete visual details you actually observe in THIS photo (color, texture, borders, location, lighting/focus).\n"
-        "4. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
+        f"5. Write ALL descriptive text (`visual_observations`, `personalized_summary`, `tailored_next_steps`) in natural, simple {lang_meta['name']} ({lang_meta['native']}), describing concrete visual details you actually observe in THIS photo (color, texture, borders, location, lighting/focus).\n"
+        "6. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
     )
 
     intake_block = ""
@@ -147,12 +149,13 @@ def analyze_skin_image_with_gemini(
         '{"outcome": "normal_skin|possible_lesion|inconclusive|non_skin", '
         '"condition_code": "string", '
         '"confidence_pct": number (1-99), '
+        '"surface_marking_detected": boolean, '
         '"visual_observations": ["string", "string", "string"], '
         '"personalized_summary": "string", '
         '"tailored_next_steps": ["string", "string", "string"]}'
     )
 
-    b64_img = _encode_compact_jpeg_b64(pil_image, max_side=512)
+    b64_img = _encode_compact_jpeg_b64(pil_image, max_side=768)
     base_gen_cfg: Dict[str, Any] = {
         "temperature": 0.25,
         "maxOutputTokens": 2048,

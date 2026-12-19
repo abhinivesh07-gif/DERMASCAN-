@@ -598,6 +598,27 @@ async def process_image_analysis(
             v_code = str(v_res.get("condition_code") or "").strip().lower()
             v_conf = max(0.35, min(0.97, float(v_res.get("confidence_pct", 78)) / 100.0))
             local_is_non_skin = bool((result.get("ood_assessment") or {}).get("is_unrelated_non_skin"))
+            local_status = str(result.get("prediction_status") or "")
+            local_normal_prob = float((result.get("screening_assessment") or {}).get("normal_probability") or 0.0)
+            surface_marking = bool(v_res.get("surface_marking_detected"))
+            has_active_symptoms = bool(
+                sanitized_intake
+                and (sanitized_intake.get("symptoms") or sanitized_intake.get("recent_change") == "changing")
+            )
+
+            # Surface-marking guard: cultural/cosmetic topical markings (e.g., sandalwood paste/tilak/bindi)
+            # sitting on healthy skin must never trigger a false lesion alert.
+            if surface_marking and (outcome != "possible_lesion" or v_conf < 0.90 or local_status == "NORMAL"):
+                outcome = "normal_skin"
+                v_conf = max(v_conf, local_normal_prob, 0.86)
+                if not v_summary or "dermatitis" in v_summary.lower() or "lesion" in v_summary.lower() or "plaque" in v_summary.lower():
+                    v_summary = (
+                        "Normal skin — the visible skin appears healthy. A non-medical surface or cultural marking "
+                        "(such as sandalwood paste/tilak, bindi, powder, or cosmetic residue) was recognized and "
+                        "excluded from disease screening. Educational screening only; consult a dermatologist for "
+                        "any persistent skin concern."
+                    )
+                    ai_personal_summary = v_summary
 
             if not local_is_non_skin and result.get("image_quality_status") != "unsuitable":
                 if outcome == "normal_skin":
@@ -640,26 +661,34 @@ async def process_image_analysis(
                     if v_summary:
                         result["warning_message"] = v_summary
                 elif outcome == "possible_lesion" and v_code:
-                    from ml.categories import HAM10000_CLASSES
-                    from ml.clinical_categories import CLINICAL_CLASSES
+                    # Stage-1 Normal-Skin Consensus Guard: do not allow a borderline (<88%) cloud vision
+                    # override to flip a healthy PyTorch Stage-1 NORMAL prediction into a false lesion
+                    # when the user reported no active symptoms.
+                    if local_status == "NORMAL" and local_normal_prob >= 0.65 and not has_active_symptoms and v_conf < 0.88:
+                        ai_visual_obs = None
+                        ai_tailored_steps = None
+                        ai_personal_summary = None
+                    else:
+                        from ml.categories import HAM10000_CLASSES
+                        from ml.clinical_categories import CLINICAL_CLASSES
 
-                    valid_set = set(HAM10000_CLASSES if mode == "dermoscopic" else CLINICAL_CLASSES)
-                    if v_code in valid_set:
-                        result["prediction_status"] = "POSSIBLE LESION"
-                        result["predicted_class"] = v_code
-                        result["predicted_category"] = v_code
-                        result["confidence"] = round(v_conf, 6)
-                        result["confidence_score"] = round(v_conf, 6)
-                        if v_summary:
-                            result["warning_message"] = v_summary
-                        existing = [p for p in result["all_predictions"] if p.get("category") != v_code]
-                        rem_budget = max(0.01, 1.0 - v_conf)
-                        rem_sum = sum(max(1e-6, float(p.get("probability", 0))) for p in existing) or 1.0
-                        rebuilt = [{"category": v_code, "probability": round(v_conf, 6)}]
-                        for p in existing:
-                            scaled = (max(1e-6, float(p.get("probability", 0))) / rem_sum) * rem_budget
-                            rebuilt.append({"category": p["category"], "probability": round(scaled, 6)})
-                        result["all_predictions"] = rebuilt
+                        valid_set = set(HAM10000_CLASSES if mode == "dermoscopic" else CLINICAL_CLASSES)
+                        if v_code in valid_set:
+                            result["prediction_status"] = "POSSIBLE LESION"
+                            result["predicted_class"] = v_code
+                            result["predicted_category"] = v_code
+                            result["confidence"] = round(v_conf, 6)
+                            result["confidence_score"] = round(v_conf, 6)
+                            if v_summary:
+                                result["warning_message"] = v_summary
+                            existing = [p for p in result["all_predictions"] if p.get("category") != v_code]
+                            rem_budget = max(0.01, 1.0 - v_conf)
+                            rem_sum = sum(max(1e-6, float(p.get("probability", 0))) for p in existing) or 1.0
+                            rebuilt = [{"category": v_code, "probability": round(v_conf, 6)}]
+                            for p in existing:
+                                scaled = (max(1e-6, float(p.get("probability", 0))) / rem_sum) * rem_budget
+                                rebuilt.append({"category": p["category"], "probability": round(scaled, 6)})
+                            result["all_predictions"] = rebuilt
     except Exception:
         pass
 

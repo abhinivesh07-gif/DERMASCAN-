@@ -180,3 +180,89 @@ def test_multimodal_intake_spot_timeline_sbar_and_pdf():
                 client.delete(f"/api/spots/{spot_id}", headers=hdr)
             if uid is not None:
                 client.delete(f"/api/users/{uid}")
+
+
+def test_normal_skin_consensus_and_surface_marking_guard(monkeypatch):
+    import ml.vision_hybrid as vh
+
+    normal_bytes = (FIXTURES_DIR / "sample_normal_skin.jpg").read_bytes()
+    with TestClient(app) as client:
+        uid = None
+        created_ids = []
+        try:
+            uid, hdr = _register_temp_user(client, "guard_u")
+
+            # Sub-case A: Cultural/surface marking flagged -> NEVER report as lesion
+            monkeypatch.setattr(
+                vh,
+                "analyze_skin_image_with_gemini",
+                lambda *args, **kwargs: {
+                    "outcome": "possible_lesion",
+                    "condition_code": "seborrheic_dermatitis",
+                    "confidence_pct": 78,
+                    "surface_marking_detected": True,
+                    "personalized_summary": "Surface paste detected on healthy skin.",
+                },
+            )
+            r_a = client.post(
+                "/api/analyze?mode=clinical&lang=en",
+                files={"file": ("sample_normal_skin.jpg", normal_bytes, "image/jpeg")},
+                headers=hdr,
+            )
+            assert r_a.status_code == 200, r_a.text
+            body_a = r_a.json()
+            created_ids.append(body_a["id"])
+            assert body_a["prediction_status"] == "NORMAL"
+            assert body_a["predicted_category"] == "normal_skin"
+
+            # Sub-case B: Borderline 78% vision override when Stage-1 says NORMAL & no symptoms -> keep NORMAL, no leak
+            monkeypatch.setattr(
+                vh,
+                "analyze_skin_image_with_gemini",
+                lambda *args, **kwargs: {
+                    "outcome": "possible_lesion",
+                    "condition_code": "seborrheic_dermatitis",
+                    "confidence_pct": 78,
+                    "surface_marking_detected": False,
+                    "personalized_summary": "Borderline patch.",
+                },
+            )
+            r_b = client.post(
+                "/api/analyze?mode=clinical&lang=en",
+                files={"file": ("sample_normal_skin.jpg", normal_bytes, "image/jpeg")},
+                headers=hdr,
+            )
+            assert r_b.status_code == 200, r_b.text
+            body_b = r_b.json()
+            created_ids.append(body_b["id"])
+            assert body_b["prediction_status"] == "NORMAL"
+            assert body_b["predicted_category"] == "normal_skin"
+            assert "Borderline patch." not in (body_b.get("description") or "")
+
+            # Sub-case C: High-confidence unmistakable lesion (>= 88%, no surface marking) -> ALLOWED
+            monkeypatch.setattr(
+                vh,
+                "analyze_skin_image_with_gemini",
+                lambda *args, **kwargs: {
+                    "outcome": "possible_lesion",
+                    "condition_code": "acne",
+                    "confidence_pct": 93,
+                    "surface_marking_detected": False,
+                    "personalized_summary": "Clear inflammatory papules visible.",
+                },
+            )
+            r_c = client.post(
+                "/api/analyze?mode=clinical&lang=en",
+                files={"file": ("sample_normal_skin.jpg", normal_bytes, "image/jpeg")},
+                headers=hdr,
+            )
+            assert r_c.status_code == 200, r_c.text
+            body_c = r_c.json()
+            created_ids.append(body_c["id"])
+            assert body_c["prediction_status"] == "POSSIBLE LESION"
+            assert body_c["predicted_category"] == "acne"
+        finally:
+            if uid is not None:
+                for rid in created_ids:
+                    client.delete(f"/api/history/{rid}", headers=hdr)
+                client.delete(f"/api/users/{uid}")
