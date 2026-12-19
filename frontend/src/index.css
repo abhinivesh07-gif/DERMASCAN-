@@ -40,7 +40,7 @@
   }
 
   html.lenis.lenis-smooth [data-lenis-prevent] {
-    overscroll-behavior: contain;
+    overscroll-behavior-y: auto;
   }
 
   /* Native zero-delay touch interaction across buttons, links, and form controls */
@@ -55,11 +55,12 @@
     touch-action: manipulation;
   }
 
-  /* Smooth momentum inside nested scrollable panels (chat history, modals, dropdowns) */
+  /* Smooth momentum inside nested scrollable panels with natural scroll chaining to the page */
   .overflow-y-auto,
   .overflow-auto {
     -webkit-overflow-scrolling: touch;
-    overscroll-behavior: contain;
+    overscroll-behavior-y: auto;
+    touch-action: pan-y;
   }
 
   /* Prevent Windows desktop layout shift between short & tall pages across Chrome, Edge, Firefox */

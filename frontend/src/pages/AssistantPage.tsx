@@ -157,6 +157,7 @@ export default function AssistantPage() {
   const [editingTitle, setEditingTitle] = useState<string>('');
 
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesBoxRef = useRef<HTMLDivElement>(null);
 
   const loadConversations = async (autoRestoreLast = false) => {
     try {
@@ -316,7 +317,11 @@ export default function AssistantPage() {
   };
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.length <= 1 && !sending) return;
+    const box = messagesBoxRef.current;
+    if (box) {
+      box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+    }
   }, [messages, sending]);
 
   const sendMessage = async (text: string) => {
@@ -679,8 +684,8 @@ export default function AssistantPage() {
           </div>
 
           <div
-            data-lenis-prevent
-            className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/60"
+            ref={messagesBoxRef}
+            className="flex-1 overflow-y-auto overscroll-y-auto touch-pan-y p-4 sm:p-5 space-y-4 bg-slate-50/60"
           >
             {messages.map((msg, idx) => (
               <div

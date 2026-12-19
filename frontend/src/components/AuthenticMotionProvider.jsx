@@ -42,7 +42,11 @@ const INTERACTIVE_SELECTOR = [
 function hasScrollableParent(node) {
   let el = node instanceof Element ? node : node?.parentElement;
   while (el && el !== document.body && el !== document.documentElement) {
-    if (el.hasAttribute('data-lenis-prevent')) return true;
+    if (el.hasAttribute('data-lenis-prevent')) {
+      if (el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2) {
+        return true;
+      }
+    }
     const tag = el.tagName;
     if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
     const style = window.getComputedStyle(el);
@@ -123,7 +127,7 @@ export default function AuthenticMotionProvider({ children }) {
       gestureOrientation: 'vertical',
       smoothWheel: true,
       wheelMultiplier: 0.95,
-      syncTouch: true,
+      syncTouch: false,
       syncTouchLerp: 0.085,
       touchInertiaExponent: 1.65,
       touchMultiplier: 1.35,
@@ -312,7 +316,7 @@ export default function AuthenticMotionProvider({ children }) {
         >
           <div
             ref={progressBarRef}
-            className="h-full w-full origin-left bg-gradient-to-r from-sky-400 via-cyan-400 to-teal-300 shadow-[0_0_10px_rgba(56,189,248,0.75)] transition-opacity duration-300"
+            className="h-full w-full origin-left bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-300 transition-opacity duration-300"
             style={{ transform: 'scaleX(0)', opacity: 0 }}
           />
         </div>
@@ -321,7 +325,7 @@ export default function AuthenticMotionProvider({ children }) {
 
         {/* Floating magnetic Back-to-Top pill (positioned cleanly above mobile dock) */}
         <AnimatePresence>
-          {showBackToTop && (
+          {showBackToTop && !location.pathname.startsWith('/assistant') && (
             <motion.button
               type="button"
               onClick={scrollToTop}
@@ -333,7 +337,7 @@ export default function AuthenticMotionProvider({ children }) {
               whileTap={{ scale: 0.92 }}
               aria-label="Scroll back to top"
               title="Back to top"
-              className="fixed bottom-[76px] md:bottom-6 end-3 sm:end-6 z-40 inline-flex h-9 w-9 md:h-11 md:w-11 items-center justify-center rounded-2xl border border-cyan-400/35 bg-navy-900/85 text-cyan-300 opacity-85 hover:opacity-100 shadow-[0_10px_28px_rgba(2,132,199,0.38)] backdrop-blur-md hover:border-cyan-300 hover:text-white focus:outline-none focus:ring-2 focus:ring-cyan-400 no-print"
+              className="fixed bottom-[76px] md:bottom-6 end-3 sm:end-6 z-40 inline-flex h-9 w-9 md:h-11 md:w-11 items-center justify-center rounded-2xl border border-slate-300 dark:border-[var(--sage-7)] bg-navy-900/90 dark:bg-[var(--sage-3)] text-white dark:text-[var(--sage-12)] opacity-90 hover:opacity-100 shadow-lg backdrop-blur-md hover:border-medical-400 focus:outline-none focus:ring-2 focus:ring-emerald-400 no-print"
             >
               <ArrowUp className="h-4 w-4 md:h-5 md:w-5" />
             </motion.button>
