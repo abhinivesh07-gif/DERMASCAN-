@@ -414,6 +414,7 @@ html.dark .med-card-hover,
 html.dark .bg-white,
 html.dark .bg-white\/95,
 html.dark .bg-white\/90,
+html.dark .bg-white\/85,
 html.dark .bg-white\/80 {
   background-color: var(--sage-2) !important;
   border-color: var(--sage-6) !important;
@@ -527,6 +528,7 @@ html.dark .bg-emerald-50\/40,
 html.dark .bg-emerald-50\/50,
 html.dark .bg-emerald-50\/60,
 html.dark .bg-emerald-50\/70,
+html.dark .bg-emerald-50\/80,
 html.dark .bg-emerald-50\/95 {
   background-color: var(--jade-2) !important;
 }
