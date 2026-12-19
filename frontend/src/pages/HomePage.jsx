@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -21,6 +21,10 @@ import {
   ChevronRight,
   ChevronDown,
   HelpCircle,
+  MapPin,
+  Mic,
+  FileCheck2,
+  Sparkles,
 } from 'lucide-react';
 import logoImg from '../assets/logo.png';
 import OfflineIndicator from '../components/OfflineIndicator';
@@ -42,6 +46,60 @@ const HAM_CODES = [
   { code: 'vasc', abbr: 'VASC', priority: false },
 ];
 
+const LANGUAGE_SCRIPTS = [
+  'English',
+  'தமிழ்',
+  'हिन्दी',
+  'తెలుగు',
+  'മലയാളം',
+  'ಕನ್ನಡ',
+  'বাংলা',
+  'मराठी',
+  'ગુજરાતી',
+  'ਪੰਜਾਬੀ',
+  'ଓଡ଼ିଆ',
+  'অসমীয়া',
+  'اردو',
+  'कॉशुर',
+];
+
+function NumberTicker({ value, suffix = '', decimals = 0 }) {
+  const [display, setDisplay] = useState(value);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const reduced =
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || value === 0) {
+      setDisplay(value);
+      return undefined;
+    }
+    let rafId = 0;
+    const duration = 900;
+    const start = performance.now();
+    const tick = (now) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(value * eased);
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setDisplay(value);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [value]);
+
+  const formatted = decimals > 0 ? display.toFixed(decimals) : Math.round(display).toString();
+  return (
+    <span className="tabular-nums">
+      {formatted}
+      {suffix}
+    </span>
+  );
+}
+
 export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0 }) {
   const { t } = useTranslation();
   const [activeStep, setActiveStep] = useState(0);
@@ -55,20 +113,24 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
 
   return (
     <div className="space-y-14 pb-6">
-      {/* 1. PREMIUM HERO SECTION */}
-      <section className="relative overflow-hidden rounded-[28px] border border-medical-200/80 bg-gradient-to-br from-white via-medical-50/75 to-[#dbeeff] dark:from-[#0a1428] dark:via-[#0d1c38] dark:to-[#082640] p-5 sm:p-10 lg:p-12 shadow-card animate-fade-up">
+      {/* 1. BOLD EDITORIAL FLAGSHIP HERO SECTION */}
+      <section className="relative overflow-hidden rounded-[28px] border border-medical-200/80 bg-gradient-to-br from-white via-medical-50/75 to-[#dbeeff] dark:from-[#0f1311] dark:via-[#121916] dark:to-[#0d221c] p-5 sm:p-10 lg:p-12 shadow-card animate-fade-up">
         <div className="pointer-events-none absolute -top-24 -end-24 h-72 w-72 rounded-full bg-cyan-300/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 -start-24 h-72 w-72 rounded-full bg-medical-400/15 blur-3xl" />
 
         <div className="relative grid gap-8 lg:gap-10 lg:grid-cols-12 lg:items-center">
           <div className="min-w-0 lg:col-span-6 space-y-5 sm:space-y-6">
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
-              <div className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-slate-200/90 bg-white/90 px-3 py-2 shadow-sm">
+              <div className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-slate-200/90 bg-white/90 px-3 py-1.5 shadow-sm">
                 <img src={logoImg} alt="DermaScan AI Logo" className="h-7 w-7 shrink-0 rounded-lg shadow-sm ring-1 ring-cyan-400/30" />
                 <span className="text-sm font-extrabold tracking-tight text-navy-900 whitespace-nowrap" dir="ltr">
                   DermaScan <span className="text-medical-600">AI</span>
                 </span>
               </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/70 bg-emerald-50/80 px-3 py-1 text-[11px] font-extrabold text-emerald-900 tracking-wide">
+                <Sparkles className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                TRL-5 Validated • 100 Conditions
+              </span>
               <div className="max-w-full min-w-0">
                 <OfflineIndicator
                   health={health}
@@ -80,53 +142,63 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
             </div>
 
             <div className="space-y-3.5 min-w-0">
-              <h1 className="text-2xl sm:text-4xl lg:text-[42px] font-black tracking-tight text-navy-900 leading-[1.2] break-words">
+              <h1 className="text-3xl sm:text-5xl lg:text-[52px] font-black tracking-[-0.03em] text-navy-900 leading-[1.08] break-words">
                 {t('home.heroHeadingPart1')}{' '}
-                <span className="bg-gradient-to-r from-navy-900 via-medical-600 to-cyan-500 dark:from-cyan-300 dark:via-sky-400 dark:to-teal-300 bg-clip-text text-transparent">
+                <span className="bg-gradient-to-r from-navy-900 via-medical-600 to-cyan-500 dark:from-emerald-300 dark:via-teal-300 dark:to-cyan-300 bg-clip-text text-transparent">
                   {t('home.heroHeadingPart2')}
                 </span>
               </h1>
-              <p className="text-sm sm:text-lg font-semibold text-navy-800/90 dark:text-sky-100 leading-snug break-words">
+              <p className="text-sm sm:text-lg font-bold text-navy-800/90 dark:text-sky-100 leading-snug break-words">
                 {t('home.heroSubtitle')}
               </p>
-              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 break-words">
+              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 break-words max-w-xl">
                 {t('home.heroDesc')}
               </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {[
-                { icon: Cloud, text: t('home.badgeOffline') },
-                { icon: Cpu, text: t('home.badgeLocal') },
-                { icon: Lock, text: t('home.badgePrivacy') },
-                { icon: Globe, text: t('home.badgeLanguages') },
-              ].map(({ icon: Icon, text }) => (
-                <span
-                  key={text}
-                  className="glass-panel inline-flex max-w-full items-center gap-1.5 rounded-full border border-medical-200/90 px-3 py-1.5 text-xs font-bold text-navy-900 shadow-sm"
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0 text-medical-600" />
-                  <span className="truncate">{text}</span>
-                </span>
-              ))}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
                 to="/analyze"
-                className="btn-primary max-w-full px-5 sm:px-6 py-3 sm:py-3.5 text-xs sm:text-base shadow-md hover:-translate-y-0.5 text-center"
+                className="btn-primary max-w-full px-6 py-3.5 text-sm sm:text-base font-extrabold shadow-lg hover:-translate-y-0.5 text-center"
               >
-                <ScanSearch className="h-4.5 w-4.5 sm:h-5 sm:w-5 text-cyan-300 shrink-0" />
+                <ScanSearch className="h-5 w-5 text-cyan-200 shrink-0" />
                 <span className="break-words">{t('home.ctaStart')}</span>
                 <ArrowRight className="h-4 w-4 shrink-0 rtl:rotate-180" />
               </Link>
+              <Link
+                to="/knowledge"
+                className="btn-secondary max-w-full px-5 py-3.5 text-sm sm:text-base font-bold hover:-translate-y-0.5 text-center"
+              >
+                <BookOpen className="h-4 w-4 shrink-0 text-medical-600" />
+                <span className="break-words">Explore 100 Conditions</span>
+              </Link>
               <a
                 href="#how-it-works"
-                className="btn-secondary max-w-full px-4 sm:px-5 py-3 sm:py-3.5 text-xs sm:text-base hover:-translate-y-0.5 text-center"
+                className="inline-flex items-center gap-1 px-2 py-2 text-xs sm:text-sm font-bold text-medical-700 hover:text-navy-900"
               >
-                <span className="break-words">{t('home.ctaHowItWorks')}</span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-medical-600 rtl:rotate-180" />
+                <span>{t('home.ctaHowItWorks')}</span>
+                <ChevronRight className="h-4 w-4 shrink-0 rtl:rotate-180" />
               </a>
+            </div>
+
+            {/* Animated Hero Trust & Scale Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
+              {[
+                { val: 100, suffix: '', decimals: 0, lbl: 'Clinical Guides' },
+                { val: 14, suffix: '', decimals: 0, lbl: 'Native Languages' },
+                { val: 0, suffix: '', decimals: 0, lbl: 'Photos Stored' },
+                { val: 82.0, suffix: '%', decimals: 1, lbl: 'HAM10000 Verified' },
+              ].map((m) => (
+                <div
+                  key={m.lbl}
+                  className="rounded-2xl border border-slate-200/80 bg-white/80 px-3 py-2.5 backdrop-blur-sm"
+                >
+                  <p className="text-lg sm:text-xl font-black text-navy-900 leading-none">
+                    <NumberTicker value={m.val} suffix={m.suffix} decimals={m.decimals} />
+                  </p>
+                  <p className="mt-1 text-[10.5px] font-semibold text-slate-600 truncate">{m.lbl}</p>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -136,12 +208,189 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
         </div>
       </section>
 
+      {/* 1.5 INFINITE 14-LANGUAGE NATIVE SCRIPT MARQUEE RIBBON */}
+      <section
+        aria-label="Supported Languages"
+        className="marquee-track overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 py-3 shadow-sm"
+      >
+        <div className="animate-marquee items-center gap-6 px-4">
+          {[...LANGUAGE_SCRIPTS, ...LANGUAGE_SCRIPTS].map((langName, idx) => (
+            <span
+              key={`${langName}-${idx}`}
+              className="inline-flex shrink-0 items-center gap-2 text-xs sm:text-sm font-bold text-navy-900 whitespace-nowrap"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-medical-500" />
+              <span>{langName}</span>
+            </span>
+          ))}
+        </div>
+      </section>
+
       {/* Live 3-State Hybrid Status Bar */}
       <OfflineIndicator
         health={health}
         isBrowserOnline={isBrowserOnline}
         pendingSyncCount={pendingSyncCount}
       />
+
+      {/* 1.8 FLAGSHIP ASYMMETRIC BENTO GRID */}
+      <section className="space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-medical-100 px-3 py-1 text-xs font-extrabold text-medical-700">
+              <Sparkles className="h-3.5 w-3.5" />
+              Built for Real-World Clinical Trust
+            </span>
+            <h2 className="text-2xl sm:text-4xl font-black tracking-[-0.02em] text-navy-900">
+              Engineered Like a Clinical Instrument
+            </h2>
+          </div>
+          <Link to="/analyze" className="btn-primary text-xs px-4 py-2.5">
+            <ScanSearch className="h-4 w-4" />
+            Try Live Screening
+          </Link>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-6">
+          {/* Card 1: Wide — Dual-Mode AI + Cultural-Marking Guard */}
+          <Link
+            to="/analyze"
+            className="bento-spotlight med-card md:col-span-4 p-6 sm:p-7 flex flex-col justify-between gap-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-navy-900 text-cyan-300 shadow-sm">
+                <ShieldCheck className="h-6 w-6" />
+              </div>
+              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-extrabold text-emerald-900">
+                Cultural-Marking Guard Active
+              </span>
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-lg sm:text-2xl font-black tracking-tight text-navy-900">
+                Dual-Mode Vision AI With Anti-False-Alert Safety
+              </h3>
+              <p className="text-xs sm:text-sm leading-relaxed text-slate-600 max-w-2xl">
+                Combines 65 Clinical + 7 HAM10000 EfficientNet-B0 checkpoints, Stage-1 Normal-Skin consensus,
+                and Gemini 3.x vision verification — automatically recognizing harmless cultural/surface markings
+                (chandanam, tilak, vibhuti, kumkum, haldi) so healthy skin never triggers alarming alerts.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-medical-700">
+              Start a 6 mm Guided Scan
+              <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+            </span>
+          </Link>
+
+          {/* Card 2: Tall — Zero-Retention Body Map */}
+          <Link
+            to="/history?tab=bodymap"
+            className="bento-spotlight med-card md:col-span-2 md:row-span-2 p-6 flex flex-col justify-between gap-5 bg-gradient-to-b from-white to-medical-50/70 dark:from-[#121614] dark:to-[#0f221d]"
+          >
+            <div className="space-y-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-sm">
+                <MapPin className="h-6 w-6" />
+              </div>
+              <div className="space-y-2">
+                <span className="rounded-full bg-medical-100 px-2.5 py-0.5 text-[10.5px] font-extrabold text-medical-700">
+                  Zero-Retention Privacy
+                </span>
+                <h3 className="text-lg sm:text-xl font-black tracking-tight text-navy-900">
+                  Interactive Body Map &amp; Evolution Tracker
+                </h3>
+                <p className="text-xs sm:text-sm leading-relaxed text-slate-600">
+                  Pin front or back body coordinates, track ABCDE flags, diameter (mm), and 14-day recheck
+                  reminders over time — with zero raw skin photos ever stored on any server.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-3.5 space-y-2 text-[11px] font-semibold text-navy-900">
+              <div className="flex items-center justify-between">
+                <span>Stored Raw Photos</span>
+                <span className="font-black text-emerald-700 tabular-nums">0 MB</span>
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-100 pt-2">
+                <span>ABCDE Pin Tracking</span>
+                <span className="font-black text-medical-700">Front &amp; Back</span>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-medical-700">
+              Open Body Map
+              <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+            </span>
+          </Link>
+
+          {/* Card 3: 100-Condition Clinical Encyclopedia */}
+          <Link
+            to="/knowledge"
+            className="bento-spotlight med-card md:col-span-2 p-6 flex flex-col justify-between gap-4"
+          >
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-medical-600 text-white shadow-sm">
+              <BookOpen className="h-5 w-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-base sm:text-lg font-black text-navy-900">
+                100-Condition Encyclopedia
+              </h3>
+              <p className="text-xs leading-relaxed text-slate-600">
+                72 AI-trained classes + 28 clinical reference guides with causes, doctor tests, differentials,
+                and 85+ Indian lay synonyms.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 text-xs font-extrabold text-medical-700">
+              Browse Encyclopedia
+              <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
+            </span>
+          </Link>
+
+          {/* Card 4: Voice-First 14-Language Assistant */}
+          <Link
+            to="/assistant"
+            className="bento-spotlight med-card md:col-span-2 p-6 flex flex-col justify-between gap-4"
+          >
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-navy-900 text-emerald-300 shadow-sm">
+              <Mic className="h-5 w-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-base sm:text-lg font-black text-navy-900">
+                Voice-First AI Assistant
+              </h3>
+              <p className="text-xs leading-relaxed text-slate-600">
+                Speak or type in English + 13 Indian languages with instant read-aloud replies grounded in
+                all 100 clinical condition profiles.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 text-xs font-extrabold text-medical-700">
+              Ask AI Assistant
+              <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
+            </span>
+          </Link>
+
+          {/* Card 5: Full-Width Doctor-Ready SBAR & PDF */}
+          <Link
+            to="/dashboard"
+            className="bento-spotlight med-card md:col-span-6 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="flex items-start sm:items-center gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-navy-900 to-medical-600 text-white shadow-sm">
+                <FileCheck2 className="h-6 w-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base sm:text-lg font-black text-navy-900">
+                  Doctor-Ready SBAR Visit Summaries &amp; Multilingual PDF Reports
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600">
+                  Every scan generates a structured S·B·A·R brief, 5 questions for your dermatologist,
+                  differential diagnoses, and a clean paginated PDF in 14 languages.
+                </p>
+              </div>
+            </div>
+            <span className="btn-secondary shrink-0 text-xs font-extrabold">
+              Open Dashboard
+              <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
+            </span>
+          </Link>
+        </div>
+      </section>
 
       {/* 2. ABOUT DERMASCAN AI */}
       <section className="space-y-6">

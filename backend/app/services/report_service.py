@@ -223,6 +223,43 @@ def _t(loc: Dict[str, Any], *keys: str, default: str = "") -> str:
     return str(cur) if cur is not None else default
 
 
+def _fit_cell_text(pdf: Any, text: str, max_w: float) -> str:
+    """Safely truncate text with an ellipsis only when it exceeds max_w inside a fixed table cell."""
+    val = str(text or "")
+    if max_w <= 2 or pdf.get_string_width(val) <= max_w:
+        return val
+    ell = "…"
+    trimmed = val
+    while trimmed and pdf.get_string_width(trimmed + ell) > max_w:
+        trimmed = trimmed[:-1]
+    return (trimmed.rstrip() + ell) if trimmed else ell
+
+
+def _write_block(
+    pdf: Any,
+    usable_w: float,
+    h: float,
+    text: str,
+    align: str = "L",
+    border: int = 0,
+    fill: bool = False,
+) -> None:
+    """Render a full-width multi_cell strictly anchored to the left margin with cursor reset to LMARGIN/NEXT."""
+    if pdf.get_y() + h * 2 > pdf.h - pdf.b_margin:
+        pdf.add_page()
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(
+        usable_w,
+        h,
+        str(text or ""),
+        border=border,
+        align=align,
+        fill=fill,
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+
+
 def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
     """
     Generate an offline, Unicode-shaped multilingual PDF report for `record`
@@ -249,8 +286,28 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
 
     from fpdf import FPDF
 
-    pdf = FPDF(orientation="P", unit="mm", format="A4")
-    pdf.set_auto_page_break(auto=True, margin=14)
+    class _DermaReportPDF(FPDF):
+        def footer(self) -> None:
+            self.set_y(-12)
+            self.set_draw_color(*BORDER)
+            self.line(self.l_margin, self.get_y(), self.w - self.r_margin, self.get_y())
+            self.ln(1.5)
+            self.set_text_color(*MUTED)
+            try:
+                self.set_font(font_family, "", 7.5)
+            except Exception:
+                self.set_font("Helvetica", "", 7.5)
+            self.set_x(self.l_margin)
+            self.cell(
+                self.w - self.l_margin - self.r_margin,
+                5,
+                f"DermaScan AI • Educational Screening Report (Non-Diagnostic)   |   Page {self.page_no()}/{{nb}}",
+                align="C",
+            )
+
+    pdf = _DermaReportPDF(orientation="P", unit="mm", format="A4")
+    pdf.alias_nb_pages()
+    pdf.set_auto_page_break(auto=True, margin=18)
     pdf.set_margins(15, 14, 15)
     pdf.add_font(font_family, style="", fname=str(font_reg_path))
     pdf.add_font(font_family, style="B", fname=str(font_bold_path))
@@ -313,7 +370,7 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
     pdf.set_draw_color(*DANGER_BORDER)
     pdf.set_text_color(*DANGER_TEXT)
     pdf.set_font(font_family, "B", 8.5)
-    pdf.multi_cell(usable_w, 5, disc_text, border=1, align=align_main, fill=True)
+    _write_block(pdf, usable_w, 5, disc_text, align=align_main, border=1, fill=True)
     pdf.ln(3)
 
     # ------------------------------------------------------------------
@@ -469,7 +526,7 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
         pdf.set_draw_color(*WARN_BORDER)
         pdf.set_text_color(120, 53, 15)
         pdf.set_font(font_family, "", 8.3)
-        pdf.multi_cell(usable_w, 4.8, warn_body, border=1, align=align_main, fill=True)
+        _write_block(pdf, usable_w, 4.8, warn_body, align=align_main, border=1, fill=True)
 
     pdf.ln(4)
 
@@ -502,6 +559,8 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
             "Your uploaded photo was processed strictly in volatile memory and discarded immediately after screening. "
             "No raw image or heatmap file is stored on the server or embedded in this report.",
             align="C",
+            new_x="LMARGIN",
+            new_y="NEXT",
         )
         pdf.set_y(box_y + 30)
     else:
@@ -542,7 +601,7 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
     sorted_details = sorted(record.prediction_details, key=lambda d: d.probability, reverse=True)
     top3 = sorted_details[:3]
 
-    col_w = [usable_w * 0.12, usable_w * 0.54, usable_w * 0.14, usable_w * 0.20]
+    col_w = [usable_w * 0.10, usable_w * 0.47, usable_w * 0.25, usable_w * 0.18]
     headers = [
         txt("pdf", "colRank"),
         txt("pdf", "colCategory"),
@@ -554,21 +613,25 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
     pdf.set_text_color(255, 255, 255)
     pdf.set_font(font_family, "B", 8.8)
     pdf.set_draw_color(*BORDER)
+    pdf.set_x(pdf.l_margin)
     for w, h_txt in zip(col_w, headers):
         pdf.cell(w, 7, h_txt, border=1, align="C", fill=True)
     pdf.ln()
 
     pdf.set_text_color(*SLATE)
-    pdf.set_font(font_family, "", 8.6)
     for idx, d in enumerate(top3, start=1):
         d_code = d.category.lower()
         d_info = lookup_category_info(d.category, mode=mode_str)
         d_name = _t(loc, "categories", d_code, "name", default="") or d_info.get("name", d.category)
         fill = idx % 2 == 0
         pdf.set_fill_color(*(LIGHT_BLUE if fill else (255, 255, 255)))
+        pdf.set_x(pdf.l_margin)
+        pdf.set_font(font_family, "", 8.4)
         pdf.cell(col_w[0], 7, f"#{idx}", border=1, align="C", fill=True)
-        pdf.cell(col_w[1], 7, d_name, border=1, align=align_main, fill=True)
-        pdf.cell(col_w[2], 7, d.category.upper(), border=1, align="C", fill=True)
+        pdf.cell(col_w[1], 7, _fit_cell_text(pdf, d_name, col_w[1] - 4), border=1, align=align_main, fill=True)
+        pdf.set_font(font_family, "", 7.3)
+        pdf.cell(col_w[2], 7, _fit_cell_text(pdf, d.category.upper(), col_w[2] - 3), border=1, align="C", fill=True)
+        pdf.set_font(font_family, "", 8.4)
         pdf.cell(col_w[3], 7, f"{d.probability * 100.0:.2f}%", border=1, align="C", fill=True)
         pdf.ln()
 
@@ -592,20 +655,24 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
 
     pdf.set_text_color(*NAVY)
     pdf.set_font(font_family, "B", 9)
+    pdf.set_x(pdf.l_margin)
     pdf.cell(usable_w, 5.5, txt("pdf", "recommendations"), new_x="LMARGIN", new_y="NEXT", align=align_main)
     pdf.set_text_color(*SLATE)
     pdf.set_font(font_family, "", 8.4)
     for item in recs:
-        pdf.multi_cell(usable_w, 4.7, f"• {item}", align=align_main)
+        _write_block(pdf, usable_w, 4.7, f"• {item}", align=align_main)
     pdf.ln(2)
 
+    if pdf.get_y() + 18 > pdf.h - pdf.b_margin:
+        pdf.add_page()
     pdf.set_text_color(*NAVY)
     pdf.set_font(font_family, "B", 9)
+    pdf.set_x(pdf.l_margin)
     pdf.cell(usable_w, 5.5, txt("pdf", "precautions"), new_x="LMARGIN", new_y="NEXT", align=align_main)
     pdf.set_text_color(*SLATE)
     pdf.set_font(font_family, "", 8.4)
     for item in precs:
-        pdf.multi_cell(usable_w, 4.7, f"• {item}", align=align_main)
+        _write_block(pdf, usable_w, 4.7, f"• {item}", align=align_main)
     pdf.ln(3)
 
     # ------------------------------------------------------------------
@@ -638,7 +705,7 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
             pdf.set_draw_color(*DANGER_BORDER)
             pdf.set_text_color(*DANGER_TEXT)
             pdf.set_font(font_family, "B", 8.2)
-            pdf.multi_cell(usable_w, 4.8, sbar_data["red_flag_alert"], border=1, align=align_main, fill=True)
+            _write_block(pdf, usable_w, 4.8, sbar_data["red_flag_alert"], align=align_main, border=1, fill=True)
             pdf.ln(1.5)
         for label_key, title_txt in (
             ("situation", "S — Situation"),
@@ -646,22 +713,28 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
             ("assessment", "A — Assessment"),
             ("recommendation", "R — Recommendation"),
         ):
+            if pdf.get_y() + 14 > pdf.h - pdf.b_margin:
+                pdf.add_page()
             pdf.set_text_color(*NAVY)
             pdf.set_font(font_family, "B", 8.5)
+            pdf.set_x(pdf.l_margin)
             pdf.cell(usable_w, 4.8, title_txt, new_x="LMARGIN", new_y="NEXT", align=align_main)
             pdf.set_text_color(*SLATE)
             pdf.set_font(font_family, "", 8.2)
-            pdf.multi_cell(usable_w, 4.5, sbar_data.get(label_key, ""), align=align_main)
+            _write_block(pdf, usable_w, 4.5, sbar_data.get(label_key, ""), align=align_main)
             pdf.ln(0.8)
         if doc_questions:
+            if pdf.get_y() + 20 > pdf.h - pdf.b_margin:
+                pdf.add_page()
             pdf.ln(1)
             pdf.set_text_color(*NAVY)
             pdf.set_font(font_family, "B", 8.8)
+            pdf.set_x(pdf.l_margin)
             pdf.cell(usable_w, 5.2, "5 Questions to Ask Your Dermatologist", new_x="LMARGIN", new_y="NEXT", align=align_main)
             pdf.set_text_color(*SLATE)
             pdf.set_font(font_family, "", 8.1)
             for q_idx, q_txt in enumerate(doc_questions[:5], 1):
-                pdf.multi_cell(usable_w, 4.4, f"{q_idx}. {q_txt}", align=align_main)
+                _write_block(pdf, usable_w, 4.4, f"{q_idx}. {q_txt}", align=align_main)
         pdf.ln(3)
     except Exception:
         pass
@@ -675,10 +748,10 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
     section_heading(txt("pdf", "sec5"))
     pdf.set_text_color(*SLATE)
     pdf.set_font(font_family, "", 8.3)
-    pdf.multi_cell(usable_w, 4.6, txt("pdf", "privacyNote"), align=align_main)
+    _write_block(pdf, usable_w, 4.6, txt("pdf", "privacyNote"), align=align_main)
     pdf.ln(1.5)
     for lim_key in ("lim1", "lim2", "lim3"):
-        pdf.multi_cell(usable_w, 4.5, f"• {txt('pdf', lim_key)}", align=align_main)
+        _write_block(pdf, usable_w, 4.5, f"• {txt('pdf', lim_key)}", align=align_main)
 
     pdf.output(str(pdf_path))
     return pdf_path

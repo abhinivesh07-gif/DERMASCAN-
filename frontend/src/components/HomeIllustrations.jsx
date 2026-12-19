@@ -83,6 +83,15 @@ export function HeroMedicalIllustration({ health }) {
               <path d="M 48 68 H 68 V 48" fill="none" stroke="#38bdf8" strokeWidth="2.5" strokeLinecap="round" />
               <line x1="-82" y1="0" x2="82" y2="0" stroke="url(#scanBeam)" strokeWidth="1.5" />
               <line x1="0" y1="-82" x2="0" y2="82" stroke="#38bdf8" strokeOpacity="0.25" strokeWidth="1" />
+              <rect
+                x="-66"
+                y="-1.5"
+                width="132"
+                height="3"
+                rx="1.5"
+                fill="url(#scanBeam)"
+                className="animate-scan-sweep"
+              />
             </g>
 
             <g stroke="#38bdf8" strokeOpacity="0.45" strokeWidth="1.4" fill="none">
@@ -149,10 +158,16 @@ export function HeroMedicalIllustration({ health }) {
           ))}
         </div>
 
-        <div className="mt-3.5 flex items-center justify-between text-[11px] text-medical-200/80">
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-medical-200/85">
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
             <span>{t('home.illusFooter')}</span>
+          </span>
+          <span
+            dir="ltr"
+            className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-200 tabular-nums"
+          >
+            72 AI + 28 Ref • Zero-Retention
           </span>
         </div>
       </div>

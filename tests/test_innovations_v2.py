@@ -360,3 +360,58 @@ def test_assistant_grounded_rag_uses_100_conditions_and_indian_synonyms():
     assert "Possible Causes:" in heat_facts
     assert "How Doctors Confirm:" in heat_facts
     assert "Differential Diagnoses:" in heat_facts
+
+
+def test_pdf_has_zero_right_margin_or_corner_overflow():
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    import pymupdf
+    import app.services.report_service as rs
+
+    cases = [
+        ("normal_skin", "NORMAL", 0.95, 999981),
+        ("seborrheic_dermatitis", "POSSIBLE LESION", 0.78, 999982),
+    ]
+    for cat, status, conf, rec_id in cases:
+        rec = SimpleNamespace(
+            id=rec_id,
+            predicted_category=cat,
+            confidence_score=conf,
+            model_version="efficientnet_b0_clinical_50plus_v2.0",
+            image_quality_status="good",
+            unsuitable_flag=0,
+            original_filename="forehead.jpg",
+            image_path="",
+            gradcam_path=None,
+            analysis_date=datetime.now(timezone.utc),
+            quality_details_json=json.dumps({
+                "warnings": [],
+                "_outcome_meta": {"prediction_status": status},
+            }),
+            prediction_details=[
+                SimpleNamespace(category=cat, probability=conf),
+                SimpleNamespace(category="eczema", probability=0.03),
+                SimpleNamespace(category="psoriasis", probability=0.02),
+            ],
+        )
+        pdf_path = rs.generate_analysis_pdf(rec, lang="en")
+        try:
+            doc = pymupdf.open(str(pdf_path))
+            full_text = ""
+            # 15 mm left/right margins in A4 (~42.52 pt); allow small tolerance for glyph kerning
+            for p_idx, page in enumerate(doc):
+                pw = page.rect.width
+                full_text += page.get_text("text") + "\n"
+                for block in page.get_text("blocks"):
+                    x0, y0, x1, y1, btxt = block[:5]
+                    if not str(btxt).strip():
+                        continue
+                    assert x0 >= 30.0, f"{cat} p{p_idx+1} left overflow x0={x0:.1f}: {btxt[:40]}"
+                    assert x1 <= pw - 30.0, f"{cat} p{p_idx+1} right overflow x1={x1:.1f} > {pw-30:.1f}: {btxt[:40]}"
+            doc.close()
+            for qnum in ("1.", "2.", "3.", "4.", "5."):
+                assert f"\n{qnum} " in full_text or full_text.startswith(f"{qnum} "), f"Missing question {qnum} in {cat} PDF"
+            assert "Page 1/" in full_text
+        finally:
+            if pdf_path.exists():
+                pdf_path.unlink()
