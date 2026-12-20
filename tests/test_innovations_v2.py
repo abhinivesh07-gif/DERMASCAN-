@@ -564,3 +564,73 @@ def test_assistant_audio_transcribe_endpoint(monkeypatch):
             data={"language": "en"},
         )
         assert r_bad.status_code == 415
+
+
+def test_database_indexes_and_concurrent_multi_user_load():
+    from concurrent.futures import ThreadPoolExecutor
+    from sqlalchemy import text
+    from app.database.db import engine
+
+    expected_indexes = {
+        "ix_analysis_records_user_date",
+        "ix_assistant_conv_user_updated",
+        "ix_assistant_msg_conv_id",
+        "ix_otp_channel_dest_used",
+        "ix_lesion_spots_user_updated",
+    }
+
+    with TestClient(app) as client:
+        # 1. Verify composite performance indexes exist in SQLite
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type='index'")
+            ).fetchall()
+            present = {r[0] for r in rows}
+        missing = expected_indexes - present
+        assert not missing, f"Missing composite indexes: {sorted(missing)}"
+
+        # 2. Seed two users with conversations & messages (verifies selectinload list_conversations)
+        created_users = []
+        created_convs = []
+        try:
+            u1, h1 = _register_temp_user(client, "load_u1")
+            created_users.append(u1)
+            u2, h2 = _register_temp_user(client, "load_u2")
+            created_users.append(u2)
+
+            for hdr, title in ((h1, "Thread A"), (h1, "Thread B"), (h2, "Thread C")):
+                rc = client.post(
+                    "/api/assistant/conversations",
+                    json={"title": title, "language": "en"},
+                    headers=hdr,
+                )
+                assert rc.status_code == 201, rc.text
+                cid = rc.json()["id"]
+                created_convs.append((cid, hdr))
+
+            # Verify list_conversations returns summaries cleanly
+            r_list1 = client.get("/api/assistant/conversations", headers=h1)
+            assert r_list1.status_code == 200, r_list1.text
+            assert len(r_list1.json()["items"]) >= 2
+
+            # 3. Concurrent multi-user read load across 12 worker calls
+            def _worker(idx: int) -> int:
+                hdr = h1 if idx % 2 == 0 else h2
+                mod = idx % 4
+                if mod == 0:
+                    return client.get("/api/health").status_code
+                if mod == 1:
+                    return client.get("/api/knowledge?lang=en").status_code
+                if mod == 2:
+                    return client.get("/api/assistant/conversations", headers=hdr).status_code
+                return client.get("/api/history", headers=hdr).status_code
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                statuses = list(pool.map(_worker, range(12)))
+
+            assert all(code == 200 for code in statuses), f"Concurrent load failures: {statuses}"
+        finally:
+            for cid, hdr in created_convs:
+                client.delete(f"/api/assistant/conversations/{cid}", headers=hdr)
+            for uid in created_users:
+                client.delete(f"/api/users/{uid}")

@@ -12,7 +12,7 @@ import {
   UserCircle2,
   FileText,
   Cpu,
-  Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import logoImg from '../assets/logo.png';
 
@@ -110,7 +110,7 @@ function getRouteMeta(pathname, t) {
   return {
     title: 'DermaScan AI',
     subtitle: 'Loading Clinical View',
-    icon: Sparkles,
+    icon: ShieldCheck,
     accent: 'from-sky-400 via-cyan-400 to-teal-300',
     glow: 'rgba(56, 189, 248, 0.32)',
   };

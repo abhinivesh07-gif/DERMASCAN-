@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import {
   Bot,
   Send,
-  Sparkles,
   User,
   FileText,
   ShieldAlert,
@@ -1172,7 +1171,7 @@ export default function AssistantPage() {
                   }
                   disabled={sending}
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <FileText className="h-3.5 w-3.5" />
                   {t('assistant.explainBtn', { id: selectedAnalysisId })}
                 </Button>
               )}

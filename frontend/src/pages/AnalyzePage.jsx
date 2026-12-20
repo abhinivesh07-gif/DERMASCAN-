@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   X,
   Image as ImageIcon,
-  Sparkles,
   Info,
 } from 'lucide-react';
 import { analyzeImage, deleteAnalysis, fetchBodySpots } from '../services/api';
@@ -462,7 +461,7 @@ export default function AnalyzePage({ health }) {
         <div className="space-y-5 lg:col-span-4 min-w-0">
           <div className="med-card p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-4.5 w-4.5 text-medical-600 shrink-0" />
+              <CheckCircle2 className="h-4.5 w-4.5 text-medical-600 shrink-0" />
               <h2 className="text-sm font-bold text-navy-900">{t('analyze.guidelinesTitle')}</h2>
             </div>
             <ul className="space-y-2.5 text-xs text-slate-600 leading-relaxed">

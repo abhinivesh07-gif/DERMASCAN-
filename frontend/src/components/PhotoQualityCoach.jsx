@@ -10,7 +10,6 @@ import {
   Scan,
   Camera,
   UploadCloud,
-  Sparkles,
 } from 'lucide-react';
 
 const STATUS_STYLE = {
@@ -145,7 +144,7 @@ export default function PhotoQualityCoach({
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-medical-600 shrink-0" />
+              <Camera className="h-3.5 w-3.5 text-medical-600 shrink-0" />
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
                 Pre-Scan Photo Quality Coach
               </span>

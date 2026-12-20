@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   AlertCircle,
   UserCircle2,
-  Globe,
   Mail,
   RefreshCw,
   BadgeCheck,
@@ -21,7 +20,6 @@ import {
   Save,
   AlertTriangle,
 } from 'lucide-react';
-import LanguageSelector from '../components/LanguageSelector';
 import {
   authLogin,
   authRegister,
@@ -1374,22 +1372,6 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
         </CardContent>
       </Card>
       )}
-
-      {/* Language & Display Preferences */}
-      <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-medical-50 text-medical-600 border border-medical-200">
-              <Globe className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-navy-900">{t('nav.selectLanguage')}</p>
-              <p className="text-xs text-slate-500">{t('nav.tagline')}</p>
-            </div>
-          </div>
-          <LanguageSelector />
-        </CardContent>
-      </Card>
     </div>
   );
 }

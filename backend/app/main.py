@@ -93,6 +93,8 @@ _RATE_LIMIT_RULES: dict[tuple[str, str], int] = {
     ("POST", "/api/auth/register"): 20,
     ("POST", "/api/auth/forgot-password"): 15,
     ("POST", "/api/assistant/chat"): 40,
+    ("POST", "/api/assistant/chat-with-file"): 20,
+    ("POST", "/api/assistant/transcribe"): 25,
 }
 
 
@@ -144,8 +146,18 @@ async def security_tracing_and_rate_limit_middleware(request: Request, call_next
         now = time.monotonic()
         bucket_key = (_extract_client_ip(request), f"{rule_key[0]}:{rule_key[1]}")
         with _RATE_LIMIT_LOCK:
-            q = _RATE_LIMIT_BUCKETS.setdefault(bucket_key, deque())
             cutoff = now - _RATE_LIMIT_WINDOW_SECONDS
+            if len(_RATE_LIMIT_BUCKETS) > 4000:
+                stale_keys = [
+                    k for k, dq in _RATE_LIMIT_BUCKETS.items() if not dq or dq[-1] <= cutoff
+                ]
+                for k in stale_keys:
+                    _RATE_LIMIT_BUCKETS.pop(k, None)
+                if len(_RATE_LIMIT_BUCKETS) > 6000:
+                    overflow = len(_RATE_LIMIT_BUCKETS) - 5000
+                    for k in list(_RATE_LIMIT_BUCKETS.keys())[:overflow]:
+                        _RATE_LIMIT_BUCKETS.pop(k, None)
+            q = _RATE_LIMIT_BUCKETS.setdefault(bucket_key, deque())
             while q and q[0] <= cutoff:
                 q.popleft()
             if len(q) >= limit:

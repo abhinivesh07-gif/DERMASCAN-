@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -57,6 +58,9 @@ class User(Base):
 
 class AnalysisRecord(Base):
     __tablename__ = "analysis_records"
+    __table_args__ = (
+        Index("ix_analysis_records_user_date", "user_id", "analysis_date"),
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     user_id = Column(
@@ -250,6 +254,9 @@ class AssistantConversation(Base):
     """
 
     __tablename__ = "assistant_conversations"
+    __table_args__ = (
+        Index("ix_assistant_conv_user_updated", "user_id", "updated_at"),
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     user_id = Column(
@@ -282,6 +289,9 @@ class AssistantMessage(Base):
     """Individual saved user prompt or AI assistant reply inside an AssistantConversation."""
 
     __tablename__ = "assistant_messages"
+    __table_args__ = (
+        Index("ix_assistant_msg_conv_id", "conversation_id", "id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     conversation_id = Column(
@@ -313,6 +323,9 @@ class OtpChallenge(Base):
     """
 
     __tablename__ = "otp_challenges"
+    __table_args__ = (
+        Index("ix_otp_channel_dest_used", "channel", "destination", "used", "id"),
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     user_id = Column(
@@ -341,6 +354,9 @@ class LesionSpot(Base):
     """
 
     __tablename__ = "lesion_spots"
+    __table_args__ = (
+        Index("ix_lesion_spots_user_updated", "user_id", "updated_at"),
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     user_id = Column(

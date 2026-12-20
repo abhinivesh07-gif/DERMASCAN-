@@ -6,6 +6,8 @@ Supports:
   - Cloud PostgreSQL (Neon / Supabase via DATABASE_URL with SSL & serverless pooling)
 """
 
+from datetime import datetime, timedelta, timezone
+import os
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from typing import Generator
@@ -18,28 +20,37 @@ _is_sqlite = _db_url.startswith("sqlite")
 if _is_sqlite:
     engine = create_engine(
         _db_url,
-        connect_args={"check_same_thread": False},
+        connect_args={"check_same_thread": False, "timeout": 15},
         echo=False,
     )
 
     @event.listens_for(engine, "connect")
-    def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
-        """Ensure SQLite enforces ON DELETE CASCADE and foreign key integrity."""
+    def _configure_sqlite_pragmas(dbapi_connection, _connection_record):
+        """Ensure SQLite enforces foreign keys and WAL concurrency for multi-user access."""
         cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            try:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+            except Exception:
+                pass
+        finally:
+            cursor.close()
 else:
     # Cloud PostgreSQL (Neon / Supabase) with serverless-safe pre-ping & connection recycling
-    _pg_connect_args = {}
+    _pg_connect_args = {"connect_timeout": 10}
     if "sslmode=" not in _db_url and "localhost" not in _db_url and "127.0.0.1" not in _db_url:
         _pg_connect_args["sslmode"] = "require"
 
     engine = create_engine(
         _db_url,
         pool_pre_ping=True,
-        pool_recycle=300,
-        pool_size=5,
-        max_overflow=10,
+        pool_recycle=240,
+        pool_size=int(os.getenv("DB_POOL_SIZE", "10")),
+        max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "20")),
+        pool_timeout=20,
         connect_args=_pg_connect_args,
         echo=False,
     )
@@ -84,8 +95,34 @@ def _ensure_user_otp_columns() -> None:
             )
 
 
+def _ensure_performance_indexes() -> None:
+    """Idempotently add composite indexes on hot multi-user queries (SQLite & PostgreSQL)."""
+    stmts = [
+        "CREATE INDEX IF NOT EXISTS ix_analysis_records_user_date ON analysis_records (user_id, analysis_date)",
+        "CREATE INDEX IF NOT EXISTS ix_assistant_conv_user_updated ON assistant_conversations (user_id, updated_at)",
+        "CREATE INDEX IF NOT EXISTS ix_assistant_msg_conv_id ON assistant_messages (conversation_id, id)",
+        "CREATE INDEX IF NOT EXISTS ix_otp_channel_dest_used ON otp_challenges (channel, destination, used, id)",
+        "CREATE INDEX IF NOT EXISTS ix_lesion_spots_user_updated ON lesion_spots (user_id, updated_at)",
+    ]
+    with engine.begin() as conn:
+        for stmt in stmts:
+            conn.exec_driver_sql(stmt)
+
+
+def _prune_expired_otps(db: Session) -> None:
+    """Remove expired OTP challenge rows older than 24h so the table stays small under load."""
+    try:
+        from app.models.tables import OtpChallenge
+
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+        db.query(OtpChallenge).filter(OtpChallenge.expires_at < cutoff).delete(synchronize_session=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 def init_db() -> None:
-    """Create all required tables, default local user, and seed local model registry."""
+    """Create all required tables, indexes, default local user, and seed local model registry."""
     from app.models import tables  # noqa: F401
     from app.services.auth_service import ensure_default_local_user
     from app.services.mlops_service import seed_baseline_model_versions
@@ -93,10 +130,12 @@ def init_db() -> None:
     settings.ensure_directories()
     Base.metadata.create_all(bind=engine)
     _ensure_user_otp_columns()
+    _ensure_performance_indexes()
 
     db = SessionLocal()
     try:
         ensure_default_local_user(db)
         seed_baseline_model_versions(db)
+        _prune_expired_otps(db)
     finally:
         db.close()

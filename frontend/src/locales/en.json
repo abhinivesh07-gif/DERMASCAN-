@@ -44,10 +44,10 @@
     "unsuitable": "Unsuitable Quality"
   },
   "home": {
-    "heroHeadingPart1": "Understand Your Skin.",
-    "heroHeadingPart2": "Explore Smarter AI.",
-    "heroSubtitle": "Introducing DermaScan AI — An Intelligent Online Skin Condition Recognition Platform built for clarity, accuracy, and privacy.",
-    "heroDesc": "Analyze skin images online with automatic photo quality screening, calibrated AI insights, visual attention heatmaps, 14 Indian & English languages, private history, and instant printable PDF reports.",
+    "heroHeadingPart1": "Clearer skin checks,",
+    "heroHeadingPart2": "made private and simple.",
+    "heroSubtitle": "DermaScan helps you review skin photos, check image clarity, and prepare organized notes for a dermatologist.",
+    "heroDesc": "Screen photos across 65 clinical conditions and 7 dermoscopic categories, review attention maps, keep private body-map logs, and export printable PDF summaries in 14 languages.",
     "badgeOffline": "Online AI",
     "badgeLocal": "On-Device Analysis",
     "badgePrivacy": "Privacy First",
@@ -92,16 +92,16 @@
     "openDashboard": "Open Dashboard",
     "features": [
       {
-        "title": "Fast Online AI Platform",
-        "desc": "AI screening, live camera capture, quality checks, 14 languages, saved assistant chats, and PDF reports run seamlessly online."
+        "title": "Guided Photo & Camera Screening",
+        "desc": "Use live camera capture or upload a photo with automatic lighting, sharpness, and non-skin quality checks before analysis."
       },
       {
-        "title": "Fast Online Cloud AI Platform",
-        "desc": "AI skin analysis, live centered camera capture, photo quality screening, 14 languages, saved assistant chats, and PDF reports work seamlessly online."
+        "title": "Hybrid Cloud & Local Reliability",
+        "desc": "Combines local EfficientNet-B0 vision models with optional cloud verification, saved chat history, and fast PDF report generation."
       },
       {
-        "title": "Privacy-First Protection",
-        "desc": "Switch effortlessly between English and 13 Indian languages with complete translations and native-script PDF reports."
+        "title": "Zero-Retention Privacy",
+        "desc": "Uploaded skin photos are analyzed strictly in memory and discarded immediately — never saved to your account or shown to anyone else."
       },
       {
         "title": "Visual Attention Heatmaps",

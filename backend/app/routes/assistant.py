@@ -10,7 +10,7 @@ import re
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database.db import get_db
 from app.models.tables import AssistantConversation, AssistantMessage, BotKnowledgeItem
@@ -141,6 +141,7 @@ def list_conversations(
     user = resolve_user(db, user_id=x_user_id, authorization=authorization)
     convs = (
         db.query(AssistantConversation)
+        .options(selectinload(AssistantConversation.messages))
         .filter(AssistantConversation.user_id == user.id)
         .order_by(AssistantConversation.updated_at.desc(), AssistantConversation.id.desc())
         .limit(limit)

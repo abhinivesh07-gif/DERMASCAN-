@@ -25,9 +25,11 @@ DEFAULT_LOCAL_EMAIL = "local@dermascan.offline"
 SESSION_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
 RESET_TTL_SECONDS = 60 * 15  # 15 minutes
 
-# In-memory revoked token set & reset tokens (scoped to local session lifecycle)
-_REVOKED_TOKENS: set[str] = set()
+# In-memory bounded revoked token & reset token maps (scoped to local session lifecycle)
+_REVOKED_TOKENS: Dict[str, float] = {}  # token -> expiry_epoch
 _RESET_TOKENS: Dict[str, Tuple[int, float]] = {}  # token -> (user_id, expires_at)
+_MAX_REVOKED_TOKENS = 10000
+_MAX_RESET_TOKENS = 2000
 
 
 def hash_password(plain_password: str) -> str:
@@ -57,8 +59,13 @@ def create_session_token(user: User) -> str:
 
 
 def verify_session_token(token: str) -> Optional[Dict[str, Any]]:
-    if not token or token in _REVOKED_TOKENS or "." not in token:
+    if not token or "." not in token:
         return None
+    revoked_exp = _REVOKED_TOKENS.get(token)
+    if revoked_exp is not None:
+        if revoked_exp >= time.time():
+            return None
+        _REVOKED_TOKENS.pop(token, None)
     try:
         raw, sig = token.split(".", 1)
         expected = hmac.new(settings.SECRET_KEY.encode("utf-8"), raw.encode("ascii"), hashlib.sha256).hexdigest()
@@ -74,15 +81,37 @@ def verify_session_token(token: str) -> Optional[Dict[str, Any]]:
 
 
 def revoke_session_token(token: str) -> None:
-    if token:
-        _REVOKED_TOKENS.add(token)
+    if not token:
+        return
+    now = time.time()
+    if len(_REVOKED_TOKENS) > 1000:
+        for k in [tk for tk, exp in _REVOKED_TOKENS.items() if exp < now]:
+            _REVOKED_TOKENS.pop(k, None)
+    if len(_REVOKED_TOKENS) >= _MAX_REVOKED_TOKENS:
+        overflow = len(_REVOKED_TOKENS) - _MAX_REVOKED_TOKENS + 100
+        for k in list(_REVOKED_TOKENS.keys())[:overflow]:
+            _REVOKED_TOKENS.pop(k, None)
+    exp = now + SESSION_TTL_SECONDS
+    if "." in token:
+        try:
+            raw, _ = token.split(".", 1)
+            padded = raw + "=" * (-len(raw) % 4)
+            payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+            exp = float(payload.get("exp", exp))
+        except Exception:
+            pass
+    _REVOKED_TOKENS[token] = exp
 
 
 def create_password_reset_token(user: User) -> str:
-    # Prune expired tokens
+    # Prune expired tokens and enforce upper bound
     now = time.time()
     for k in [tk for tk, (_, exp) in _RESET_TOKENS.items() if exp < now]:
         _RESET_TOKENS.pop(k, None)
+    if len(_RESET_TOKENS) >= _MAX_RESET_TOKENS:
+        overflow = len(_RESET_TOKENS) - _MAX_RESET_TOKENS + 100
+        for k in list(_RESET_TOKENS.keys())[:overflow]:
+            _RESET_TOKENS.pop(k, None)
 
     token = secrets.token_urlsafe(20)
     _RESET_TOKENS[token] = (user.id, now + RESET_TTL_SECONDS)

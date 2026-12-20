@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Sparkles,
+  ShieldCheck,
   Lock,
   BookOpen,
   AlertTriangle,
@@ -57,7 +57,7 @@ export default function AboutPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="med-card p-6 space-y-3">
           <div className="flex items-center gap-2 text-navy-900">
-            <Sparkles className="h-5 w-5 text-medical-600" />
+            <ShieldCheck className="h-5 w-5 text-medical-600" />
             <h2 className="text-base font-bold">{t('about.helpsTitle')}</h2>
           </div>
           <p className="text-xs leading-relaxed text-slate-600">{t('about.helpsIntro')}</p>
