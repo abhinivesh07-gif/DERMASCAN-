@@ -1,13 +1,19 @@
 {
   "id": "/",
-  "name": "DermaScan",
+  "name": "DermaScan AI",
   "short_name": "DermaScan",
   "description": "Private skin screening, 100-condition dermatology reference, body map tracking, multilingual PDF reports, and DermaScan Chitti assistant.",
+  "lang": "en",
+  "dir": "auto",
   "start_url": "/?source=app",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
   "background_color": "#101211",
   "theme_color": "#101211",
   "categories": ["medical", "health"],
@@ -35,6 +41,22 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/mobile-home.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "DermaScan AI mobile skin screening home"
+    },
+    {
+      "src": "/screenshots/desktop-home.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "DermaScan AI desktop dashboard and 14-language screening"
     }
   ],
   "shortcuts": [

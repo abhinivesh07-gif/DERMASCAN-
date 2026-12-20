@@ -249,7 +249,7 @@ if settings.FRONTEND_DIST_DIR.exists():
             raise HTTPException(status_code=404, detail="Endpoint not found.")
         candidate = settings.FRONTEND_DIST_DIR / full_path
         if full_path and candidate.is_file():
-            if full_path == "sw.js":
+            if full_path in {"sw.js", "offline.html"}:
                 return FileResponse(str(candidate), headers=_NO_CACHE_HEADERS)
             if full_path == "manifest.webmanifest":
                 return FileResponse(
