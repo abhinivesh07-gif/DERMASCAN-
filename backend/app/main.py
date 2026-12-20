@@ -121,7 +121,7 @@ def _apply_security_and_tracing_headers(
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()"
     if (
         request.headers.get("x-forwarded-proto", "").lower() == "https"
         or request.url.scheme == "https"

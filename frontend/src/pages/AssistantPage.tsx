@@ -443,7 +443,18 @@ export default function AssistantPage() {
     }
     setVoiceError('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+      } catch (constraintErr: any) {
+        if (constraintErr?.name === 'OverconstrainedError' || constraintErr?.name === 'TypeError') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw constraintErr;
+        }
+      }
       mediaStreamRef.current = stream;
       const { mimeType, ext } = pickRecorderMime();
       const recorder = mimeType
@@ -493,9 +504,9 @@ export default function AssistantPage() {
         }
       };
 
-      recorder.start();
+      recorder.start(250);
       setRecordingMode('recorder');
-      setVoiceStatus('Recording audio… tap mic again to finish (max 30s)');
+      setVoiceStatus('Listening (recording)… tap mic again to finish (max 30s)');
       recordTimerRef.current = window.setTimeout(() => {
         if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
           mediaRecorderRef.current.stop();
@@ -564,8 +575,18 @@ export default function AssistantPage() {
 
     let fellBack = false;
     let finalText = '';
+    let gotSpeechOrAudio = false;
+    const startedAt = Date.now();
+
+    rec.onaudiostart = () => {
+      gotSpeechOrAudio = true;
+    };
+    rec.onspeechstart = () => {
+      gotSpeechOrAudio = true;
+    };
 
     rec.onresult = (event: any) => {
+      gotSpeechOrAudio = true;
       let finals = '';
       let interim = '';
       for (let i = 0; i < (event?.results?.length || 0); i += 1) {
@@ -589,12 +610,11 @@ export default function AssistantPage() {
 
     rec.onerror = (event: any) => {
       const code = String(event?.error || '');
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
-        setVoiceError('Microphone access was blocked. Allow mic permission in your browser settings and try again.');
-      } else if (code === 'no-speech') {
-        setVoiceError("Didn't catch that — try speaking closer to the mic.");
-      } else if (
-        (code === 'network' || code === 'language-not-supported' || code === 'audio-capture') &&
+      if (
+        (code === 'service-not-allowed' ||
+          code === 'network' ||
+          code === 'language-not-supported' ||
+          code === 'audio-capture') &&
         mediaRecorderAvailable
       ) {
         fellBack = true;
@@ -603,9 +623,14 @@ export default function AssistantPage() {
         } catch {
           // ignore
         }
-        setVoiceStatus('Switching to universal voice recorder…');
+        setVoiceStatus('Opening microphone recorder…');
         void startMediaRecorderVoice();
         return;
+      }
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        setVoiceError('Microphone access was blocked. Allow mic permission in your browser settings and try again.');
+      } else if (code === 'no-speech') {
+        setVoiceError("Didn't catch that — try speaking closer to the mic.");
       } else if (code !== 'aborted') {
         setVoiceError('Voice recognition had a hiccup. Please try again or type your question.');
       }
@@ -615,6 +640,17 @@ export default function AssistantPage() {
 
     rec.onend = () => {
       if (fellBack) return;
+      if (
+        !finalText &&
+        !gotSpeechOrAudio &&
+        Date.now() - startedAt < 700 &&
+        mediaRecorderAvailable
+      ) {
+        fellBack = true;
+        setVoiceStatus('Opening microphone recorder…');
+        void startMediaRecorderVoice();
+        return;
+      }
       setRecordingMode('idle');
       setVoiceStatus('');
       if (finalText) {
@@ -624,7 +660,7 @@ export default function AssistantPage() {
 
     recognitionRef.current = rec;
     try {
-      setVoiceStatus(`Listening (${LANG_TO_BCP47[i18n.language] || 'en-IN'})… speak now`);
+      setVoiceStatus(`Listening… tap mic to stop (${LANG_TO_BCP47[i18n.language] || 'en-IN'})`);
       rec.start();
       setRecordingMode('native');
     } catch {

@@ -75,7 +75,10 @@ def test_security_headers_and_request_id_tracing():
         assert r.headers.get("x-content-type-options") == "nosniff"
         assert r.headers.get("x-frame-options") == "DENY"
         assert r.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
-        assert "camera=(self)" in (r.headers.get("permissions-policy") or "")
+        perm_policy = r.headers.get("permissions-policy") or ""
+        assert "camera=(self)" in perm_policy
+        assert "microphone=(self)" in perm_policy
+        assert "microphone=()" not in perm_policy
         assert r.headers.get("x-request-id") == "trl5-trace-123"
         assert float(r.headers.get("x-process-time-ms", "-1")) >= 0.0
         assert "max-age=31536000" in (r.headers.get("strict-transport-security") or "")
