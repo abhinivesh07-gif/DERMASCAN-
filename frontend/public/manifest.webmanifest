@@ -1,14 +1,16 @@
 {
   "id": "/",
-  "name": "DermaScan AI",
-  "short_name": "DermaScan AI",
-  "description": "Online 65+ Condition AI Skin Analysis Platform",
-  "start_url": "/",
+  "name": "DermaScan",
+  "short_name": "DermaScan",
+  "description": "Private skin screening, 100-condition dermatology reference, body map tracking, multilingual PDF reports, and DermaScan Chitti assistant.",
+  "start_url": "/?source=app",
   "scope": "/",
   "display": "standalone",
-  "orientation": "any",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
   "background_color": "#101211",
   "theme_color": "#101211",
+  "categories": ["medical", "health"],
   "icons": [
     {
       "src": "/icon-192.png",
@@ -17,10 +19,42 @@
       "purpose": "any"
     },
     {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Start Skin Scan",
+      "short_name": "Scan",
+      "url": "/analyze",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Ask DermaScan Chitti",
+      "short_name": "Chitti",
+      "url": "/assistant",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "100 Skin Conditions",
+      "short_name": "Guide",
+      "url": "/knowledge",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

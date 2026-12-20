@@ -4,14 +4,12 @@ import './i18n';
 import App from './App';
 import './index.css';
 
-// Unregister any legacy service workers so the online app always serves fresh assets
+// Register pass-through Service Worker so Chrome, Brave, Edge & Android treat
+// DermaScan as a full installable standalone app while never caching stale assets.
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .getRegistrations()
-      .then((regs) => {
-        regs.forEach((reg) => reg.unregister().catch(() => {}));
-      })
+      .register('/sw.js', { updateViaCache: 'none' })
       .catch(() => {});
   });
 }

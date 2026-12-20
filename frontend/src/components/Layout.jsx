@@ -16,10 +16,12 @@ import {
   BookOpen,
   Sun,
   Moon,
+  Download,
 } from 'lucide-react';
 import logoImg from '../assets/logo.png';
 import OfflineIndicator from './OfflineIndicator';
 import LanguageSelector from './LanguageSelector';
+import AppInstallBanner, { useAppInstall } from './AppInstallBanner';
 
 export default function Layout({
   children,
@@ -31,6 +33,7 @@ export default function Layout({
   const { t } = useTranslation();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const installState = useAppInstall();
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem('dermascan_theme') === 'light' ? 'light' : 'dark';
@@ -80,10 +83,13 @@ export default function Layout({
   ];
 
   return (
-    <div className="min-h-screen flex flex-col app-shell-bg overflow-x-clip">
-      {/* Top Navigation Header — fixed uniform height & zero overflow across all 14 scripts */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur app-header">
-        <div className="mx-auto flex h-[64px] sm:h-[68px] max-w-[1560px] items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-5">
+    <div className="min-h-[100dvh] w-full max-w-full flex flex-col app-shell-bg overflow-x-clip">
+      {/* Website "Download DermaScan App" Banner (auto-hidden when opened inside installed standalone app) */}
+      <AppInstallBanner installState={installState} />
+
+      {/* Top Navigation Header — fixed uniform height & safe-area fit across all phone models */}
+      <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/95 backdrop-blur app-header pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-[60px] sm:h-[66px] max-w-[1560px] items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))]">
           {/* Start Zone: Brand Logo + Name */}
           <Link to="/" className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0 group">
             <img
@@ -240,6 +246,19 @@ export default function Layout({
                       : t('nav.signInRegister')}
                   </span>
                 </NavLink>
+                {!installState.isStandalone && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      installState.triggerInstall();
+                    }}
+                    className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-semibold leading-normal text-navy-900 hover:bg-slate-100"
+                  >
+                    <Download className="h-4 w-4 shrink-0 text-emerald-700" />
+                    <span className="truncate">Download DermaScan App</span>
+                  </button>
+                )}
               </nav>
             </motion.div>
           )}
@@ -247,7 +266,7 @@ export default function Layout({
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-24 md:pb-6 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 py-5 sm:py-6 pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8 sm:px-6 lg:px-8">
         {children}
       </main>
 

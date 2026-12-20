@@ -21,11 +21,21 @@
 
   html {
     scroll-behavior: smooth;
+    width: 100%;
+    max-width: 100%;
     overflow-x: clip;
+    overscroll-behavior-x: none;
     overscroll-behavior-y: auto;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  #root {
+    width: 100%;
+    max-width: 100%;
+    min-height: 100dvh;
+    overflow-x: clip;
   }
 
   /* Lenis inertial smooth-scroll compatibility */
@@ -73,13 +83,35 @@
   body {
     background-color: #f4f8fc;
     color: #0f243d;
+    width: 100%;
+    max-width: 100%;
+    min-height: 100dvh;
     overflow-x: clip;
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-family: var(--app-font-family);
     font-feature-settings: 'kern' 1, 'liga' 1;
     line-height: var(--app-line-height);
+  }
+
+  /* Prevent mobile browser auto-zoom when focusing inputs on Chrome, Brave, Safari */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+
+  @media (display-mode: standalone) {
+    header,
+    nav {
+      -webkit-user-select: none;
+      user-select: none;
+    }
   }
 
   /* Precision clinical typography for Latin script (strictly scoped so Urdu cursive joining is unaffected) */

@@ -711,3 +711,32 @@ def test_dry_skin_not_mislabeled_as_acne_and_cache_headers(monkeypatch):
                 for rid in created_ids:
                     client.delete(f"/api/history/{rid}", headers=hdr)
                 client.delete(f"/api/users/{uid}")
+
+
+def test_pwa_installability_manifest_sw_and_assetlinks():
+    with TestClient(app) as client:
+        # 1. Manifest
+        r_m = client.get("/manifest.webmanifest")
+        assert r_m.status_code == 200, r_m.text
+        assert "application/manifest+json" in r_m.headers.get("content-type", "").lower()
+        manifest = r_m.json()
+        assert manifest.get("display") == "standalone"
+        icons = manifest.get("icons") or []
+        sizes_purposes = {(i.get("sizes"), i.get("purpose")) for i in icons}
+        assert ("192x192", "any") in sizes_purposes
+        assert ("192x192", "maskable") in sizes_purposes
+        assert ("512x512", "any") in sizes_purposes
+        assert ("512x512", "maskable") in sizes_purposes
+        assert manifest.get("shortcuts")
+
+        # 2. Pass-through Service Worker (keeps app installable without unregistering or caching stale HTML)
+        r_sw = client.get("/sw.js")
+        assert r_sw.status_code == 200, r_sw.text
+        assert "no-cache" in r_sw.headers.get("cache-control", "").lower()
+        assert "clients.claim" in r_sw.text
+        assert ".unregister()" not in r_sw.text
+
+        # 3. Digital Asset Links endpoint for Google Play TWA (.aab)
+        r_al = client.get("/.well-known/assetlinks.json")
+        assert r_al.status_code == 200, r_al.text
+        assert isinstance(r_al.json(), list)

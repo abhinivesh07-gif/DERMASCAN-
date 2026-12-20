@@ -204,6 +204,29 @@ app.mount(
     name="research-media",
 )
 
+# Digital Asset Links endpoint for Google Play Trusted Web Activity (TWA / .aab)
+@app.get("/.well-known/assetlinks.json", include_in_schema=False)
+def android_asset_links():
+    pkg = (os.getenv("ANDROID_PACKAGE_NAME") or "").strip()
+    fps_raw = (os.getenv("ANDROID_SHA256_CERT_FINGERPRINT") or "").strip()
+    if not pkg or not fps_raw:
+        return JSONResponse(content=[], media_type="application/json")
+    fps = [fp.strip() for fp in fps_raw.split(",") if fp.strip()]
+    return JSONResponse(
+        content=[
+            {
+                "relation": ["delegate_permission/common.handle_all_urls"],
+                "target": {
+                    "namespace": "android_app",
+                    "package_name": pkg,
+                    "sha256_cert_fingerprints": fps,
+                },
+            }
+        ],
+        media_type="application/json",
+    )
+
+
 # Serve compiled React frontend if built (enables 100% offline single-command execution)
 if settings.FRONTEND_DIST_DIR.exists():
     assets_dir = settings.FRONTEND_DIST_DIR / "assets"
@@ -228,6 +251,12 @@ if settings.FRONTEND_DIST_DIR.exists():
         if full_path and candidate.is_file():
             if full_path == "sw.js":
                 return FileResponse(str(candidate), headers=_NO_CACHE_HEADERS)
+            if full_path == "manifest.webmanifest":
+                return FileResponse(
+                    str(candidate),
+                    media_type="application/manifest+json",
+                    headers=_NO_CACHE_HEADERS,
+                )
             return FileResponse(str(candidate))
         index_html = settings.FRONTEND_DIST_DIR / "index.html"
         if index_html.exists():
