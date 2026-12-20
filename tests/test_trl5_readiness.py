@@ -210,9 +210,94 @@ def test_forgot_password_hides_token_in_production(monkeypatch):
             uid = r_reg.json()["user"]["id"]
 
             monkeypatch.setenv("APP_ENV", "production")
+            import app.routes.users as users_mod
+
+            monkeypatch.setattr(users_mod, "get_otp_provider_status", lambda: {"email_smtp_configured": True})
+            monkeypatch.setattr(
+                users_mod,
+                "issue_otp",
+                lambda **kwargs: {"expires_in_seconds": 300, "cooldown_seconds": 20},
+            )
             r_fp = client.post("/api/auth/forgot-password", json={"email": email})
             assert r_fp.status_code == 200
             assert r_fp.json()["offline_reset_token"] is None
+            assert r_fp.json()["status"] == "otp_sent"
+
+            # Unknown address gets the same uniform response (no account enumeration)
+            r_unknown = client.post("/api/auth/forgot-password", json={"email": f"nobody_{tag}@trl5.test"})
+            assert r_unknown.status_code == 200
+            assert r_unknown.json()["message"] == r_fp.json()["message"]
+
+            # Production with NO mail provider must fail honestly (never claim an email was sent)
+            monkeypatch.setattr(users_mod, "get_otp_provider_status", lambda: {"email_smtp_configured": False})
+            r_nomail = client.post("/api/auth/forgot-password", json={"email": email})
+            assert r_nomail.status_code == 503
+        finally:
+            if uid is not None:
+                client.delete(f"/api/users/{uid}")
+
+
+def test_forgot_password_email_otp_full_reset_flow(monkeypatch):
+    import app.services.otp_service as otp_mod
+
+    sent = {}
+
+    def fake_send(to_email, code, purpose):
+        sent["to"], sent["code"], sent["purpose"] = to_email, code, purpose
+        return "https_webhook"
+
+    monkeypatch.setenv("EMAIL_WEBHOOK_URL", "https://example.invalid/relay")
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setattr(otp_mod, "_send_email_smtp", fake_send)
+
+    with TestClient(app) as client:
+        uid = None
+        try:
+            tag = secrets.token_hex(4)
+            email = f"reset_otp_{tag}@trl5.test"
+            r_reg = client.post(
+                "/api/auth/register",
+                json={"username": f"reset_otp_{tag}", "email": email, "password": "OldPassword123!"},
+            )
+            assert r_reg.status_code == 201
+            uid = r_reg.json()["user"]["id"]
+
+            r_fp = client.post("/api/auth/forgot-password", json={"email": email})
+            assert r_fp.status_code == 200, r_fp.text
+            assert r_fp.json()["status"] == "otp_sent"
+            assert r_fp.json()["offline_reset_token"] is None
+            assert sent["to"] == email and sent["purpose"] == "reset" and len(sent["code"]) == 6
+
+            # A reset code can never be replayed as a passwordless sign-in / verification code
+            replay = client.post(
+                "/api/auth/otp/verify",
+                json={"channel": "email", "destination": email, "code": sent["code"], "purpose": "login"},
+            )
+            assert replay.status_code == 400
+
+            # Wrong code is rejected and does not change the password
+            bad = client.post(
+                "/api/auth/reset-password",
+                json={"email": email, "code": "000000" if sent["code"] != "000000" else "111111", "new_password": "NewPassword456!"},
+            )
+            assert bad.status_code == 400
+
+            ok = client.post(
+                "/api/auth/reset-password",
+                json={"email": email, "code": sent["code"], "new_password": "NewPassword456!"},
+            )
+            assert ok.status_code == 200, ok.text
+            assert ok.json()["status"] == "password_updated"
+
+            # Code is single-use
+            again = client.post(
+                "/api/auth/reset-password",
+                json={"email": email, "code": sent["code"], "new_password": "AnotherPass789!"},
+            )
+            assert again.status_code == 400
+
+            assert client.post("/api/auth/login", json={"username": email, "password": "OldPassword123!"}).status_code == 401
+            assert client.post("/api/auth/login", json={"username": email, "password": "NewPassword456!"}).status_code == 200
         finally:
             if uid is not None:
                 client.delete(f"/api/users/{uid}")

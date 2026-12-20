@@ -415,3 +415,152 @@ def test_pdf_has_zero_right_margin_or_corner_overflow():
         finally:
             if pdf_path.exists():
                 pdf_path.unlink()
+
+
+def test_assistant_chat_with_file_image_pdf_docx_and_zero_retention(monkeypatch):
+    import io
+    import zipfile
+    import app.services.assistant_service as asv
+
+    captured = []
+
+    def fake_cloud_llm(message, context_str, custom_memories, history, language="en", attachment=None):
+        captured.append({
+            "message": message,
+            "kind": attachment.kind if attachment else None,
+            "name": attachment.name if attachment else None,
+            "text": attachment.text if attachment else "",
+            "has_bytes": bool(attachment and attachment.data),
+        })
+        if attachment and attachment.kind == "text":
+            return f"Read {attachment.name}: contains '{attachment.text[:40]}'"
+        if attachment:
+            return f"Inspected {attachment.kind} file {attachment.name}."
+        return "Text reply."
+
+    monkeypatch.setattr(asv, "_call_optional_cloud_llm", fake_cloud_llm)
+
+    # Build a minimal valid DOCX in memory
+    docx_buf = io.BytesIO()
+    with zipfile.ZipFile(docx_buf, "w") as zf:
+        zf.writestr(
+            "word/document.xml",
+            '<w:document><w:body><w:p><w:r><w:t>Patient biopsy note: benign keratosis</w:t></w:r></w:p></w:body></w:document>',
+        )
+    docx_bytes = docx_buf.getvalue()
+    img_bytes = (FIXTURES_DIR / "sample_normal_skin.jpg").read_bytes()
+    pdf_bytes = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
+    txt_bytes = b"Lab summary: Vitamin D level is 28 ng/mL."
+
+    with TestClient(app) as client:
+        uid = None
+        conv_id = None
+        try:
+            uid, hdr = _register_temp_user(client, "chitti_file")
+
+            # 1. Image attachment
+            r_img = client.post(
+                "/api/assistant/chat-with-file",
+                files={"file": ("skin_check.jpg", img_bytes, "image/jpeg")},
+                data={"message": "What do you see?", "language": "en"},
+                headers=hdr,
+            )
+            assert r_img.status_code == 200, r_img.text
+            assert "Inspected image file skin_check.jpg" in r_img.json()["reply"]
+            conv_id = r_img.json()["conversation_id"]
+
+            # 2. PDF attachment
+            r_pdf = client.post(
+                "/api/assistant/chat-with-file",
+                files={"file": ("report.pdf", pdf_bytes, "application/pdf")},
+                data={"message": "Summarize this PDF", "conversation_id": str(conv_id), "language": "en"},
+                headers=hdr,
+            )
+            assert r_pdf.status_code == 200, r_pdf.text
+            assert "Inspected pdf file report.pdf" in r_pdf.json()["reply"]
+
+            # 3. DOCX attachment
+            r_docx = client.post(
+                "/api/assistant/chat-with-file",
+                files={
+                    "file": (
+                        "notes.docx",
+                        docx_bytes,
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    )
+                },
+                data={"message": "What does my note say?", "conversation_id": str(conv_id), "language": "en"},
+                headers=hdr,
+            )
+            assert r_docx.status_code == 200, r_docx.text
+            assert "benign keratosis" in r_docx.json()["reply"]
+
+            # 4. TXT attachment
+            r_txt = client.post(
+                "/api/assistant/chat-with-file",
+                files={"file": ("labs.txt", txt_bytes, "text/plain")},
+                data={"message": "Explain this result", "conversation_id": str(conv_id), "language": "en"},
+                headers=hdr,
+            )
+            assert r_txt.status_code == 200, r_txt.text
+            assert "Vitamin D level is 28" in r_txt.json()["reply"]
+
+            # 5. Unsupported file rejected with 415
+            r_bad = client.post(
+                "/api/assistant/chat-with-file",
+                files={"file": ("malware.exe", b"MZ\x90\x00", "application/octet-stream")},
+                data={"message": "Check this"},
+                headers=hdr,
+            )
+            assert r_bad.status_code == 415
+
+            assert any(c["kind"] == "image" and c["has_bytes"] for c in captured)
+            assert any(c["kind"] == "pdf" and c["has_bytes"] for c in captured)
+            assert any(c["kind"] == "text" and "benign keratosis" in c["text"] for c in captured)
+            assert any(c["kind"] == "text" and "Vitamin D level" in c["text"] for c in captured)
+
+            # Zero-retention: readiness probe still reports zero stored user images
+            r_ready = client.get("/api/ready")
+            assert r_ready.json()["checks"]["stored_user_images"] == 0
+        finally:
+            if conv_id is not None and uid is not None:
+                client.delete(f"/api/assistant/conversations/{conv_id}", headers=hdr)
+            if uid is not None:
+                client.delete(f"/api/users/{uid}")
+
+
+def test_assistant_audio_transcribe_endpoint(monkeypatch):
+    import app.routes.assistant as ar
+
+    def fake_transcribe(audio_bytes, mime_type, language="en"):
+        assert len(audio_bytes) > 0
+        assert mime_type == "audio/webm"
+        return "What causes dry itchy patches on my elbow?"
+
+    monkeypatch.setattr(ar, "transcribe_audio_with_gemini", fake_transcribe)
+
+    with TestClient(app) as client:
+        # Valid webm audio (including codec suffix from browser MediaRecorder)
+        r_ok = client.post(
+            "/api/assistant/transcribe",
+            files={"file": ("voice.webm", b"\x1a\x45\xdf\xa3mock-webm-bytes", "audio/webm;codecs=opus")},
+            data={"language": "en"},
+        )
+        assert r_ok.status_code == 200, r_ok.text
+        assert r_ok.json()["transcript"] == "What causes dry itchy patches on my elbow?"
+
+        # Empty audio rejected with 400
+        r_empty = client.post(
+            "/api/assistant/transcribe",
+            files={"file": ("voice.webm", b"", "audio/webm")},
+            data={"language": "en"},
+        )
+        assert r_empty.status_code == 400
+
+        # Unsupported mime rejected with 415
+        r_bad = client.post(
+            "/api/assistant/transcribe",
+            files={"file": ("script.sh", b"echo hi", "application/x-sh")},
+            data={"language": "en"},
+        )
+        assert r_bad.status_code == 415

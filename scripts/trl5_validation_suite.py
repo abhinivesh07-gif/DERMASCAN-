@@ -394,8 +394,14 @@ def run_validation(skip_live: bool = False) -> Dict[str, Any]:
                 return {"guardrail_mode": r_safe.json()["mode"], "learned_persisted": True}
 
             def gate_forgot_password_prod():
+                import app.routes.users as users_mod
+
                 prev = os.environ.get("APP_ENV")
                 os.environ["APP_ENV"] = "production"
+                orig_status = users_mod.get_otp_provider_status
+                orig_issue = users_mod.issue_otp
+                users_mod.get_otp_provider_status = lambda: {"email_smtp_configured": True}
+                users_mod.issue_otp = lambda **kwargs: {"expires_in_seconds": 300, "cooldown_seconds": 20}
                 try:
                     r_fp = client.post(
                         "/api/auth/forgot-password",
@@ -403,8 +409,11 @@ def run_validation(skip_live: bool = False) -> Dict[str, Any]:
                     )
                     assert r_fp.status_code == 200
                     assert r_fp.json()["offline_reset_token"] is None
-                    return {"token_suppressed_in_prod": True}
+                    assert r_fp.json()["status"] == "otp_sent"
+                    return {"token_suppressed_in_prod": True, "delivery": "email_otp"}
                 finally:
+                    users_mod.get_otp_provider_status = orig_status
+                    users_mod.issue_otp = orig_issue
                     if prev is None:
                         os.environ.pop("APP_ENV", None)
                     else:

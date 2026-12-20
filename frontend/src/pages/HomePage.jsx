@@ -352,15 +352,15 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
             </div>
             <div className="space-y-1.5">
               <h3 className="text-base sm:text-lg font-black text-navy-900">
-                Voice-First AI Assistant
+                DermaScan Chitti — Voice &amp; File AI
               </h3>
               <p className="text-xs leading-relaxed text-slate-600">
-                Speak or type in English + 13 Indian languages with instant read-aloud replies grounded in
-                all 100 clinical condition profiles.
+                Speak, type, or upload photos, PDFs &amp; documents in English + 13 Indian languages with
+                read-aloud replies grounded in all 100 clinical profiles.
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-extrabold text-medical-700">
-              Ask AI Assistant
+              Ask DermaScan Chitti
               <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
             </span>
           </Link>

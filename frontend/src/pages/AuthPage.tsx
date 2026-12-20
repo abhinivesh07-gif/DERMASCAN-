@@ -87,6 +87,8 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [resetToken, setResetToken] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [resetEmail, setResetEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
 
   // Post-login verification consent -> OTP confirmation state
@@ -339,14 +341,37 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     setError('');
     setNotice('');
     try {
-      const res = await authForgotPassword(email);
+      const res = await authForgotPassword(email.trim());
       setNotice(res.message);
       if (res.offline_reset_token) {
         setResetToken(res.offline_reset_token);
         setTab('reset');
+      } else if (res.delivery === 'email_otp') {
+        setResetToken('');
+        setResetCode('');
+        setResetEmail(email.trim());
+        setTab('reset');
       }
     } catch (err: any) {
       setError(err.message || 'Could not initiate password reset.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendResetCode = async () => {
+    const dest = (resetEmail || email).trim();
+    if (!dest) {
+      setError('Enter your registered email first.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const res = await authForgotPassword(dest);
+      setNotice(res.message);
+    } catch (err: any) {
+      setError(err.message || 'Could not resend the reset code.');
     } finally {
       setLoading(false);
     }
@@ -358,14 +383,20 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     setError('');
     setNotice('');
     try {
-      const res = await authResetPassword({
-        reset_token: resetToken,
-        new_password: newPassword,
-      });
+      const res = await authResetPassword(
+        resetToken
+          ? { reset_token: resetToken, new_password: newPassword }
+          : {
+              email: (resetEmail || email).trim(),
+              code: resetCode.replace(/\D/g, ''),
+              new_password: newPassword,
+            }
+      );
       setNotice(res.message);
       setPassword('');
       setNewPassword('');
       setResetToken('');
+      setResetCode('');
       setTab('login');
     } catch (err: any) {
       setError(err.message || 'Password reset failed.');
@@ -1264,10 +1295,13 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTab('reset')}
+                  onClick={() => {
+                    setResetEmail(email.trim());
+                    setTab('reset');
+                  }}
                   className="font-semibold text-medical-600 hover:text-medical-700"
                 >
-                  {t('auth.haveTokenLink')}
+                  I already have a reset code
                 </button>
               </div>
             </form>
@@ -1275,15 +1309,42 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
 
           {tab === 'reset' && (
             <form onSubmit={handleReset} className="space-y-3.5">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-navy-900">{t('auth.resetToken')}</label>
-                <Input
-                  type="text"
-                  required
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                />
-              </div>
+              {resetToken ? (
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-navy-900">{t('auth.resetToken')}</label>
+                  <Input
+                    type="text"
+                    required
+                    value={resetToken}
+                    onChange={(e) => setResetToken(e.target.value)}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-navy-900">{t('auth.registeredEmail')}</label>
+                    <Input
+                      type="email"
+                      required
+                      value={resetEmail || email}
+                      onChange={(e) => setResetEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-navy-900">6-Digit Reset Code (from your email)</label>
+                    <Input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      required
+                      maxLength={6}
+                      placeholder="123456"
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    />
+                  </div>
+                </>
+              )}
               <div className="space-y-1">
                 <label className="text-xs font-bold text-navy-900">{t('auth.newPassword')}</label>
                 <Input
@@ -1298,6 +1359,16 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 <CheckCircle2 className="h-4 w-4" />
                 {t('auth.updatePassBtn')}
               </Button>
+              {!resetToken && (
+                <button
+                  type="button"
+                  onClick={handleResendResetCode}
+                  disabled={loading}
+                  className="w-full text-center text-xs font-semibold text-medical-600 hover:text-medical-700"
+                >
+                  Didn&apos;t get the code? Send it again
+                </button>
+              )}
             </form>
           )}
         </CardContent>

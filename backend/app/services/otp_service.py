@@ -133,22 +133,40 @@ def get_otp_provider_status() -> Dict[str, Any]:
 
 
 def _build_otp_bodies(code: str, purpose: str) -> Tuple[str, str, str]:
-    subject = f"DermaScan AI — Your Verification Code: {code}"
+    is_reset = purpose == "reset"
+    subject = (
+        f"DermaScan AI — Password Reset Code: {code}"
+        if is_reset
+        else f"DermaScan AI — Your Verification Code: {code}"
+    )
+    purpose_label = "password reset" if is_reset else purpose
+    heading = "Password Reset Code" if is_reset else "Account Verification Code"
+    intro = (
+        "Enter this 6-digit code on the DermaScan AI reset screen to choose a new password:"
+        if is_reset
+        else f"Enter this 6-digit verification code to confirm your {purpose}:"
+    )
+    ignore_note = (
+        "If you did not request a password reset, you can safely ignore this email — your password will not change."
+        if is_reset
+        else "Never share it with anyone."
+    )
     text_body = (
-        f"Your DermaScan AI {purpose} verification code is: {code}\n\n"
+        f"Your DermaScan AI {purpose_label} code is: {code}\n\n"
         f"This code expires in {OTP_TTL_SECONDS // 60} minutes. "
         "Do not share this code with anyone.\n"
+        + ("If you did not request this, ignore this email.\n" if is_reset else "")
     )
     html_body = (
         f"""
         <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:460px;margin:auto;padding:28px;border:1px solid #27272a;border-radius:12px;background:#111216;color:#f4f4f5;">
           <p style="font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;margin:0 0 8px;">DermaScan AI</p>
-          <h2 style="color:#f4f4f5;font-size:20px;font-weight:600;margin:0 0 10px;">Account Verification Code</h2>
-          <p style="color:#a1a1aa;font-size:14px;line-height:1.5;margin:0 0 18px;">Enter this 6-digit verification code to confirm your {purpose}:</p>
+          <h2 style="color:#f4f4f5;font-size:20px;font-weight:600;margin:0 0 10px;">{heading}</h2>
+          <p style="color:#a1a1aa;font-size:14px;line-height:1.5;margin:0 0 18px;">{intro}</p>
           <div style="font-size:32px;font-weight:700;letter-spacing:10px;color:#ffffff;background:#181a1f;border:1px solid #2e3138;padding:16px;text-align:center;border-radius:8px;margin:0 0 18px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
             {code}
           </div>
-          <p style="color:#71717a;font-size:12px;margin:0;">This code expires in {OTP_TTL_SECONDS // 60} minutes. Never share it with anyone.</p>
+          <p style="color:#71717a;font-size:12px;margin:0;">This code expires in {OTP_TTL_SECONDS // 60} minutes. {ignore_note}</p>
         </div>
         """.strip()
     )
@@ -331,7 +349,7 @@ def issue_otp(
 ) -> Dict[str, Any]:
     ch, dest = normalize_destination(channel, destination)
     clean_purpose = (purpose or "login").strip().lower()
-    if clean_purpose not in {"login", "register", "verify"}:
+    if clean_purpose not in {"login", "register", "verify", "reset"}:
         clean_purpose = "login"
 
     now = datetime.now(timezone.utc)
@@ -415,17 +433,8 @@ def _generate_unique_username(db: Session, base: str) -> str:
     return candidate
 
 
-def verify_otp_and_resolve_user(
-    db: Session,
-    channel: str,
-    destination: str,
-    code: str,
-    purpose: str = "login",
-    current_user: Optional[User] = None,
-    username: Optional[str] = None,
-    password: Optional[str] = None,
-) -> Tuple[User, str, str]:
-    ch, dest = normalize_destination(channel, destination)
+def _consume_valid_challenge(db: Session, ch: str, dest: str, code: str) -> OtpChallenge:
+    """Validate the latest unused OTP challenge for `dest` and mark it single-use on success."""
     clean_code = re.sub(r"\D", "", (code or "").strip())
     if len(clean_code) != 6:
         raise OtpError("Please enter the 6-digit OTP code.", 400)
@@ -467,6 +476,39 @@ def verify_otp_and_resolve_user(
 
     challenge.used = 1
     db.flush()
+    return challenge
+
+
+def verify_reset_otp(db: Session, email: str, code: str) -> User:
+    """Verify a password-reset OTP for `email` and return the matching account (never creates users)."""
+    ch, dest = normalize_destination("email", email)
+    user = db.query(User).filter(User.email == dest).first()
+    if user is None:
+        raise OtpError("Invalid or expired reset code. Please request a new code.", 400)
+    challenge = _consume_valid_challenge(db, ch, dest, code)
+    if (challenge.purpose or "") != "reset":
+        db.rollback()
+        raise OtpError("Invalid or expired reset code. Please request a new code.", 400)
+    db.commit()
+    return user
+
+
+def verify_otp_and_resolve_user(
+    db: Session,
+    channel: str,
+    destination: str,
+    code: str,
+    purpose: str = "login",
+    current_user: Optional[User] = None,
+    username: Optional[str] = None,
+    password: Optional[str] = None,
+) -> Tuple[User, str, str]:
+    ch, dest = normalize_destination(channel, destination)
+    challenge = _consume_valid_challenge(db, ch, dest, code)
+    if (challenge.purpose or "") == "reset":
+        # Password-reset codes must never double as a sign-in / verification code.
+        db.rollback()
+        raise OtpError("No active OTP found. Please request a new OTP code.", 400)
 
     clean_purpose = (purpose or challenge.purpose or "login").strip().lower()
 

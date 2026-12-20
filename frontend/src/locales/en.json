@@ -196,7 +196,7 @@
   "dashboard": {
     "title": "Personalized Skin Health Dashboard",
     "subtitle": "Your skin analysis trends, recent reports, hybrid sync controls, and private account overview.",
-    "assistantBtn": "AI Skincare Assistant",
+    "assistantBtn": "Ask DermaScan Chitti",
     "quickAnalyzeBtn": "Quick Skin Analysis",
     "totalAnalyses": "Total Analyses",
     "completedToday": "{{count}} completed today",
@@ -483,11 +483,11 @@
     "excludedIntro": "DermaScan AI strictly refuses to claim support for skin conditions lacking sufficient verified training samples:"
   },
   "assistant": {
-    "title": "AI Skincare Education Assistant",
+    "title": "DermaScan Chitti",
     "subtitle": "Plain-language result explanations, dermatology terminology, general skincare habits, and guidance on when to see a dermatologist.",
     "badgeOffline": "AI Dermatology Assistant",
     "badgeOnline": "AI Education Assistant Active",
-    "welcome": "### Welcome to the DermaScan AI Skincare Education Assistant\n\nI can help explain your skin analysis results in plain language, clarify dermatology terminology, share general sun-protection and skincare education, and outline ABCDE warning signs for consulting a dermatologist.\n\n*Select a saved analysis on the left or ask any skincare education question below.*",
+    "welcome": "### Hi, I'm DermaScan Chitti — your skin-health companion\n\nI can help explain your skin analysis results in plain language, clarify dermatology terminology, share general sun-protection and skincare education, and outline ABCDE warning signs for consulting a dermatologist.\n\n*Select a saved analysis, attach a photo or document with the paperclip, or just ask me anything below.*",
     "refTitle": "Reference a Saved Analysis",
     "refDesc": "Optionally attach one of your stored analyses so the assistant can explain its category, confidence score, and heatmap focus.",
     "generalMode": "General Skincare Mode (No specific scan)",
@@ -495,7 +495,7 @@
     "topicsTitle": "Suggested Education Topics",
     "safetyTitle": "Safety Boundary",
     "safetyDesc": "This assistant provides general educational information only. It cannot diagnose skin diseases, prescribe medications, or replace an in-person dermatologist examination.",
-    "chatHeader": "DermaScan Skincare Assistant",
+    "chatHeader": "DermaScan Chitti",
     "chatSub": "Educational Guidance • Non-Diagnostic • Privacy Preserved",
     "preparing": "Preparing educational explanation...",
     "inputPlaceholder": "Ask about your scan result, ABCDE signs, heatmap, or general skincare...",
@@ -548,8 +548,8 @@
     "resetHeading": "Set a new password",
     "loginDesc": "Enter your username or email address and password.",
     "registerDesc": "Your password is securely encrypted and stored privately on your device.",
-    "forgotDesc": "Enter your registered email to generate a secure 15-minute reset token.",
-    "resetDesc": "Enter your reset token and choose a new password (min 6 characters).",
+    "forgotDesc": "Enter your registered email address to receive a 6-digit password reset OTP.",
+    "resetDesc": "Enter the 6-digit OTP sent to your email and choose a new password (min 6 characters).",
     "usernameOrEmail": "Username or Email",
     "username": "Username",
     "email": "Email Address",
@@ -559,10 +559,10 @@
     "newPassword": "New Password",
     "signInBtn": "Sign In",
     "createBtn": "Create Account",
-    "requestResetBtn": "Request Password Reset",
+    "requestResetBtn": "Send 6-Digit Reset OTP",
     "updatePassBtn": "Update Password",
-    "forgotLink": "Forgot password? Reset locally",
-    "haveTokenLink": "Already have a reset token? Enter it here"
+    "forgotLink": "Forgot password? Reset via Email OTP",
+    "haveTokenLink": "Already have a 6-digit reset code?"
   },
   "categories": {
     "mel": {

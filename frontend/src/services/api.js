@@ -346,11 +346,15 @@ export async function authForgotPassword(email) {
   return handleResponse(res);
 }
 
-export async function authResetPassword({ reset_token, new_password }) {
+export async function authResetPassword({ reset_token = '', email = '', code = '', new_password }) {
+  const body = { new_password };
+  if (reset_token) body.reset_token = reset_token;
+  if (email) body.email = email;
+  if (code) body.code = code;
   const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ reset_token, new_password }),
+    body: JSON.stringify(body),
   });
   return handleResponse(res);
 }
@@ -486,6 +490,55 @@ export async function chatWithAssistant({
       }),
     },
     48000
+  );
+  return handleResponse(res);
+}
+
+export async function chatWithAssistantFile({
+  file,
+  message = '',
+  analysis_id = null,
+  conversation_id = null,
+  language = 'en',
+  history = [],
+}) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('message', message || '');
+  if (analysis_id !== null && analysis_id !== undefined && analysis_id !== '') {
+    formData.append('analysis_id', String(analysis_id));
+  }
+  if (conversation_id !== null && conversation_id !== undefined && conversation_id !== '') {
+    formData.append('conversation_id', String(conversation_id));
+  }
+  formData.append('language', language || 'en');
+  formData.append('history', JSON.stringify(Array.isArray(history) ? history : []));
+
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/assistant/chat-with-file`,
+    {
+      method: 'POST',
+      headers: getHeaders(),
+      body: formData,
+    },
+    60000
+  );
+  return handleResponse(res);
+}
+
+export async function transcribeAssistantAudio(audioBlob, language = 'en', filename = 'voice.webm') {
+  const formData = new FormData();
+  formData.append('file', audioBlob, filename);
+  formData.append('language', language || 'en');
+
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/assistant/transcribe`,
+    {
+      method: 'POST',
+      headers: getHeaders(),
+      body: formData,
+    },
+    30000
   );
   return handleResponse(res);
 }

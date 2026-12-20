@@ -21,9 +21,14 @@ import {
   MicOff,
   Volume2,
   VolumeX,
+  Paperclip,
+  Loader2,
+  Upload,
 } from 'lucide-react';
 import {
   chatWithAssistant,
+  chatWithAssistantFile,
+  transcribeAssistantAudio,
   fetchAssistantPrompts,
   fetchAssistantConversations,
   fetchAssistantConversation,
@@ -61,6 +66,96 @@ interface Message {
   content: string;
   mode?: string;
   created_at?: string;
+  attachmentName?: string;
+  attachmentPreviewUrl?: string;
+  attachmentIsImage?: boolean;
+}
+
+const MAX_ATTACH_BYTES = 8 * 1024 * 1024;
+const ACCEPTED_FILE_TYPES = 'image/*,.pdf,.docx,.txt,.md,.csv,.json';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function cleanTextForSpeech(content: string): string {
+  return String(content || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`#>•]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitIntoSpeechChunks(text: string, maxLen = 175): string[] {
+  if (!text) return [];
+  if (text.length <= maxLen) return [text];
+  const sentences = text.split(/(?<=[.?!।\n])\s+/);
+  const chunks: string[] = [];
+  let buf = '';
+  for (const s of sentences) {
+    const piece = s.trim();
+    if (!piece) continue;
+    if ((buf ? `${buf} ${piece}` : piece).length <= maxLen) {
+      buf = buf ? `${buf} ${piece}` : piece;
+    } else {
+      if (buf) chunks.push(buf);
+      if (piece.length <= maxLen) {
+        buf = piece;
+      } else {
+        const words = piece.split(/\s+/);
+        let wBuf = '';
+        for (const w of words) {
+          if ((wBuf ? `${wBuf} ${w}` : w).length <= maxLen) {
+            wBuf = wBuf ? `${wBuf} ${w}` : w;
+          } else {
+            if (wBuf) chunks.push(wBuf);
+            wBuf = w.slice(0, maxLen);
+          }
+        }
+        buf = wBuf;
+      }
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
+function pickBestVoice(voices: SpeechSynthesisVoice[], bcp47: string): SpeechSynthesisVoice | null {
+  if (!voices || voices.length === 0) return null;
+  const target = (bcp47 || 'en-IN').toLowerCase();
+  const prefix = target.split('-')[0];
+  return (
+    voices.find((v) => v.lang.toLowerCase() === target) ||
+    voices.find((v) => v.lang.toLowerCase().startsWith(`${prefix}-`) || v.lang.toLowerCase() === prefix) ||
+    voices.find((v) => v.lang.toLowerCase() === 'en-in') ||
+    voices.find((v) => v.lang.toLowerCase().startsWith('en-')) ||
+    voices[0] ||
+    null
+  );
+}
+
+function pickRecorderMime(): { mimeType: string; ext: string } {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return { mimeType: '', ext: 'webm' };
+  }
+  const candidates = [
+    { mimeType: 'audio/webm;codecs=opus', ext: 'webm' },
+    { mimeType: 'audio/webm', ext: 'webm' },
+    { mimeType: 'audio/mp4', ext: 'mp4' },
+    { mimeType: 'audio/ogg;codecs=opus', ext: 'ogg' },
+    { mimeType: 'audio/ogg', ext: 'ogg' },
+  ];
+  for (const c of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(c.mimeType)) return c;
+    } catch {
+      // keep trying
+    }
+  }
+  return { mimeType: '', ext: 'webm' };
 }
 
 interface SavedConversation {
@@ -179,15 +274,79 @@ export default function AssistantPage() {
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesBoxRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
-  const [listening, setListening] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const speechSessionRef = useRef(0);
+  const previewUrlsRef = useRef<string[]>([]);
+
+  const [recordingMode, setRecordingMode] = useState<'idle' | 'native' | 'recorder' | 'transcribing'>('idle');
+  const [voiceStatus, setVoiceStatus] = useState<string>('');
+  const [voiceError, setVoiceError] = useState<string>('');
   const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
+  const [attachedFile, setAttachedFile] = useState<File | null>(null);
+  const [attachedPreviewUrl, setAttachedPreviewUrl] = useState<string | null>(null);
+  const [attachError, setAttachError] = useState<string>('');
+  const [isDragging, setIsDragging] = useState(false);
+
+  const listening = recordingMode === 'native' || recordingMode === 'recorder';
 
   const speechRecAvailable =
     typeof window !== 'undefined' &&
     Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  const mediaRecorderAvailable =
+    typeof window !== 'undefined' &&
+    Boolean(
+      typeof navigator !== 'undefined' &&
+        navigator.mediaDevices &&
+        typeof navigator.mediaDevices.getUserMedia === 'function' &&
+        typeof MediaRecorder !== 'undefined'
+    );
+  const voiceInputAvailable = speechRecAvailable || mediaRecorderAvailable;
   const speechSynthAvailable =
     typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined';
+
+  const stopMediaStream = () => {
+    if (recordTimerRef.current !== null) {
+      window.clearTimeout(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      mediaStreamRef.current = null;
+    }
+  };
+
+  const stopSpeaking = () => {
+    speechSessionRef.current += 1;
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      // ignore
+    }
+    setSpeakingIdx(null);
+  };
+
+  // Load and cache browser TTS voices (Chrome populates them asynchronously)
+  useEffect(() => {
+    if (!speechSynthAvailable) return undefined;
+    const loadVoices = () => {
+      try {
+        voicesRef.current = window.speechSynthesis.getVoices() || [];
+      } catch {
+        voicesRef.current = [];
+      }
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices);
+    };
+  }, [speechSynthAvailable]);
 
   useEffect(() => {
     return () => {
@@ -197,67 +356,359 @@ export default function AssistantPage() {
         // ignore
       }
       try {
-        window.speechSynthesis?.cancel();
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
       } catch {
         // ignore
       }
+      stopMediaStream();
+      stopSpeaking();
+      previewUrlsRef.current.forEach((u) => {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {
+          // ignore
+        }
+      });
     };
   }, []);
 
+  const clearAttachment = () => {
+    if (attachedPreviewUrl) {
+      try {
+        URL.revokeObjectURL(attachedPreviewUrl);
+      } catch {
+        // ignore
+      }
+      previewUrlsRef.current = previewUrlsRef.current.filter((u) => u !== attachedPreviewUrl);
+    }
+    setAttachedFile(null);
+    setAttachedPreviewUrl(null);
+    setAttachError('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleSelectFile = (file: File | null | undefined) => {
+    if (!file) return;
+    setAttachError('');
+    if (file.size === 0) {
+      setAttachError('That file is empty. Please choose another file.');
+      return;
+    }
+    if (file.size > MAX_ATTACH_BYTES) {
+      setAttachError('File is larger than 8 MB. Please attach a smaller photo or document.');
+      return;
+    }
+    const lowerName = (file.name || '').toLowerCase();
+    const isImage =
+      file.type.startsWith('image/') ||
+      /\.(jpe?g|png|webp|heic|heif)$/i.test(lowerName);
+    const isDoc =
+      file.type === 'application/pdf' ||
+      file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      file.type.startsWith('text/') ||
+      file.type === 'application/json' ||
+      /\.(pdf|docx|txt|md|csv|json|log|rtf|xml|html?)$/i.test(lowerName);
+
+    if (!isImage && !isDoc) {
+      setAttachError(
+        'Unsupported file type. Attach a photo (JPG, PNG, WEBP), PDF, Word (.docx), or text file.'
+      );
+      return;
+    }
+
+    if (attachedPreviewUrl) {
+      try {
+        URL.revokeObjectURL(attachedPreviewUrl);
+      } catch {
+        // ignore
+      }
+    }
+    setAttachedFile(file);
+    if (isImage) {
+      const objUrl = URL.createObjectURL(file);
+      previewUrlsRef.current.push(objUrl);
+      setAttachedPreviewUrl(objUrl);
+    } else {
+      setAttachedPreviewUrl(null);
+    }
+  };
+
+  const startMediaRecorderVoice = async () => {
+    if (!mediaRecorderAvailable) {
+      setVoiceError('Voice input is not supported in this browser. Please type your question.');
+      setRecordingMode('idle');
+      return;
+    }
+    setVoiceError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      const { mimeType, ext } = pickRecorderMime();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      recordChunksRef.current = [];
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev: BlobEvent) => {
+        if (ev.data && ev.data.size > 0) {
+          recordChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stopMediaStream();
+        const blobType = recorder.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(recordChunksRef.current, { type: blobType });
+        recordChunksRef.current = [];
+        if (blob.size < 400) {
+          setRecordingMode('idle');
+          setVoiceStatus('');
+          setVoiceError('Recording was too short. Tap the mic, speak clearly, then tap again.');
+          return;
+        }
+        setRecordingMode('transcribing');
+        setVoiceStatus('Transcribing voice…');
+        try {
+          const res = await transcribeAssistantAudio(
+            blob,
+            i18n.language || 'en',
+            `voice.${ext}`
+          );
+          const transcript = String(res?.transcript || '').trim();
+          if (transcript) {
+            setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+            setVoiceStatus('');
+          } else {
+            setVoiceStatus('');
+            setVoiceError("Didn't catch any clear speech — try speaking a little closer to the mic.");
+          }
+        } catch (err: any) {
+          setVoiceStatus('');
+          setVoiceError(err?.message || 'Voice transcription failed. Please try again or type.');
+        } finally {
+          setRecordingMode('idle');
+        }
+      };
+
+      recorder.start();
+      setRecordingMode('recorder');
+      setVoiceStatus('Recording audio… tap mic again to finish (max 30s)');
+      recordTimerRef.current = window.setTimeout(() => {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+          mediaRecorderRef.current.stop();
+        }
+      }, 30000);
+    } catch (err: any) {
+      stopMediaStream();
+      setRecordingMode('idle');
+      setVoiceStatus('');
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        setVoiceError('Microphone access was blocked. Allow mic permission in your browser settings and try again.');
+      } else {
+        setVoiceError('Could not access your microphone. Check that a mic is connected and not used by another app.');
+      }
+    }
+  };
+
   const toggleVoiceInput = () => {
-    if (!speechRecAvailable) return;
-    if (listening) {
+    if (recordingMode === 'transcribing') return;
+    setVoiceError('');
+    stopSpeaking();
+
+    if (recordingMode === 'native') {
       try {
         recognitionRef.current?.stop();
       } catch {
         // ignore
       }
-      setListening(false);
+      setRecordingMode('idle');
+      setVoiceStatus('');
       return;
     }
+    if (recordingMode === 'recorder') {
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+          mediaRecorderRef.current.stop();
+        } else {
+          stopMediaStream();
+          setRecordingMode('idle');
+          setVoiceStatus('');
+        }
+      } catch {
+        stopMediaStream();
+        setRecordingMode('idle');
+        setVoiceStatus('');
+      }
+      return;
+    }
+
+    if (!speechRecAvailable) {
+      void startMediaRecorderVoice();
+      return;
+    }
+
     const Rec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!Rec) return;
+    if (!Rec) {
+      void startMediaRecorderVoice();
+      return;
+    }
+    const baseInput = input.trim();
     const rec = new Rec();
     rec.lang = LANG_TO_BCP47[i18n.language] || 'en-IN';
-    rec.interimResults = false;
+    rec.interimResults = true;
+    rec.continuous = false;
     rec.maxAlternatives = 1;
+
+    let fellBack = false;
+    let finalText = '';
+
     rec.onresult = (event: any) => {
-      const transcript = event?.results?.[0]?.[0]?.transcript || '';
-      if (transcript) {
-        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      let finals = '';
+      let interim = '';
+      for (let i = 0; i < (event?.results?.length || 0); i += 1) {
+        const res = event.results[i];
+        const txt = String(res?.[0]?.transcript || '').trim();
+        if (!txt) continue;
+        if (res.isFinal) {
+          finals = finals ? `${finals} ${txt}` : txt;
+        } else {
+          interim = interim ? `${interim} ${txt}` : txt;
+        }
+      }
+      if (finals) {
+        finalText = finals;
+        setInput(baseInput ? `${baseInput} ${finals}` : finals);
+      }
+      if (interim) {
+        setVoiceStatus(`Heard: "${interim}"`);
       }
     };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
+
+    rec.onerror = (event: any) => {
+      const code = String(event?.error || '');
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        setVoiceError('Microphone access was blocked. Allow mic permission in your browser settings and try again.');
+      } else if (code === 'no-speech') {
+        setVoiceError("Didn't catch that — try speaking closer to the mic.");
+      } else if (
+        (code === 'network' || code === 'language-not-supported' || code === 'audio-capture') &&
+        mediaRecorderAvailable
+      ) {
+        fellBack = true;
+        try {
+          rec.abort();
+        } catch {
+          // ignore
+        }
+        setVoiceStatus('Switching to universal voice recorder…');
+        void startMediaRecorderVoice();
+        return;
+      } else if (code !== 'aborted') {
+        setVoiceError('Voice recognition had a hiccup. Please try again or type your question.');
+      }
+      setRecordingMode('idle');
+      setVoiceStatus('');
+    };
+
+    rec.onend = () => {
+      if (fellBack) return;
+      setRecordingMode('idle');
+      setVoiceStatus('');
+      if (finalText) {
+        setInput(baseInput ? `${baseInput} ${finalText}` : finalText);
+      }
+    };
+
     recognitionRef.current = rec;
     try {
+      setVoiceStatus(`Listening (${LANG_TO_BCP47[i18n.language] || 'en-IN'})… speak now`);
       rec.start();
-      setListening(true);
+      setRecordingMode('native');
     } catch {
-      setListening(false);
+      if (mediaRecorderAvailable) {
+        void startMediaRecorderVoice();
+      } else {
+        setRecordingMode('idle');
+        setVoiceStatus('');
+        setVoiceError('Could not start voice input. Please try again or type your question.');
+      }
     }
   };
 
   const toggleSpeakMessage = (idx: number, content: string) => {
-    if (!speechSynthAvailable) return;
-    if (speakingIdx === idx) {
-      window.speechSynthesis.cancel();
-      setSpeakingIdx(null);
+    if (!speechSynthAvailable) {
+      setVoiceError('Read-aloud is not supported in this browser.');
       return;
     }
-    window.speechSynthesis.cancel();
-    const cleanText = String(content || '')
-      .replace(/```[\s\S]*?```/g, '')
-      .replace(/[*_`#>]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
+    setVoiceError('');
+    if (speakingIdx === idx) {
+      stopSpeaking();
+      return;
+    }
+    stopSpeaking();
+    const cleanText = cleanTextForSpeech(content);
     if (!cleanText) return;
-    const utter = new SpeechSynthesisUtterance(cleanText);
-    utter.lang = LANG_TO_BCP47[i18n.language] || 'en-IN';
-    utter.onend = () => setSpeakingIdx(null);
-    utter.onerror = () => setSpeakingIdx(null);
+
+    const chunks = splitIntoSpeechChunks(cleanText, 175);
+    if (chunks.length === 0) return;
+
+    const sessionId = speechSessionRef.current;
+    const bcp47 = LANG_TO_BCP47[i18n.language] || 'en-IN';
+    let voices = voicesRef.current;
+    if (!voices || voices.length === 0) {
+      try {
+        voices = window.speechSynthesis.getVoices() || [];
+        voicesRef.current = voices;
+      } catch {
+        voices = [];
+      }
+    }
+    const chosenVoice = pickBestVoice(voices, bcp47);
+
+    try {
+      window.speechSynthesis.resume?.();
+    } catch {
+      // ignore
+    }
+
     setSpeakingIdx(idx);
-    window.speechSynthesis.speak(utter);
+
+    const speakChunk = (chunkIdx: number) => {
+      if (sessionId !== speechSessionRef.current) return;
+      if (chunkIdx >= chunks.length) {
+        setSpeakingIdx(null);
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(chunks[chunkIdx]);
+      utter.lang = chosenVoice?.lang || bcp47;
+      if (chosenVoice) utter.voice = chosenVoice;
+      utter.rate = 0.98;
+      utter.pitch = 1.0;
+      utter.onend = () => speakChunk(chunkIdx + 1);
+      utter.onerror = (ev: any) => {
+        if (sessionId !== speechSessionRef.current) return;
+        const errCode = String(ev?.error || '');
+        if (errCode === 'canceled' || errCode === 'interrupted') {
+          setSpeakingIdx(null);
+          return;
+        }
+        setSpeakingIdx(null);
+        setVoiceError(
+          `Could not play audio in ${bcp47}. Your device may need that language voice pack installed.`
+        );
+      };
+      try {
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setSpeakingIdx(null);
+        setVoiceError('Audio playback could not start. Check your device volume and browser settings.');
+      }
+    };
+
+    speakChunk(0);
   };
 
   const loadConversations = async (autoRestoreLast = false) => {
@@ -427,28 +878,54 @@ export default function AssistantPage() {
 
   const sendMessage = async (text: string) => {
     const clean = text.trim();
-    if (!clean || sending) return;
+    const fileToSend = attachedFile;
+    const previewToKeep = attachedPreviewUrl;
+    if ((!clean && !fileToSend) || sending) return;
 
-    const nextMessages: Message[] = [...messages, { role: 'user', content: clean }];
+    const displayContent = clean || (fileToSend ? `Analyze attached file: ${fileToSend.name}` : '');
+    const userMsgObj: Message = {
+      role: 'user',
+      content: displayContent,
+      attachmentName: fileToSend?.name,
+      attachmentPreviewUrl: previewToKeep || undefined,
+      attachmentIsImage: Boolean(previewToKeep),
+    };
+    const nextMessages: Message[] = [...messages, userMsgObj];
     setMessages(nextMessages);
     setInput('');
+    setAttachError('');
+    setVoiceStatus('');
+    // Clear composer attachment state without revoking previewToKeep (still shown in chat bubble)
+    setAttachedFile(null);
+    setAttachedPreviewUrl(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setSending(true);
 
     try {
-      const res = await chatWithAssistant({
-        message: clean,
-        analysis_id: selectedAnalysisId ? Number(selectedAnalysisId) : null,
-        conversation_id: activeConversationId,
-        language: i18n.language || 'en',
-        history: nextMessages.slice(-10).map((m) => ({ role: m.role, content: m.content })),
-      });
+      const historyPayload = nextMessages.slice(-10).map((m) => ({ role: m.role, content: m.content }));
+      const res = fileToSend
+        ? await chatWithAssistantFile({
+            file: fileToSend,
+            message: clean,
+            analysis_id: selectedAnalysisId ? Number(selectedAnalysisId) : null,
+            conversation_id: activeConversationId,
+            language: i18n.language || 'en',
+            history: historyPayload,
+          })
+        : await chatWithAssistant({
+            message: clean,
+            analysis_id: selectedAnalysisId ? Number(selectedAnalysisId) : null,
+            conversation_id: activeConversationId,
+            language: i18n.language || 'en',
+            history: historyPayload,
+          });
       setEngineMode(res.mode || 'offline_clinical_engine');
       if (Array.isArray(res.suggested_prompts) && res.suggested_prompts.length > 0) {
         setPrompts(res.suggested_prompts);
       }
       if (res.conversation_id) {
         setActiveConversationId(res.conversation_id);
-        setActiveConversationTitle(res.conversation_title || clean);
+        setActiveConversationTitle(res.conversation_title || displayContent);
         sessionStorage.setItem('dermascan_active_conv_id', String(res.conversation_id));
       }
       setMessages((prev) => [
@@ -466,7 +943,7 @@ export default function AssistantPage() {
         ...prev,
         {
           role: 'assistant',
-          content: `Unable to reach the assistant right now: ${String(err?.message || 'Unknown error').replace(/\.+$/, '')}.`,
+          content: `Unable to reach DermaScan Chitti right now: ${String(err?.message || 'Unknown error').replace(/\.+$/, '')}.`,
         },
       ]);
     } finally {
@@ -486,7 +963,7 @@ export default function AssistantPage() {
           {engineMode === 'llm_api'
             ? t('assistant.badgeOnline')
             : engineMode === 'local_personal_llm'
-              ? 'DermaScan Personal AI Assistant'
+              ? 'DermaScan Chitti'
               : t('assistant.badgeOffline')}
         </Badge>
       </div>
@@ -765,7 +1242,31 @@ export default function AssistantPage() {
           </div>
         </div>
 
-        <Card className="lg:col-span-8 min-w-0 flex flex-col h-[520px] sm:h-[580px] overflow-hidden">
+        <Card
+          className={`relative lg:col-span-8 min-w-0 flex flex-col h-[560px] sm:h-[620px] overflow-hidden ${
+            isDragging ? 'ring-2 ring-medical-500 border-medical-500' : ''
+          }`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isDragging) setIsDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setIsDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            const dropped = e.dataTransfer?.files?.[0];
+            if (dropped) handleSelectFile(dropped);
+          }}
+        >
+          {isDragging && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-navy-950/75 text-white backdrop-blur-sm">
+              <Upload className="h-8 w-8 text-cyan-300" />
+              <p className="text-sm font-extrabold">Drop photo, PDF, Word, or text file for DermaScan Chitti</p>
+              <p className="text-xs text-cyan-100">Read in memory only — never stored</p>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-navy-900 px-4 sm:px-5 py-3 text-white">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-medical-500/25 text-medical-300">
@@ -773,7 +1274,10 @@ export default function AssistantPage() {
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-bold leading-snug break-words">
-                  {activeConversationTitle || t('assistant.chatHeader')}
+                  DermaScan Chitti
+                  {activeConversationTitle ? (
+                    <span className="font-medium text-medical-200"> · {activeConversationTitle}</span>
+                  ) : null}
                 </p>
                 <p className="text-[11px] text-medical-200 leading-snug">{t('assistant.chatSub')}</p>
               </div>
@@ -812,7 +1316,24 @@ export default function AssistantPage() {
                   }`}
                 >
                   {msg.role === 'user' ? (
-                    <p className="text-xs sm:text-sm leading-relaxed break-words">{msg.content}</p>
+                    <div className="space-y-2">
+                      {msg.attachmentPreviewUrl && msg.attachmentIsImage && (
+                        <img
+                          src={msg.attachmentPreviewUrl}
+                          alt={msg.attachmentName || 'Attached photo'}
+                          className="max-h-40 w-auto rounded-xl border border-white/25 object-cover"
+                        />
+                      )}
+                      {msg.attachmentName && !msg.attachmentIsImage && (
+                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2 py-1 text-[11px] font-semibold">
+                          <Paperclip className="h-3 w-3 shrink-0" />
+                          <span className="truncate max-w-[200px]">{msg.attachmentName}</span>
+                        </div>
+                      )}
+                      <p className="text-xs sm:text-sm leading-relaxed break-words whitespace-pre-wrap">
+                        {msg.content}
+                      </p>
+                    </div>
                   ) : (
                     <div className="space-y-1.5 break-words">
                       <div>{renderFormattedText(msg.content)}</div>
@@ -872,6 +1393,69 @@ export default function AssistantPage() {
             </div>
           )}
 
+          {(attachError || voiceError || voiceStatus) && (
+            <div className="border-t border-slate-200 bg-slate-50/90 px-3.5 py-2 space-y-1 text-xs">
+              {voiceStatus && (
+                <p className="font-semibold text-medical-700 flex items-center gap-1.5">
+                  {recordingMode === 'transcribing' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Mic className="h-3.5 w-3.5 animate-pulse shrink-0" />
+                  )}
+                  <span className="truncate">{voiceStatus}</span>
+                </p>
+              )}
+              {(attachError || voiceError) && (
+                <div className="flex items-start justify-between gap-2 text-red-700">
+                  <span className="leading-snug">{attachError || voiceError}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttachError('');
+                      setVoiceError('');
+                    }}
+                    className="shrink-0 p-0.5 text-red-500 hover:text-red-800"
+                    aria-label="Dismiss notice"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {attachedFile && (
+            <div className="border-t border-slate-200 bg-medical-50/60 px-3.5 py-2 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {attachedPreviewUrl ? (
+                  <img
+                    src={attachedPreviewUrl}
+                    alt={attachedFile.name}
+                    className="h-10 w-10 shrink-0 rounded-lg border border-slate-200 object-cover"
+                  />
+                ) : (
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-medical-200 bg-white text-medical-700">
+                    <FileText className="h-5 w-5" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-navy-900 truncate">{attachedFile.name}</p>
+                  <p className="text-[10.5px] text-slate-600">
+                    {formatBytes(attachedFile.size)} • In-memory only (not stored)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={clearAttachment}
+                aria-label="Remove attached file"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-red-600 shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -879,33 +1463,87 @@ export default function AssistantPage() {
             }}
             className="flex items-center gap-2 border-t border-slate-200 bg-white p-3.5"
           >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={ACCEPTED_FILE_TYPES}
+              className="hidden"
+              onChange={(e) => handleSelectFile(e.target.files?.[0])}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={sending}
+              aria-label="Attach photo or document"
+              title="Attach photo, PDF, Word (.docx), or text file (max 8 MB)"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:border-medical-400 hover:text-medical-700 transition-colors disabled:opacity-50"
+            >
+              <Paperclip className="h-4 w-4" />
+            </button>
             <Input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={listening ? 'Listening… speak now' : t('assistant.inputPlaceholder')}
+              onPaste={(e) => {
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                for (let i = 0; i < items.length; i += 1) {
+                  if (items[i].type.startsWith('image/')) {
+                    const pasted = items[i].getAsFile();
+                    if (pasted) {
+                      handleSelectFile(pasted);
+                      break;
+                    }
+                  }
+                }
+              }}
+              placeholder={
+                listening
+                  ? 'Listening… speak now'
+                  : attachedFile
+                    ? `Ask DermaScan Chitti about ${attachedFile.name}...`
+                    : t('assistant.inputPlaceholder')
+              }
               disabled={sending}
-              className="flex-1 text-xs sm:text-sm"
+              className="flex-1 text-xs sm:text-sm min-w-0"
             />
-            {speechRecAvailable && (
+            {voiceInputAvailable && (
               <button
                 type="button"
                 onClick={toggleVoiceInput}
-                disabled={sending}
+                disabled={sending || recordingMode === 'transcribing'}
                 aria-label={listening ? 'Stop voice input' : 'Speak question'}
-                title={listening ? 'Stop listening' : `Speak in ${i18n.language?.toUpperCase() || 'EN'}`}
+                title={
+                  recordingMode === 'transcribing'
+                    ? 'Transcribing audio…'
+                    : listening
+                      ? 'Stop listening'
+                      : `Speak in ${i18n.language?.toUpperCase() || 'EN'}`
+                }
                 className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors ${
                   listening
                     ? 'border-red-400 bg-red-50 text-red-700 animate-pulse'
-                    : 'border-slate-300 bg-white text-slate-700 hover:border-medical-400 hover:text-medical-700'
+                    : recordingMode === 'transcribing'
+                      ? 'border-medical-300 bg-medical-50 text-medical-700'
+                      : 'border-slate-300 bg-white text-slate-700 hover:border-medical-400 hover:text-medical-700'
                 }`}
               >
-                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                {recordingMode === 'transcribing' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : listening ? (
+                  <MicOff className="h-4 w-4" />
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
               </button>
             )}
-            <Button type="submit" disabled={sending || !input.trim()} className="shrink-0">
+            <Button
+              type="submit"
+              disabled={sending || (!input.trim() && !attachedFile)}
+              className="shrink-0"
+            >
               <Send className="h-4 w-4 rtl:-scale-x-100" />
-              {t('assistant.sendBtn')}
+              <span className="hidden sm:inline">{t('assistant.sendBtn')}</span>
             </Button>
           </form>
         </Card>

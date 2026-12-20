@@ -44,6 +44,7 @@ from app.services.otp_service import (
     get_otp_provider_status,
     issue_otp,
     verify_otp_and_resolve_user,
+    verify_reset_otp,
 )
 
 router = APIRouter(tags=["Authentication & Local Users"])
@@ -60,7 +61,9 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    reset_token: str = Field(..., min_length=8, max_length=256)
+    email: str = Field(default="", max_length=120)
+    code: str = Field(default="", max_length=12)
+    reset_token: str = Field(default="", max_length=256)  # local-development fallback only
     new_password: str = Field(..., min_length=6, max_length=128)
 
 
@@ -185,44 +188,100 @@ def auth_me(
     return resolve_user(db, user_id=x_user_id, authorization=authorization)
 
 
+_RESET_GENERIC_MESSAGE = (
+    "If an account exists for that email, a 6-digit password reset code has been sent to it. "
+    "Check your inbox (and spam folder) — the code is valid for 5 minutes."
+)
+
+
 @router.post("/api/auth/forgot-password")
 def auth_forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    """
+    Start a password reset by e-mailing a 6-digit OTP to the registered address.
+    The response never reveals whether the e-mail is registered, and no secret is ever
+    returned over HTTP in production.
+    """
     email = payload.email.strip().lower()
+    if not _EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
     is_prod = os.getenv("APP_ENV", settings.APP_ENV).strip().lower() in {"production", "prod"}
-    if is_prod:
+    email_ready = bool(get_otp_provider_status().get("email_smtp_configured"))
+    user = db.query(User).filter(User.email == email).first()
+
+    if email_ready:
+        if user is None:
+            return {
+                "status": "otp_sent",
+                "message": _RESET_GENERIC_MESSAGE,
+                "delivery": "email_otp",
+                "expires_in_seconds": 300,
+                "cooldown_seconds": 20,
+                "offline_reset_token": None,
+            }
+        try:
+            res = issue_otp(db=db, channel="email", destination=email, purpose="reset", user_id=user.id)
+        except OtpError as exc:
+            if exc.status_code == 429:
+                raise HTTPException(status_code=429, detail=exc.message)
+            raise HTTPException(status_code=exc.status_code, detail=exc.message)
         return {
-            "status": "requested",
-            "message": (
-                "If an account with that email exists, please sign in using Email OTP "
-                "verification or contact support to reset your password."
-            ),
+            "status": "otp_sent",
+            "message": _RESET_GENERIC_MESSAGE,
+            "delivery": "email_otp",
+            "expires_in_seconds": res.get("expires_in_seconds", 300),
+            "cooldown_seconds": res.get("cooldown_seconds", 20),
             "offline_reset_token": None,
         }
 
-    user = db.query(User).filter(User.email == email).first()
-    if not user:
-        # Do not leak account existence in standard message while keeping local UX clear
+    if is_prod:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Password-reset email delivery is not configured on this server yet. "
+                "Please contact support to reset your password."
+            ),
+        )
+
+    # Local development without any mail provider: keep the on-screen 15-minute token flow.
+    if user is None:
         return {
             "status": "requested",
             "message": "If an account with that email exists locally, a password reset token has been prepared.",
+            "delivery": "local_token",
             "offline_reset_token": None,
         }
     token = create_password_reset_token(user)
     return {
         "status": "token_issued",
         "message": (
-            "Local offline password reset token generated (valid for 15 minutes). "
-            "Use this token below to set a new password without requiring an external email server."
+            "Local development reset token generated (valid for 15 minutes) because no email provider "
+            "is configured. Use the token below to set a new password."
         ),
+        "delivery": "local_token",
         "offline_reset_token": token,
     }
 
 
 @router.post("/api/auth/reset-password")
 def auth_reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
-    user = consume_password_reset_token(db, payload.reset_token.strip(), payload.new_password)
-    if user is None:
-        raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
+    user: Optional[User] = None
+    if payload.email.strip() and payload.code.strip():
+        try:
+            user = verify_reset_otp(db, payload.email, payload.code)
+        except OtpError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        user.password_hash = hash_password(payload.new_password)
+        db.commit()
+        db.refresh(user)
+    elif payload.reset_token.strip():
+        user = consume_password_reset_token(db, payload.reset_token.strip(), payload.new_password)
+        if user is None:
+            raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Enter the email address and the 6-digit reset code that was sent to it.",
+        )
     return {
         "status": "password_updated",
         "username": user.username,

@@ -32,6 +32,7 @@ from app.config import ENV_PATH, settings
 
 logger = logging.getLogger(__name__)
 from app.models.tables import AnalysisRecord, BotKnowledgeItem
+from app.services.attachment_service import ChatAttachment
 from ml.categories import CATEGORY_INFO as DERM_CATEGORY_INFO
 from ml.clinical_categories import CLINICAL_CATEGORY_INFO
 from ml.condition_diagnosis_profiles import (
@@ -391,17 +392,37 @@ def _extract_gemini_text_and_reason(data: Dict[str, Any]) -> Tuple[str, str]:
     return ("".join(chunks).strip(), finish_reason)
 
 
+def _attachment_prompt_note(att: ChatAttachment) -> str:
+    base = (
+        f"The user attached a file named '{att.name}' ({att.kind}) to this message. "
+        "Base your answer on the actual contents of that file and answer the user's question about it directly. "
+        "Quote or summarize only what is really in the file; never invent content that is not there. "
+        "If part of the file is unreadable or unclear, say so plainly instead of guessing. "
+    )
+    if att.kind == "image":
+        base += (
+            "If the photo shows skin, hair, or nails, describe only what is visibly there in simple words, give general "
+            "educational information and sensible next steps, and be clear that a photo cannot confirm a diagnosis and a "
+            "dermatologist should check anything worrying. Do not frighten the user; if the skin looks unremarkable say so. "
+            "If it is not a skin photo, just answer the question about what the image shows."
+        )
+    return base
+
+
 def _call_optional_cloud_llm(
     message: str,
     context_str: str,
     custom_memories: List[str],
     history: List[Dict[str, str]],
     language: str = "en",
+    attachment: Optional[ChatAttachment] = None,
 ) -> Optional[str]:
     """Call online Gemini / OpenAI-compatible LLM via HTTPS when LLM_API_KEY is configured."""
     api_key = _read_llm_api_key()
     if not api_key:
         return None
+
+    import base64
 
     import httpx
 
@@ -418,11 +439,22 @@ def _call_optional_cloud_llm(
         f"Respond naturally and directly to the user's exact input in {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script). "
         "Never give generic canned boilerplate; tailor your answer specifically to what the user asked and any referenced scan context.",
     ]
+    if attachment is not None:
+        sys_parts.append(_attachment_prompt_note(attachment))
     if custom_memories:
         sys_parts.append("Personal user-taught memories:\n" + "\n".join(f"- {m}" for m in custom_memories))
     if context_str:
         sys_parts.append("Referenced DermaScan AI scan & dermatology context:\n" + context_str)
     full_system = "\n\n".join(sys_parts)
+
+    # Text documents are simply placed in front of the question; images/PDFs are sent as inline data.
+    user_text = message
+    if attachment is not None and attachment.kind == "text":
+        note = " (only the first part of the file is shown)" if attachment.truncated else ""
+        user_text = (
+            f"[Attached document: {attachment.name}{note}]\n"
+            f"-----\n{attachment.text}\n-----\n\nUser question: {message}"
+        )
 
     try:
         if settings.LLM_API_BASE_URL:
@@ -435,7 +467,19 @@ def _call_optional_cloud_llm(
             while trimmed_hist and sum(len(x["content"]) for x in trimmed_hist) > 12000:
                 trimmed_hist.pop(0)
             msgs.extend(trimmed_hist)
-            msgs.append({"role": "user", "content": message})
+            if attachment is not None and attachment.kind == "image" and attachment.data:
+                b64 = base64.b64encode(attachment.data).decode("ascii")
+                msgs.append(
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": user_text},
+                            {"type": "image_url", "image_url": {"url": f"data:{attachment.mime};base64,{b64}"}},
+                        ],
+                    }
+                )
+            else:
+                msgs.append({"role": "user", "content": user_text})
             resp = httpx.post(
                 url,
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
@@ -463,8 +507,28 @@ def _call_optional_cloud_llm(
             recent_turns.pop(0)
 
         contents = list(recent_turns)
-        if not contents or contents[-1]["parts"][0]["text"] != message.strip():
-            contents.append({"role": "user", "parts": [{"text": message}]})
+        if attachment is not None and attachment.kind in {"image", "pdf"} and attachment.data:
+            # Drop a trailing duplicate of this very question, then send it together with the file.
+            if contents and contents[-1]["role"] == "user" and contents[-1]["parts"][0]["text"] == message.strip():
+                contents.pop()
+            contents.append(
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "inline_data": {
+                                "mime_type": attachment.mime,
+                                "data": base64.b64encode(attachment.data).decode("ascii"),
+                            }
+                        },
+                        {"text": user_text},
+                    ],
+                }
+            )
+        else:
+            if contents and contents[-1]["role"] == "user" and contents[-1]["parts"][0]["text"] == message.strip():
+                contents.pop()
+            contents.append({"role": "user", "parts": [{"text": user_text}]})
 
         base_gen_cfg: Dict[str, Any] = {
             "temperature": 0.5,
@@ -477,7 +541,8 @@ def _call_optional_cloud_llm(
             "generationConfig": base_gen_cfg,
         }
         models_to_try = _order_gemini_models(settings.LLM_MODEL_NAME)
-        deadline = time.monotonic() + 38.0
+        total_budget = 44.0 if attachment is not None else 38.0
+        deadline = time.monotonic() + total_budget
 
         with httpx.Client(
             limits=httpx.Limits(max_connections=8, max_keepalive_connections=4)
@@ -488,7 +553,7 @@ def _call_optional_cloud_llm(
                     break
 
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-                read_limit = 15.0 if "lite" in model else 18.0
+                read_limit = (15.0 if "lite" in model else 18.0) + (8.0 if attachment is not None else 0.0)
                 req_timeout = httpx.Timeout(min(read_limit, remaining), connect=min(4.0, remaining))
                 active_payload = payload
 
@@ -578,6 +643,97 @@ def _call_optional_cloud_llm(
     except Exception as exc:
         logger.warning("Cloud LLM call failed: %s", exc)
         return None
+
+
+def transcribe_audio_with_gemini(audio_bytes: bytes, mime_type: str, language: str = "en") -> str:
+    """
+    Transcribe short user voice recordings verbatim in memory using Gemini Flash models.
+    Zero disk storage, zero extra dependencies. Raises ValueError with a user-friendly
+    message if the transcription service is unconfigured or temporarily unreachable.
+    """
+    api_key = _read_llm_api_key()
+    if not api_key:
+        raise ValueError("Voice transcription service is not configured on this server yet.")
+    if not audio_bytes:
+        raise ValueError("The recorded audio was empty. Please try speaking again.")
+
+    import base64
+
+    import httpx
+
+    lang_code = normalize_lang(language)
+    lang_meta = SUPPORTED_LANGUAGE_META[lang_code]
+    b64_audio = base64.b64encode(audio_bytes).decode("ascii")
+    prompt_text = (
+        f"Transcribe the user's spoken audio verbatim in its spoken language "
+        f"(likely {lang_meta['name']} / {lang_meta['native']} or English). "
+        "Return ONLY the spoken transcript text with proper punctuation, no quotes or commentary. "
+        "If the audio is silent or unintelligible, return an empty string."
+    )
+    base_gen_cfg: Dict[str, Any] = {
+        "temperature": 0.1,
+        "maxOutputTokens": 512,
+        "thinkingConfig": {"thinkingLevel": "low"},
+    }
+    contents = [
+        {
+            "role": "user",
+            "parts": [
+                {"inline_data": {"mime_type": mime_type, "data": b64_audio}},
+                {"text": prompt_text},
+            ],
+        }
+    ]
+    payload = {"contents": contents, "generationConfig": base_gen_cfg}
+    models_to_try = _order_gemini_models(settings.LLM_MODEL_NAME)
+    deadline = time.monotonic() + 24.0
+    last_err: Optional[str] = None
+
+    with httpx.Client(limits=httpx.Limits(max_connections=4, max_keepalive_connections=2)) as client:
+        for model in models_to_try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 2.0:
+                break
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            req_timeout = httpx.Timeout(min(14.0, remaining), connect=min(4.0, remaining))
+            try:
+                resp = client.post(url, json=payload, timeout=req_timeout)
+                if (
+                    resp.status_code == 400
+                    and "thinking" in resp.text.lower()
+                    and "thinkingConfig" in payload["generationConfig"]
+                ):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 2.0:
+                        break
+                    fallback_cfg = dict(base_gen_cfg)
+                    fallback_cfg.pop("thinkingConfig", None)
+                    resp = client.post(
+                        url,
+                        json={"contents": contents, "generationConfig": fallback_cfg},
+                        timeout=httpx.Timeout(min(14.0, remaining), connect=min(4.0, remaining)),
+                    )
+                if resp.status_code in {429, 503}:
+                    _mark_model_cooldown(model, 45.0)
+                    last_err = f"HTTP {resp.status_code}"
+                    continue
+                if resp.status_code >= 400:
+                    last_err = f"HTTP {resp.status_code}"
+                    logger.warning("Gemini transcribe %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
+                    continue
+                txt, _ = _extract_gemini_text_and_reason(resp.json())
+                _clear_model_cooldown(model)
+                cleaned = txt.strip().strip('"').strip("'")
+                return cleaned
+            except Exception as exc:
+                _mark_model_cooldown(model, 45.0)
+                last_err = str(exc)
+                logger.warning("Gemini transcribe %s failed: %s", model, exc)
+                continue
+
+    raise ValueError(
+        f"Voice transcription is temporarily unavailable ({last_err or 'timeout'}). Please try again or type your question."
+    )
 
 
 def _safety_prescription_refusal(message: str, language: str = "en") -> Optional[str]:
@@ -856,7 +1012,7 @@ def _offline_fallback_reply_with_topic(
         )
     if any(w in re.findall(r"[a-z]+", q) for w in ["hi", "hello", "hey", "namaste", "vanakkam", "salam"]):
         return (
-            "Hello! I'm your **DermaScan AI Assistant**.\n\n"
+            "Hello! I'm **DermaScan Chitti**, your DermaScan AI assistant.\n\n"
             "Think of me as an interactive skin-health guide — you can:\n"
             "• Describe any skin symptom in plain words (e.g., *'red itchy patch on my arm for 1 week'*)\n"
             "• Ask me to explain your latest skin scan in simple everyday language\n"
@@ -921,6 +1077,7 @@ def generate_assistant_response(
     history: Optional[List[Dict[str, str]]] = None,
     language: str = "en",
     user_id: Optional[int] = None,
+    attachment: Optional[ChatAttachment] = None,
 ) -> Dict[str, Any]:
     lang_code = normalize_lang(language)
     # Translate incoming Indian-language messages to English once (zero-cost if already English/ASCII)
@@ -975,7 +1132,7 @@ def generate_assistant_response(
 
     # 2. Optional online Cloud LLM (Gemini / OpenAI-compatible) if configured
     cloud_reply = _call_optional_cloud_llm(
-        message, context_str, custom_memories, history or [], language=effective_lang
+        message, context_str, custom_memories, history or [], language=effective_lang, attachment=attachment
     )
     if cloud_reply:
         if record is not None and f"#{record.id}" not in cloud_reply and any(
@@ -992,6 +1149,21 @@ def generate_assistant_response(
         }
 
     # 3. Locally trained Personal Bot LLM (disabled by default in 512 MB production; enabled locally)
+    if attachment is not None:
+        # The cloud AI could not be reached, and the offline engine cannot read files or photos.
+        # Say so honestly rather than answering something unrelated to the attachment.
+        return {
+            "reply": (
+                f"I couldn't read **{attachment.name}** just now because my file-reading AI is busy or offline. "
+                "Please try sending it again in a few seconds. Your file was not saved anywhere."
+            ),
+            "mode": "attachment_unavailable",
+            "language": effective_lang,
+            "referenced_analysis_id": record.id if record else None,
+            "suggested_prompts": localized_prompts,
+            "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
+        }
+
     local_llm_reply = (
         personal_bot_engine.generate(
             message=message,

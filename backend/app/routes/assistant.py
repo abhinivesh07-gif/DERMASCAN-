@@ -5,9 +5,10 @@ Personal AI Assistant & Custom Bot Memory REST endpoints.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import re
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,15 @@ from app.services.assistant_service import (
     SUGGESTED_PROMPTS,
     generate_assistant_response,
     get_bot_status,
+    transcribe_audio_with_gemini,
+)
+from app.services.attachment_service import (
+    MAX_ATTACHMENT_BYTES,
+    MAX_AUDIO_BYTES,
+    AttachmentError,
+    ChatAttachment,
+    normalize_audio_mime,
+    parse_attachment,
 )
 from app.services.auth_service import resolve_user
 from ml.condition_translations import get_localized_suggested_prompts, get_localized_ui
@@ -289,33 +299,39 @@ def delete_bot_memory(memory_id: int, db: Session = Depends(get_db)) -> Dict[str
     return {"status": "deleted", "deleted_id": memory_id}
 
 
-@router.post("/chat", response_model=AssistantChatResponse)
-def chat_with_assistant(
-    payload: AssistantChatRequest,
-    authorization: Optional[str] = Header(default=None),
-    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
-    db: Session = Depends(get_db),
-):
-    user = resolve_user(db, user_id=x_user_id, authorization=authorization)
+def _run_chat_turn(
+    db: Session,
+    user: Any,
+    message: str,
+    analysis_id: Optional[int],
+    conversation_id: Optional[int],
+    language: str,
+    history: List[Dict[str, str]],
+    attachment: Optional[ChatAttachment] = None,
+) -> Dict[str, Any]:
+    """Shared chat turn for plain-text and file-attachment requests (attachment bytes are never stored)."""
     now = datetime.now(timezone.utc)
 
     # Locate or create the user's persistent ChatGPT-style conversation thread
     conv: Optional[AssistantConversation] = None
-    if payload.conversation_id is not None:
+    if conversation_id is not None:
         conv = (
             db.query(AssistantConversation)
             .filter(
-                AssistantConversation.id == payload.conversation_id,
+                AssistantConversation.id == conversation_id,
                 AssistantConversation.user_id == user.id,
             )
             .first()
         )
+    saved_text = message.strip()
+    if attachment is not None:
+        saved_text = f"📎 {attachment.name}\n{saved_text}".strip()
     if conv is None:
         conv = AssistantConversation(
             user_id=user.id,
-            title=_make_chat_title(payload.message),
-            analysis_id=payload.analysis_id,
-            language=(payload.language or "en")[:16],
+            title=_make_chat_title(message if message.strip() else (attachment.name if attachment else message)),
+            analysis_id=analysis_id,
+            language=(language or "en")[:16],
             created_at=now,
             updated_at=now,
         )
@@ -323,37 +339,35 @@ def chat_with_assistant(
         db.flush()
     else:
         if (conv.title or "").strip().lower() in {"", "new chat"}:
-            conv.title = _make_chat_title(payload.message)
-        if payload.analysis_id is not None:
-            conv.analysis_id = payload.analysis_id
-        conv.language = (payload.language or conv.language or "en")[:16]
+            conv.title = _make_chat_title(message if message.strip() else (attachment.name if attachment else message))
+        if analysis_id is not None:
+            conv.analysis_id = analysis_id
+        conv.language = (language or conv.language or "en")[:16]
 
     # Use explicit history if provided, otherwise hydrate recent turns from saved conversation
-    effective_history = [m.model_dump() for m in payload.history]
+    effective_history = list(history)
     if not effective_history and conv.messages:
-        effective_history = [
-            {"role": m.role, "content": m.content}
-            for m in conv.messages[-6:]
-        ]
+        effective_history = [{"role": m.role, "content": m.content} for m in conv.messages[-6:]]
 
     response = generate_assistant_response(
-        message=payload.message,
+        message=message,
         db=db,
-        analysis_id=payload.analysis_id or conv.analysis_id,
+        analysis_id=analysis_id or conv.analysis_id,
         history=effective_history,
-        language=payload.language,
+        language=language,
         user_id=user.id,
+        attachment=attachment,
     )
 
-    # Persist BOTH the user's prompt and the assistant's reply into the user's account
+    # Persist BOTH the user's prompt (file name only) and the assistant's reply into the user's account
     user_msg = AssistantMessage(
         conversation_id=conv.id,
         user_id=user.id,
         role="user",
-        content=payload.message.strip(),
+        content=saved_text,
         mode=None,
-        language=(payload.language or "en")[:16],
-        analysis_id=payload.analysis_id or conv.analysis_id,
+        language=(language or "en")[:16],
+        analysis_id=analysis_id or conv.analysis_id,
         created_at=now,
     )
     bot_msg = AssistantMessage(
@@ -362,7 +376,7 @@ def chat_with_assistant(
         role="assistant",
         content=response["reply"],
         mode=response.get("mode"),
-        language=response.get("language") or (payload.language or "en")[:16],
+        language=response.get("language") or (language or "en")[:16],
         analysis_id=response.get("referenced_analysis_id"),
         created_at=datetime.now(timezone.utc),
     )
@@ -380,4 +394,105 @@ def chat_with_assistant(
         "conversation_title": conv.title,
         "user_message_id": user_msg.id,
         "assistant_message_id": bot_msg.id,
+    }
+
+
+@router.post("/chat", response_model=AssistantChatResponse)
+def chat_with_assistant(
+    payload: AssistantChatRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
+    db: Session = Depends(get_db),
+):
+    user = resolve_user(db, user_id=x_user_id, authorization=authorization)
+    return _run_chat_turn(
+        db=db,
+        user=user,
+        message=payload.message,
+        analysis_id=payload.analysis_id,
+        conversation_id=payload.conversation_id,
+        language=payload.language,
+        history=[m.model_dump() for m in payload.history],
+    )
+
+
+@router.post("/chat-with-file", response_model=AssistantChatResponse)
+async def chat_with_assistant_file(
+    file: UploadFile = File(...),
+    message: str = Form(default=""),
+    analysis_id: Optional[int] = Form(default=None),
+    conversation_id: Optional[int] = Form(default=None),
+    language: str = Form(default="en"),
+    history: str = Form(default="[]"),
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
+    db: Session = Depends(get_db),
+):
+    """Ask DermaScan Chitti a question about an attached photo, PDF, Word or text file (processed in memory only)."""
+    user = resolve_user(db, user_id=x_user_id, authorization=authorization)
+    raw = await file.read(MAX_ATTACHMENT_BYTES + 1)
+    try:
+        attachment = parse_attachment(file.filename or "attachment", file.content_type or "", raw)
+    except AttachmentError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+    question = (message or "").strip()[:2000]
+    if not question:
+        question = {
+            "image": "Please look at this image and tell me what you can see, and what I should know.",
+            "pdf": "Please read this document and give me a clear summary of the key points.",
+            "text": "Please read this document and give me a clear summary of the key points.",
+        }[attachment.kind]
+
+    try:
+        parsed_history = json.loads(history or "[]")
+        hist = [
+            {"role": str(h.get("role")), "content": str(h.get("content"))}
+            for h in parsed_history
+            if isinstance(h, dict) and h.get("role") in {"user", "assistant"} and h.get("content")
+        ][-10:]
+    except Exception:
+        hist = []
+
+    return _run_chat_turn(
+        db=db,
+        user=user,
+        message=question,
+        analysis_id=analysis_id,
+        conversation_id=conversation_id,
+        language=language,
+        history=hist,
+        attachment=attachment,
+    )
+
+
+@router.post("/transcribe")
+async def transcribe_assistant_audio(
+    file: UploadFile = File(...),
+    language: str = Form(default="en"),
+    authorization: Optional[str] = Header(default=None),
+    x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
+    db: Session = Depends(get_db),
+):
+    """Universal server-side speech-to-text fallback for browsers without native Web Speech API."""
+    resolve_user(db, user_id=x_user_id, authorization=authorization)
+    raw = await file.read(MAX_AUDIO_BYTES + 1)
+    if not raw:
+        raise HTTPException(status_code=400, detail="The recorded audio was empty. Please speak and try again.")
+    if len(raw) > MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Audio recording exceeds {MAX_AUDIO_BYTES // (1024 * 1024)} MB. Please keep recordings under 30 seconds.",
+        )
+    try:
+        mime_type = normalize_audio_mime(file.filename or "voice.webm", file.content_type or "")
+    except AttachmentError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    try:
+        transcript = transcribe_audio_with_gemini(raw, mime_type=mime_type, language=language or "en")
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    return {
+        "transcript": transcript,
+        "language": (language or "en")[:16],
     }

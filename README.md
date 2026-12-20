@@ -19,9 +19,9 @@
 | **4-Tap Pre-Scan Clinical Intake** | Optional body area, duration, symptoms, recent change, Fitzpatrick tone (`I–VI`), size (`mm`), and Body Map pin link fed into Gemini Vision and red-flag triage. |
 | **Live Camera `6 mm` ABCDE Guide** | Rear/front centered-frame capture with real-time sharpness, lighting, and framing HUD plus a toggleable `6 mm` visual reference reticle. |
 | **Doctor-Ready SBAR & PDF Reports** | Structured `S · B · A · R` visit summary, 5 tailored dermatologist questions, Nearby Dermatologist Finder, and resilient Docker-packaged 14-language PDF downloads featuring Zero-Retention Privacy disclosure and clinical differentials. |
-| **Voice-First 14-Language Assistant** | Fast-fail Gemini 3.x routing (`thinkingLevel: "low"`, cooldown failover, 100-condition grounded RAG, saved per-user chats, self-learning memory) with Web Speech Mic input and Listen/Stop read-aloud across English + 13 Indian languages. |
+| **DermaScan Chitti (Voice & File AI)** | Fast-fail Gemini 3.x routing (`thinkingLevel: "low"`, cooldown failover, 100-condition grounded RAG, saved per-user chats, self-learning memory), **in-memory photo/PDF/DOCX/text Q&A** (paperclip, paste & drag-drop), and **universal voice input** (`SpeechRecognition` + `MediaRecorder` transcription fallback) with chunked read-aloud across English + 13 Indian languages. |
 | **Radix Dark UI & Precision Typography** | Official Radix Colors v3 dark scales (`Sage`, `Jade`, `Amber`, `Ruby`) paired with `IBM Plex Sans` & `IBM Plex Mono`, light-mode toggle, viewport-portaled Delete & Condition Dossier modals, native mobile touch scrolling, and `RouteErrorBoundary`. |
-| **Secure Account & Email OTP Flow** | Register → Verification Consent → 6-Digit Email OTP (HTTPS Port-443 relay) → Sign In, plus portable JSON data export and instant cascading account deletion. |
+| **Secure Account & Email-OTP Reset** | Register → Verification Consent → 6-Digit Email OTP (HTTPS Port-443 relay) → Sign In, **6-digit Email-OTP password reset**, plus portable JSON data export and instant cascading account deletion. |
 
 ---
 
