@@ -490,35 +490,47 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
                 key={idx}
                 type="button"
                 onClick={() => setActiveStep(idx)}
-                className={`relative text-start rounded-2xl border p-5 transition-colors duration-150 ${
+                className={`step-journey-card relative text-start rounded-2xl border p-5 transition-colors duration-150 ${
                   isSelected
-                    ? 'border-navy-900 bg-navy-900 text-white shadow-sm'
-                    : 'border-slate-200 bg-slate-50/40 text-navy-900 hover:border-slate-300 hover:bg-slate-50'
+                    ? 'border-navy-900 bg-navy-900 text-white shadow-sm dark:border-[#2e6b54] dark:bg-[#14251f] dark:text-[#eceeed]'
+                    : 'border-slate-200 bg-slate-50/80 text-navy-900 hover:border-slate-300 hover:bg-slate-100/70 dark:border-[#26302c] dark:bg-[#151a18] dark:text-[#eceeed] dark:hover:border-[#36443e] dark:hover:bg-[#1b221f]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={`rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wider ${
                       isSelected
-                        ? 'bg-white/15 text-white'
-                        : 'bg-slate-200/80 text-slate-700'
+                        ? 'bg-white/15 text-white dark:bg-[#1d3a2f] dark:text-[#7ee2b8]'
+                        : 'bg-slate-200 text-slate-700 dark:bg-[#222a27] dark:text-[#b4c2bc]'
                     }`}
                   >
                     {item.step}
                   </span>
                   <div
                     className={`flex h-9 w-9 items-center justify-center rounded-xl ${
-                      isSelected ? 'bg-white/15 text-white' : 'bg-white border border-slate-200 text-navy-900'
+                      isSelected
+                        ? 'bg-white/15 text-white dark:bg-[#1d3a2f] dark:text-[#7ee2b8]'
+                        : 'bg-white border border-slate-200 text-navy-900 dark:bg-[#101412] dark:border-[#2a3430] dark:text-[#eceeed]'
                     }`}
                   >
                     <Icon className="h-4.5 w-4.5" />
                   </div>
                 </div>
 
-                <h3 className="mt-3 text-sm font-bold">{item.title}</h3>
+                <h3
+                  className={`mt-3 text-sm font-bold ${
+                    isSelected
+                      ? 'text-white dark:text-[#eceeed]'
+                      : 'text-navy-900 dark:text-[#eceeed]'
+                  }`}
+                >
+                  {item.title}
+                </h3>
                 <p
                   className={`mt-1 text-xs leading-relaxed ${
-                    isSelected ? 'text-slate-200' : 'text-slate-600'
+                    isSelected
+                      ? 'text-slate-200 dark:text-[#c2d1cb]'
+                      : 'text-slate-600 dark:text-[#a2b0aa]'
                   }`}
                 >
                   {item.shortDesc}
@@ -527,7 +539,9 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
                 {idx < steps.length - 1 && (
                   <span
                     className={`mt-3 inline-flex items-center gap-1 text-[10px] font-semibold ${
-                      isSelected ? 'text-slate-200' : 'text-medical-700'
+                      isSelected
+                        ? 'text-slate-200 dark:text-[#7ee2b8]'
+                        : 'text-medical-700 dark:text-[#5ec49e]'
                     }`}
                   >
                     {t('home.nextLabel')}: {steps[idx + 1].title}

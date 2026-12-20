@@ -39,6 +39,8 @@ def hash_password(plain_password: str) -> str:
 
 
 def verify_password(plain_password: str, password_hash: str) -> bool:
+    if not plain_password or not password_hash:
+        return False
     try:
         return bcrypt.checkpw(plain_password.encode("utf-8"), password_hash.encode("utf-8"))
     except Exception:
@@ -157,13 +159,16 @@ def resolve_user(
     user_id: int | None = None,
     authorization: str | None = None,
 ) -> User:
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-        payload = verify_session_token(token)
-        if payload and "uid" in payload:
-            user = db.query(User).filter(User.id == int(payload["uid"])).first()
-            if user is not None:
-                return user
+    if authorization and authorization.strip():
+        if authorization.lower().startswith("bearer "):
+            token = authorization.split(" ", 1)[1].strip()
+            payload = verify_session_token(token)
+            if payload and "uid" in payload:
+                user = db.query(User).filter(User.id == int(payload["uid"])).first()
+                if user is not None:
+                    return user
+        # Never fall back to caller-supplied X-User-Id when an explicit Authorization header is invalid
+        return ensure_default_local_user(db)
 
     if user_id is not None:
         user = db.query(User).filter(User.id == user_id).first()

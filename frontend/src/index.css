@@ -464,6 +464,7 @@ html.dark .med-card-hover:hover {
 
 /* Nested / inset card panels */
 html.dark .bg-slate-50,
+html.dark .bg-slate-50\/40,
 html.dark .bg-slate-50\/50,
 html.dark .bg-slate-50\/60,
 html.dark .bg-slate-50\/70,
@@ -474,6 +475,7 @@ html.dark .bg-slate-50\/90 {
 
 html.dark .bg-slate-100,
 html.dark .bg-slate-200,
+html.dark .bg-slate-200\/80,
 html.dark .bg-navy-50,
 html.dark .bg-navy-100 {
   background-color: var(--sage-4) !important;
@@ -691,7 +693,7 @@ html.dark .text-red-950 {
 
 /* Radix precision matte buttons */
 html.dark .btn-primary,
-html.dark button.bg-navy-900,
+html.dark button.bg-navy-900:not(.step-journey-card),
 html.dark a.bg-navy-900,
 html.dark .header-nav-link.bg-navy-900 {
   background: var(--sage-12) !important;
@@ -701,10 +703,34 @@ html.dark .header-nav-link.bg-navy-900 {
 }
 
 html.dark .btn-primary:hover,
-html.dark button.bg-navy-900:hover,
+html.dark button.bg-navy-900:not(.step-journey-card):hover,
 html.dark a.bg-navy-900:hover {
   background: #ffffff !important;
   filter: none;
+}
+
+/* Explicit high-contrast dark theme for HomePage interactive step cards */
+html.dark .step-journey-card.bg-navy-900 {
+  background-color: #14251f !important;
+  border-color: #2e6b54 !important;
+  color: #eceeed !important;
+  box-shadow: inset 0 1px 0 rgba(126, 226, 184, 0.12), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+html.dark .step-journey-card.bg-navy-900:hover {
+  background-color: #192f27 !important;
+  border-color: #3a8569 !important;
+}
+
+html.dark .step-journey-card:not(.bg-navy-900) {
+  background-color: #151a18 !important;
+  border-color: #26302c !important;
+  color: #eceeed !important;
+}
+
+html.dark .step-journey-card:not(.bg-navy-900):hover {
+  background-color: #1b221f !important;
+  border-color: #36443e !important;
 }
 
 html.dark .btn-medical {

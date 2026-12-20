@@ -5,7 +5,7 @@ import Layout from './components/Layout';
 import AuthenticMotionProvider from './components/AuthenticMotionProvider';
 import PageOpeningCurtain from './components/PageOpeningCurtain';
 import HomePage from './pages/HomePage';
-import { authMe, fetchHealth, fetchHybridStatus } from './services/api';
+import { authMe, clearAuthStorage, fetchHealth, fetchHybridStatus } from './services/api';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const AnalyzePage = lazy(() => import('./pages/AnalyzePage'));
@@ -244,6 +244,7 @@ export default function App() {
         const user = await authMe();
         if (active) setCurrentUser(user);
       } catch {
+        clearAuthStorage();
         if (active) setCurrentUser(null);
       } finally {
         if (active) setAuthChecked(true);

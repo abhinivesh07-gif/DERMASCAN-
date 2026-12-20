@@ -100,6 +100,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
   const [otpStep, setOtpStep] = useState<'request' | 'verify'>('request');
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [otpMaskedDest, setOtpMaskedDest] = useState('');
+  const [otpChallengeId, setOtpChallengeId] = useState<number | null>(null);
   const [otpConfig, setOtpConfig] = useState<{
     email_smtp_configured?: boolean;
     email_delivery_mode?: string;
@@ -177,6 +178,9 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
       setOtpDestination(session.user.email || '');
       setVerifyStage('consent');
     } catch (err: any) {
+      onUserChange(null);
+      setPendingVerifyUser(null);
+      setVerifyStage('none');
       setError(err.message || 'Login failed.');
     } finally {
       setLoading(false);
@@ -214,7 +218,9 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     setNotice('');
     try {
       const res = await sendAuthOtp({ destination: dest, purpose: 'verify' });
+      const wasResend = verifyStage === 'otp';
       setOtpPurpose('verify');
+      setOtpChallengeId(res.challenge_id ?? null);
       setOtpDestination(res.destination || dest);
       setOtpMaskedDest(res.masked_destination || dest);
       setOtpExpiresIn(res.expires_in_seconds || 300);
@@ -222,7 +228,11 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
       setOtpDigits(['', '', '', '', '', '']);
       setOtpStep('verify');
       setVerifyStage('otp');
-      setNotice(res.message || 'A 6-digit OTP has been sent to your email inbox.');
+      setNotice(
+        wasResend
+          ? 'A new 6-digit OTP has been sent. Any previous OTP is now invalid — enter only the latest code.'
+          : res.message || 'A 6-digit OTP has been sent to your email inbox.'
+      );
       window.setTimeout(() => otpInputsRef.current[0]?.focus(), 80);
     } catch (err: any) {
       setError(err.message || 'Failed to send Email OTP.');
@@ -251,13 +261,19 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     setNotice('');
     try {
       const res = await sendAuthOtp({ destination: dest, purpose: otpPurpose });
+      const wasResend = otpStep === 'verify';
+      setOtpChallengeId(res.challenge_id ?? null);
       setOtpDestination(res.destination || dest);
       setOtpMaskedDest(res.masked_destination || dest);
       setOtpExpiresIn(res.expires_in_seconds || 300);
       setOtpCooldown(res.cooldown_seconds || 20);
       setOtpDigits(['', '', '', '', '', '']);
       setOtpStep('verify');
-      setNotice(res.message || 'A 6-digit OTP has been sent to your email inbox.');
+      setNotice(
+        wasResend
+          ? 'A new 6-digit OTP has been sent. Any previous OTP is now invalid — enter only the latest code.'
+          : res.message || 'A 6-digit OTP has been sent to your email inbox.'
+      );
       window.setTimeout(() => otpInputsRef.current[0]?.focus(), 80);
     } catch (err: any) {
       setError(err.message || 'Failed to send Email OTP.');
@@ -318,12 +334,14 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
         code,
         purpose: otpPurpose,
         username: otpPurpose === 'login' ? otpUsername : '',
+        challenge_id: otpChallengeId,
       });
       onUserChange(res.user);
       setNotice(res.message || 'Email verified successfully!');
       setPendingVerifyUser(null);
       setVerifyStage('none');
       setOtpStep('request');
+      setOtpChallengeId(null);
       setOtpDigits(['', '', '', '', '', '']);
       navigate('/dashboard');
     } catch (err: any) {
@@ -1015,6 +1033,41 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
         </CardHeader>
 
         <CardContent className="space-y-4">
+          {(tab === 'login' || tab === 'register') && (
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('login');
+                  setError('');
+                  setNotice('');
+                }}
+                className={`rounded-lg py-2 text-xs font-bold transition-colors ${
+                  tab === 'login'
+                    ? 'bg-white text-navy-900 shadow-sm'
+                    : 'text-slate-600 hover:text-navy-900'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('register');
+                  setError('');
+                  setNotice('');
+                }}
+                className={`rounded-lg py-2 text-xs font-bold transition-colors ${
+                  tab === 'register'
+                    ? 'bg-white text-navy-900 shadow-sm'
+                    : 'text-slate-600 hover:text-navy-900'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-600" />
@@ -1038,6 +1091,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 <Input
                   type="text"
                   required
+                  autoComplete="username"
                   placeholder="user@example.com"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -1048,6 +1102,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 <Input
                   type="password"
                   required
+                  autoComplete="current-password"
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -1237,6 +1292,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                 <Input
                   type="password"
                   required
+                  autoComplete="new-password"
                   minLength={6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

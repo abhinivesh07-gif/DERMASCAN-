@@ -14,6 +14,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -63,6 +64,7 @@ class ForgotPasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     email: str = Field(default="", max_length=120)
     code: str = Field(default="", max_length=12)
+    challenge_id: Optional[int] = Field(default=None)
     reset_token: str = Field(default="", max_length=256)  # local-development fallback only
     new_password: str = Field(..., min_length=6, max_length=128)
 
@@ -78,6 +80,7 @@ class OtpVerifyRequest(BaseModel):
     destination: str = Field(..., min_length=5, max_length=160)
     code: str = Field(..., min_length=4, max_length=12)
     purpose: str = Field(default="login", max_length=24)
+    challenge_id: Optional[int] = Field(default=None)
     username: Optional[str] = Field(default=None, max_length=64)
     password: Optional[str] = Field(default=None, max_length=128)
 
@@ -132,17 +135,24 @@ def _require_authenticated_user(
 
 @router.post("/api/auth/register", response_model=AuthSessionResponse, status_code=201)
 def auth_register(payload: UserCreateRequest, db: Session = Depends(get_db)):
+    clean_username = payload.username.strip()
+    clean_email = payload.email.strip().lower()
+    if clean_username.lower() == DEFAULT_LOCAL_USERNAME:
+        raise HTTPException(status_code=400, detail="That username is reserved.")
     existing = (
         db.query(User)
-        .filter((User.username == payload.username.strip()) | (User.email == payload.email))
+        .filter(
+            (func.lower(User.username) == clean_username.lower())
+            | (func.lower(User.email) == clean_email)
+        )
         .first()
     )
     if existing:
         raise HTTPException(status_code=409, detail="An account with that username or email already exists.")
 
     user = User(
-        username=payload.username.strip(),
-        email=payload.email,
+        username=clean_username,
+        email=clean_email,
         password_hash=hash_password(payload.password),
     )
     db.add(user)
@@ -157,13 +167,24 @@ def auth_register(payload: UserCreateRequest, db: Session = Depends(get_db)):
 
 @router.post("/api/auth/login", response_model=AuthSessionResponse)
 def auth_login(payload: UserLoginRequest, db: Session = Depends(get_db)):
-    ident = payload.username.strip()
+    ident = (payload.username or "").strip()
+    raw_password = payload.password or ""
+    if not ident or not raw_password:
+        raise HTTPException(status_code=401, detail="Invalid username/email or password.")
     user = (
         db.query(User)
-        .filter((User.username == ident) | (User.email == ident.lower()))
+        .filter(
+            (func.lower(User.username) == ident.lower())
+            | (func.lower(User.email) == ident.lower())
+        )
         .first()
     )
-    if not user or not verify_password(payload.password, user.password_hash):
+    if (
+        not user
+        or user.username == DEFAULT_LOCAL_USERNAME
+        or not user.password_hash
+        or not verify_password(raw_password, user.password_hash)
+    ):
         raise HTTPException(status_code=401, detail="Invalid username/email or password.")
     return {
         "access_token": create_session_token(user),
@@ -185,7 +206,18 @@ def auth_me(
     x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
     db: Session = Depends(get_db),
 ):
-    return resolve_user(db, user_id=x_user_id, authorization=authorization)
+    if authorization and authorization.strip():
+        if not authorization.lower().startswith("bearer "):
+            raise HTTPException(status_code=401, detail="Invalid session token. Please sign in again.")
+        token = authorization.split(" ", 1)[1].strip()
+        payload = verify_session_token(token)
+        if not payload or "uid" not in payload:
+            raise HTTPException(status_code=401, detail="Your session has expired or is invalid. Please sign in again.")
+        user = db.query(User).filter(User.id == int(payload["uid"])).first()
+        if user is None:
+            raise HTTPException(status_code=401, detail="Account no longer exists.")
+        return user
+    return resolve_user(db, user_id=x_user_id, authorization=None)
 
 
 _RESET_GENERIC_MESSAGE = (
@@ -267,7 +299,7 @@ def auth_reset_password(payload: ResetPasswordRequest, db: Session = Depends(get
     user: Optional[User] = None
     if payload.email.strip() and payload.code.strip():
         try:
-            user = verify_reset_otp(db, payload.email, payload.code)
+            user = verify_reset_otp(db, payload.email, payload.code, challenge_id=payload.challenge_id)
         except OtpError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message)
         user.password_hash = hash_password(payload.new_password)
@@ -339,6 +371,7 @@ def auth_otp_verify(
             current_user=current_user,
             username=payload.username,
             password=payload.password,
+            challenge_id=payload.challenge_id,
         )
     except OtpError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message)

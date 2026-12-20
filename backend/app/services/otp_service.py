@@ -154,6 +154,7 @@ def _build_otp_bodies(code: str, purpose: str) -> Tuple[str, str, str]:
     text_body = (
         f"Your DermaScan AI {purpose_label} code is: {code}\n\n"
         f"This code expires in {OTP_TTL_SECONDS // 60} minutes. "
+        "Any previously sent OTP code is now invalid — always enter this latest 6-digit code. "
         "Do not share this code with anyone.\n"
         + ("If you did not request this, ignore this email.\n" if is_reset else "")
     )
@@ -166,7 +167,7 @@ def _build_otp_bodies(code: str, purpose: str) -> Tuple[str, str, str]:
           <div style="font-size:32px;font-weight:700;letter-spacing:10px;color:#ffffff;background:#181a1f;border:1px solid #2e3138;padding:16px;text-align:center;border-radius:8px;margin:0 0 18px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
             {code}
           </div>
-          <p style="color:#71717a;font-size:12px;margin:0;">This code expires in {OTP_TTL_SECONDS // 60} minutes. {ignore_note}</p>
+          <p style="color:#71717a;font-size:12px;margin:0;">This code expires in {OTP_TTL_SECONDS // 60} minutes. Any previously sent OTP code is now invalid — always enter this latest 6-digit code. {ignore_note}</p>
         </div>
         """.strip()
     )
@@ -373,17 +374,40 @@ def issue_otp(
                 retry_after_seconds=wait_sec,
             )
 
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    delivery_mode = _send_email_smtp(dest, code, clean_purpose)
+    if not get_otp_provider_status().get("email_smtp_configured"):
+        raise OtpError(
+            "Email OTP delivery is not configured yet. Set EMAIL_WEBHOOK_URL (recommended for cloud), "
+            "BREVO_API_KEY, or SMTP_HOST/SMTP_USER/SMTP_PASSWORD in environment variables.",
+            status_code=503,
+        )
 
-    # Invalidate older unused challenges only AFTER real delivery succeeds
+    prev_hash = latest.code_hash if latest is not None else None
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    new_hash = _hash_otp(ch, dest, code)
+    # Never reissue the exact same 6-digit code back-to-back on resend
+    while prev_hash is not None and hmac.compare_digest(new_hash, prev_hash):
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        new_hash = _hash_otp(ch, dest, code)
+
+    # STRICT SECURITY: immediately invalidate ALL prior unused OTPs BEFORE sending the new email
+    # and commit immediately so an old OTP can never survive even while email delivery is in flight.
     db.query(OtpChallenge).filter(
         OtpChallenge.channel == ch,
         OtpChallenge.destination == dest,
         OtpChallenge.used == 0,
-    ).update({"used": 1})
+    ).update({"used": 1}, synchronize_session=False)
+    db.commit()
 
-    code_hash = _hash_otp(ch, dest, code)
+    delivery_mode = _send_email_smtp(dest, code, clean_purpose)
+
+    # Invalidate again in case of any concurrent resend before inserting the new single active OTP
+    db.query(OtpChallenge).filter(
+        OtpChallenge.channel == ch,
+        OtpChallenge.destination == dest,
+        OtpChallenge.used == 0,
+    ).update({"used": 1}, synchronize_session=False)
+
+    code_hash = new_hash
     expires_at = now + timedelta(seconds=OTP_TTL_SECONDS)
 
     challenge = OtpChallenge(
@@ -433,8 +457,14 @@ def _generate_unique_username(db: Session, base: str) -> str:
     return candidate
 
 
-def _consume_valid_challenge(db: Session, ch: str, dest: str, code: str) -> OtpChallenge:
-    """Validate the latest unused OTP challenge for `dest` and mark it single-use on success."""
+def _consume_valid_challenge(
+    db: Session,
+    ch: str,
+    dest: str,
+    code: str,
+    challenge_id: Optional[int] = None,
+) -> OtpChallenge:
+    """Strictly validate ONLY the single latest OTP challenge for `dest` (any resent OTP replaces older codes)."""
     clean_code = re.sub(r"\D", "", (code or "").strip())
     if len(clean_code) != 6:
         raise OtpError("Please enter the 6-digit OTP code.", 400)
@@ -444,13 +474,18 @@ def _consume_valid_challenge(db: Session, ch: str, dest: str, code: str) -> OtpC
         .filter(
             OtpChallenge.channel == ch,
             OtpChallenge.destination == dest,
-            OtpChallenge.used == 0,
         )
         .order_by(OtpChallenge.id.desc())
         .first()
     )
-    if challenge is None:
+    if challenge is None or challenge.used != 0:
         raise OtpError("No active OTP found. Please request a new OTP code.", 400)
+
+    if challenge_id is not None and challenge.id != int(challenge_id):
+        raise OtpError(
+            "This OTP has been replaced by a newer code. Please enter the latest 6-digit OTP from your email.",
+            400,
+        )
 
     now = datetime.now(timezone.utc)
     if now > _as_utc(challenge.expires_at):
@@ -474,18 +509,28 @@ def _consume_valid_challenge(db: Session, ch: str, dest: str, code: str) -> OtpC
             raise OtpError("Incorrect OTP. Maximum attempts reached — please request a new OTP.", 400)
         raise OtpError(f"Invalid OTP code. {remaining} attempt(s) remaining.", 400)
 
-    challenge.used = 1
+    # Mark all challenges for this destination used so no older/parallel code can ever replay
+    db.query(OtpChallenge).filter(
+        OtpChallenge.channel == ch,
+        OtpChallenge.destination == dest,
+        OtpChallenge.used == 0,
+    ).update({"used": 1}, synchronize_session=False)
     db.flush()
     return challenge
 
 
-def verify_reset_otp(db: Session, email: str, code: str) -> User:
+def verify_reset_otp(
+    db: Session,
+    email: str,
+    code: str,
+    challenge_id: Optional[int] = None,
+) -> User:
     """Verify a password-reset OTP for `email` and return the matching account (never creates users)."""
     ch, dest = normalize_destination("email", email)
     user = db.query(User).filter(User.email == dest).first()
     if user is None:
         raise OtpError("Invalid or expired reset code. Please request a new code.", 400)
-    challenge = _consume_valid_challenge(db, ch, dest, code)
+    challenge = _consume_valid_challenge(db, ch, dest, code, challenge_id=challenge_id)
     if (challenge.purpose or "") != "reset":
         db.rollback()
         raise OtpError("Invalid or expired reset code. Please request a new code.", 400)
@@ -502,9 +547,10 @@ def verify_otp_and_resolve_user(
     current_user: Optional[User] = None,
     username: Optional[str] = None,
     password: Optional[str] = None,
+    challenge_id: Optional[int] = None,
 ) -> Tuple[User, str, str]:
     ch, dest = normalize_destination(channel, destination)
-    challenge = _consume_valid_challenge(db, ch, dest, code)
+    challenge = _consume_valid_challenge(db, ch, dest, code, challenge_id=challenge_id)
     if (challenge.purpose or "") == "reset":
         # Password-reset codes must never double as a sign-in / verification code.
         db.rollback()

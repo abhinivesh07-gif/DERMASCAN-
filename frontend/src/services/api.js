@@ -308,13 +308,17 @@ export async function authRegister({ username, email, password, phone_number = '
 }
 
 export async function authLogin({ username, password }) {
+  // Always clear any previous session before attempting a new password login
+  clearAuthStorage();
   const res = await fetch(`${API_BASE}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   });
   const data = await handleResponse(res);
-  saveAuthSession(data);
+  if (data?.access_token && data?.user?.username && data.user.username !== 'local_user') {
+    saveAuthSession(data);
+  }
   return data;
 }
 
@@ -384,10 +388,12 @@ export async function verifyAuthOtp({
   purpose = 'login',
   username = '',
   password = '',
+  challenge_id = null,
 }) {
   const body = { channel: 'email', destination, code, purpose };
   if (username && username.trim()) body.username = username.trim();
   if (password && password.trim()) body.password = password.trim();
+  if (challenge_id) body.challenge_id = Number(challenge_id);
 
   const res = await fetch(`${API_BASE}/api/auth/otp/verify`, {
     method: 'POST',
