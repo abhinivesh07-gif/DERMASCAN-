@@ -891,6 +891,117 @@ class DermaScanPredictor:
             })
         return out
 
+    def precheck(self, image_source: Union[bytes, str, Path, Any]) -> Dict[str, Any]:
+        """Fast neural skin-region & quality pre-check (~80ms, zero DB/disk/Gemini writes)."""
+        from PIL import Image
+        from ml.preprocess import (
+            analyze_skin_surface,
+            assess_image_quality,
+            load_and_validate_image,
+            preprocess_for_model,
+        )
+
+        dev = self._ensure_device()
+        if not self.screening_slot.is_in_memory and self.screening_slot.is_available:
+            with self._lock:
+                self.screening_slot.try_load(device=dev)
+
+        if isinstance(image_source, Image.Image):
+            pil_image = image_source.convert("RGB")
+        else:
+            pil_image = load_and_validate_image(image_source)
+
+        quality = assess_image_quality(pil_image)
+        skin_surface = analyze_skin_surface(pil_image)
+        qm = quality.get("metrics") or {}
+
+        screening_info: Optional[Dict[str, Any]] = None
+        ood_info: Optional[Dict[str, Any]] = None
+        if self.screening_slot.is_in_memory:
+            input_tensor, _ = preprocess_for_model(pil_image, image_size=self.screening_slot.image_size)
+            input_tensor = input_tensor.to(dev)
+            with self._lock:
+                _, screening_info, ood_info = self.screening_slot.screen(input_tensor)
+
+        has_critical_quality_defect = bool(
+            min(int(qm.get("width", 0)), int(qm.get("height", 0))) < 64
+            or float(qm.get("brightness_mean", 128.0)) < 32.0
+            or float(qm.get("brightness_mean", 128.0)) > 235.0
+            or float(qm.get("sharpness_laplacian_var", 0.0)) < 2.0
+            or float(qm.get("contrast_std", 0.0)) < 3.5
+        )
+        p_unrel_stage1 = float((screening_info or {}).get("unrelated_probability", 0.0))
+        p_norm_stage1 = float((screening_info or {}).get("normal_probability", 0.0))
+        norm_th_stage1 = float((screening_info or {}).get("normal_threshold", 0.65))
+        stage1_confident_normal = bool(
+            screening_info is not None
+            and ood_info is not None
+            and not ood_info.get("is_ood", False)
+            and p_norm_stage1 >= norm_th_stage1
+        )
+        is_verified_closeup_healthy_skin = bool(
+            not has_critical_quality_defect
+            and skin_surface["is_uniform_healthy_skin"]
+            and p_unrel_stage1 < 0.25
+        )
+        if quality["status"] == "unsuitable" and not has_critical_quality_defect:
+            if stage1_confident_normal or is_verified_closeup_healthy_skin:
+                quality = dict(quality)
+                quality["status"] = "good"
+                quality["is_suitable"] = True
+                quality["warnings"] = []
+
+        skin_ratio_all = float(skin_surface.get("skin_ratio", 0.0))
+        skin_ratio_center = float(skin_surface.get("center_skin_ratio", skin_ratio_all))
+        is_clear_non_skin_image = False
+        if screening_info is not None and ood_info is not None:
+            is_clear_non_skin_image = bool(
+                not has_critical_quality_defect
+                and min(int(qm.get("width", 0)), int(qm.get("height", 0))) >= 64
+                and (
+                    ood_info.get("is_unrelated_non_skin", False)
+                    or p_unrel_stage1 >= 0.35
+                    or (
+                        skin_ratio_all < 0.08
+                        and skin_ratio_center < 0.12
+                        and not stage1_confident_normal
+                    )
+                    or (
+                        ood_info.get("is_ood", False)
+                        and skin_ratio_all < 0.14
+                    )
+                )
+            )
+
+        non_skin_msg = (
+            "No human skin detected in this photo. It appears to show a non-skin surface, "
+            "wall, object, or background rather than a close-up of human skin. Please upload "
+            "or capture a clear close-up of the skin area you want to check."
+        )
+        return {
+            "is_non_skin": is_clear_non_skin_image,
+            "skin_verified": (not is_clear_non_skin_image) and (quality["status"] != "unsuitable"),
+            "unrelated_probability": round(p_unrel_stage1, 4),
+            "normal_probability": round(p_norm_stage1, 4),
+            "quality_status": "non_skin" if is_clear_non_skin_image else quality["status"],
+            "is_suitable": (not is_clear_non_skin_image) and bool(quality["is_suitable"]),
+            "quality_warnings": (
+                ["No human skin region detected — this photo appears to show a non-skin surface, wall, object, or background."]
+                if is_clear_non_skin_image
+                else list(quality.get("warnings") or [])
+            ),
+            "metrics": qm,
+            "message": (
+                non_skin_msg
+                if is_clear_non_skin_image
+                else (
+                    (quality["warnings"][0] if quality.get("warnings") else INSUFFICIENT_QUALITY_MESSAGE)
+                    if quality["status"] == "unsuitable"
+                    else "Skin region verified — ready for AI analysis."
+                )
+            ),
+        }
+
     def predict(
         self,
         image_source: Union[bytes, str, Path, Any],
@@ -1041,9 +1152,11 @@ class DermaScanPredictor:
             skin_ratio_all = float(skin_surface.get("skin_ratio", 0.0))
             skin_ratio_center = float(skin_surface.get("center_skin_ratio", skin_ratio_all))
             is_clear_non_skin_image = bool(
-                min(int(qm.get("width", 0)), int(qm.get("height", 0))) >= 64
+                not has_critical_quality_defect
+                and min(int(qm.get("width", 0)), int(qm.get("height", 0))) >= 64
                 and (
                     ood_info.get("is_unrelated_non_skin", False)
+                    or p_unrel_stage1 >= 0.35
                     or (
                         skin_ratio_all < 0.08
                         and skin_ratio_center < 0.12

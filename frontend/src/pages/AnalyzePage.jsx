@@ -11,7 +11,7 @@ import {
   Image as ImageIcon,
   Info,
 } from 'lucide-react';
-import { analyzeImage, deleteAnalysis, fetchBodySpots } from '../services/api';
+import { analyzeImage, deleteAnalysis, fetchBodySpots, precheckSkinPhoto } from '../services/api';
 import CameraCapture from '../components/CameraCapture';
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
 import PhotoQualityCoach from '../components/PhotoQualityCoach';
@@ -70,6 +70,7 @@ export default function AnalyzePage({ health }) {
 
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
+  const [errorType, setErrorType] = useState('general');
 
   const clearSelection = () => {
     loadIdRef.current += 1;
@@ -79,11 +80,45 @@ export default function AnalyzePage({ health }) {
     setImgMeta(null);
     setQualityReport(null);
     setError('');
+    setErrorType('general');
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const applyNonSkinState = (baseReport, msg) => {
+    const cleanMsg =
+      msg ||
+      'No human skin detected in this photo. It appears to show a non-skin surface, wall, object, or background rather than a close-up of human skin. Please upload or capture a clear close-up of the skin area you want to check.';
+    setQualityReport((prev) => {
+      const base = baseReport || prev || { metrics: {} };
+      return {
+        ...base,
+        score: 0,
+        grade: 'poor',
+        isNonSkin: true,
+        skinVerified: false,
+        verifyingSkin: false,
+        ready: false,
+        headline: 'No Human Skin Detected — Please Upload a Skin Photo',
+        metrics: {
+          ...(base.metrics || {}),
+          framing: {
+            ...((base.metrics && base.metrics.framing) || {}),
+            status: 'fail',
+            label: 'No Skin Region Detected',
+            score: 0,
+            skinCoveragePct: 0,
+          },
+        },
+        tips: [cleanMsg],
+      };
+    });
+    setErrorType('non_skin');
+    setError(cleanMsg);
   };
 
   const handleFileSelected = (file) => {
     setError('');
+    setErrorType('general');
     setQualityReport(null);
     if (!file) return;
 
@@ -113,16 +148,84 @@ export default function AnalyzePage({ health }) {
         height: img.naturalHeight || img.height,
         sizeKb: (file.size / 1024).toFixed(1),
       });
+      let baseReport = null;
       try {
-        const report = evaluateImageElement(img);
-        if (thisLoadId === loadIdRef.current) {
-          setQualityReport(report);
+        baseReport = evaluateImageElement(img);
+        if (thisLoadId === loadIdRef.current && baseReport) {
+          if (baseReport.isNonSkin) {
+            applyNonSkinState(baseReport, baseReport.tips?.[0]);
+            return;
+          }
+          setQualityReport({ ...baseReport, verifyingSkin: true, skinVerified: false });
         }
       } catch {
         if (thisLoadId === loadIdRef.current) {
           setQualityReport(null);
         }
       }
+
+      // Immediately run fast Stage-1 neural skin-region verification so beige walls/objects
+      // NEVER show "Excellent — Ready for AI Scan".
+      precheckSkinPhoto(file)
+        .then((pc) => {
+          if (thisLoadId !== loadIdRef.current || !pc) return;
+          if (pc.is_non_skin) {
+            applyNonSkinState(baseReport, pc.message);
+            return;
+          }
+          if (pc.quality_status === 'unsuitable') {
+            const tips =
+              Array.isArray(pc.quality_warnings) && pc.quality_warnings.length > 0
+                ? pc.quality_warnings
+                : [pc.message || 'Please retake under brighter, sharper lighting.'];
+            setQualityReport((prev) => {
+              const base = baseReport || prev || { score: 30, metrics: {} };
+              return {
+                ...base,
+                score: Math.min(Number(base.score ?? 30), 32),
+                grade: 'poor',
+                isNonSkin: false,
+                skinVerified: false,
+                verifyingSkin: false,
+                ready: false,
+                headline: 'Photo Quality Insufficient — Retake Recommended',
+                tips,
+              };
+            });
+            setErrorType('quality');
+            setError(tips[0]);
+            return;
+          }
+          setQualityReport((prev) => {
+            const base = baseReport || prev;
+            if (!base) return null;
+            return {
+              ...base,
+              verifyingSkin: false,
+              skinVerified: true,
+              isNonSkin: false,
+              headline:
+                base.grade === 'excellent'
+                  ? 'Skin Region Verified — Ready for AI Scan'
+                  : base.headline,
+            };
+          });
+        })
+        .catch(() => {
+          if (thisLoadId !== loadIdRef.current) return;
+          setQualityReport((prev) => {
+            const base = baseReport || prev;
+            if (!base) return null;
+            return {
+              ...base,
+              verifyingSkin: false,
+              headline:
+                base.grade === 'excellent'
+                  ? 'Optical Check Passed — Tap Analyze to Verify Skin'
+                  : base.headline,
+            };
+          });
+        });
     };
     img.onerror = () => {
       if (thisLoadId !== loadIdRef.current) return;
@@ -142,13 +245,16 @@ export default function AnalyzePage({ health }) {
   const handleAnalyze = async () => {
     if (!selectedFile) return;
     if (qualityReport?.isNonSkin) {
+      setErrorType('non_skin');
       setError(
-        'No worries! This looks like a wallpaper, landscape, graphic, or general photo rather than a close-up of human skin. Please upload or take a clear, well-lit close-up photo of the skin area you would like to check.'
+        qualityReport.tips?.[0] ||
+          'No human skin detected in this photo. Please upload or capture a clear close-up of the skin area you want to check.'
       );
       return;
     }
     setAnalyzing(true);
     setError('');
+    setErrorType('general');
     try {
       const hasIntake =
         clinicalIntake &&
@@ -167,16 +273,39 @@ export default function AnalyzePage({ health }) {
         result?.ood_assessment?.is_unrelated_non_skin ||
         result?.ood_assessment?.non_skin_detected ||
         warnLower.includes('not a skin image') ||
-        warnLower.includes('no skin area detected')
+        warnLower.includes('no skin area detected') ||
+        warnLower.includes('no human skin detected')
       );
       if (isNonSkin) {
         if (result?.id) {
           deleteAnalysis(result.id).catch(() => {});
         }
-        setError(
+        applyNonSkinState(
+          null,
           result.warning_message ||
-            'No worries! This looks like a wallpaper, landscape, graphic, or general photo rather than a close-up of human skin. Please upload or take a clear, well-lit close-up photo of the skin area you would like to check.'
+            'No human skin detected in this photo. Please upload or capture a clear, well-lit close-up of the skin area you would like to check.'
         );
+        return;
+      }
+      if (result?.unsuitable_flag || result?.image_quality_status === 'unsuitable') {
+        const qWarns = result?.quality_assessment?.warnings || [];
+        const qMsg = qWarns[0] || result?.warning_message || 'Photo quality is insufficient for reliable analysis.';
+        setQualityReport((prev) =>
+          prev
+            ? {
+                ...prev,
+                score: Math.min(Number(prev.score ?? 30), 32),
+                grade: 'poor',
+                isNonSkin: false,
+                verifyingSkin: false,
+                ready: false,
+                headline: 'Photo Quality Insufficient — Retake Recommended',
+                tips: qWarns.length > 0 ? qWarns : [qMsg],
+              }
+            : prev
+        );
+        setErrorType('quality');
+        setError(qMsg);
         return;
       }
       navigate(`/results/${result.id}`, { state: { analysis: result } });
@@ -290,17 +419,31 @@ export default function AnalyzePage({ health }) {
             />
           )}
 
-          {/* Calm, Reassuring Photo Guidance Banner (never alarming or stressful) */}
+          {/* Clear, Non-Contradictory Photo Guidance Banner */}
           {error && (
-            <div className="flex items-start gap-3 rounded-2xl border border-medical-200 bg-medical-50/70 p-4 text-sm text-navy-900">
-              <Info className="mt-0.5 h-5 w-5 shrink-0 text-medical-600" />
-              <div className="space-y-1.5">
+            <div
+              className={`flex items-start gap-3 rounded-2xl border p-4 text-sm text-navy-900 ${
+                errorType === 'non_skin'
+                  ? 'border-red-300 bg-red-50/90 dark:border-red-900/70 dark:bg-red-950/35'
+                  : errorType === 'quality'
+                  ? 'border-amber-300 bg-amber-50/80 dark:border-amber-900/70 dark:bg-amber-950/30'
+                  : 'border-medical-200 bg-medical-50/70'
+              }`}
+            >
+              {errorType === 'non_skin' ? (
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
+              ) : (
+                <Info className="mt-0.5 h-5 w-5 shrink-0 text-medical-600" />
+              )}
+              <div className="space-y-1">
                 <p className="font-bold">
-                  {error.toLowerCase().includes('skin') || error.toLowerCase().includes('wallpaper')
-                    ? 'No Skin Area Detected — No Worries!'
+                  {errorType === 'non_skin' || error.toLowerCase().includes('no human skin') || error.toLowerCase().includes('no skin area')
+                    ? 'No Human Skin Detected'
+                    : errorType === 'quality'
+                    ? 'Photo Quality Needs Improvement'
                     : 'Friendly Photo Check'}
                 </p>
-                <p className="text-xs leading-relaxed text-slate-600">{error}</p>
+                <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">{error}</p>
               </div>
             </div>
           )}
@@ -392,15 +535,25 @@ export default function AnalyzePage({ health }) {
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 font-semibold ${
-                        qualityReport?.grade === 'poor'
-                          ? 'text-red-700'
+                        qualityReport?.isNonSkin || qualityReport?.grade === 'poor'
+                          ? 'text-red-700 dark:text-red-400'
+                          : qualityReport?.verifyingSkin
+                          ? 'text-slate-600 dark:text-slate-300'
                           : qualityReport?.grade === 'fair'
-                          ? 'text-amber-800'
-                          : 'text-emerald-700'
+                          ? 'text-amber-800 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
                       }`}
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      {qualityReport
+                      {qualityReport?.isNonSkin || qualityReport?.grade === 'poor' ? (
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      {qualityReport?.isNonSkin
+                        ? 'No Skin Detected'
+                        : qualityReport?.verifyingSkin
+                        ? 'Verifying Skin…'
+                        : qualityReport
                         ? `Quality ${qualityReport.score}/100`
                         : t('analyze.readyQualityCheck')}
                     </span>
@@ -444,12 +597,23 @@ export default function AnalyzePage({ health }) {
                   </button>
                   <button
                     type="button"
-                    disabled={analyzing || (health && !health.model_loaded)}
+                    disabled={
+                      analyzing ||
+                      qualityReport?.isNonSkin ||
+                      qualityReport?.verifyingSkin ||
+                      (health && !health.model_loaded)
+                    }
                     onClick={handleAnalyze}
-                    className="btn-primary px-6 py-3 text-sm"
+                    className="btn-primary px-6 py-3 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <ScanSearch className="h-4.5 w-4.5" />
-                    {analyzing ? t('analyze.analyzingBtn') : t('analyze.analyzeBtn')}
+                    {analyzing
+                      ? t('analyze.analyzingBtn')
+                      : qualityReport?.verifyingSkin
+                      ? 'Verifying Skin…'
+                      : qualityReport?.isNonSkin
+                      ? 'Upload a Skin Photo'
+                      : t('analyze.analyzeBtn')}
                   </button>
                 </div>
               </div>

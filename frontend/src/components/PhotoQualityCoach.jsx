@@ -35,22 +35,22 @@ const STATUS_STYLE = {
 
 const GRADE_THEME = {
   excellent: {
-    container: 'border-emerald-200 bg-emerald-50/40',
+    container: 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/25',
     ringStroke: '#10b981',
-    badge: 'bg-emerald-100 text-emerald-800',
-    scoreText: 'text-emerald-700',
+    badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300',
+    scoreText: 'text-emerald-700 dark:text-emerald-400',
   },
   fair: {
-    container: 'border-amber-200 bg-amber-50/40',
+    container: 'border-amber-200 bg-amber-50/40 dark:border-amber-900/60 dark:bg-amber-950/25',
     ringStroke: '#f59e0b',
-    badge: 'bg-amber-100 text-amber-900',
-    scoreText: 'text-amber-800',
+    badge: 'bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300',
+    scoreText: 'text-amber-800 dark:text-amber-400',
   },
   poor: {
-    container: 'border-red-200 bg-red-50/90',
+    container: 'border-red-200 bg-red-50/90 dark:border-red-900/70 dark:bg-red-950/35',
     ringStroke: '#ef4444',
-    badge: 'bg-red-100 text-red-800',
-    scoreText: 'text-red-700',
+    badge: 'bg-red-100 text-red-800 dark:bg-red-950/80 dark:text-red-300',
+    scoreText: 'text-red-700 dark:text-red-400',
   },
 };
 
@@ -160,14 +160,22 @@ export default function PhotoQualityCoach({
         >
           <span
             className={`h-2 w-2 rounded-full ${
-              quality.grade === 'excellent'
+              quality.isNonSkin
+                ? 'bg-red-500'
+                : quality.verifyingSkin
+                ? 'bg-emerald-400 animate-pulse'
+                : quality.grade === 'excellent'
                 ? 'bg-emerald-500'
                 : quality.grade === 'fair'
                 ? 'bg-amber-500'
                 : 'bg-red-500'
             }`}
           />
-          {quality.grade === 'excellent'
+          {quality.isNonSkin
+            ? 'No Skin Detected'
+            : quality.verifyingSkin
+            ? 'Verifying Skin…'
+            : quality.grade === 'excellent'
             ? 'Ready'
             : quality.grade === 'fair'
             ? 'Check Tips'
@@ -184,10 +192,10 @@ export default function PhotoQualityCoach({
           return (
             <div
               key={key}
-              className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-white/90 px-3 py-2.5"
+              className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-white/90 dark:bg-[#141917] dark:border-[#26302b] px-3 py-2.5"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-medical-600">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-[#1b231f] text-medical-600">
                   <MetricIcon className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
@@ -207,7 +215,7 @@ export default function PhotoQualityCoach({
 
       {/* Actionable Coaching Tips (when any metric can be improved) */}
       {quality.tips && quality.tips.length > 0 && (
-        <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3 space-y-1.5">
+        <div className="rounded-xl border border-slate-200/80 bg-white/80 dark:bg-[#141917] dark:border-[#26302b] p-3 space-y-1.5">
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-navy-900">
             How to Get a Clearer Scan
           </p>

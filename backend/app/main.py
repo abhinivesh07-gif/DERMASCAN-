@@ -87,6 +87,7 @@ _RATE_LIMIT_LOCK = threading.Lock()
 _RATE_LIMIT_BUCKETS: dict[tuple[str, str], deque[float]] = {}
 _RATE_LIMIT_WINDOW_SECONDS = 60.0
 _RATE_LIMIT_RULES: dict[tuple[str, str], int] = {
+    ("POST", "/api/analyze/precheck"): 40,
     ("POST", "/api/analyze"): 20,
     ("POST", "/api/auth/otp/send"): 8,
     ("POST", "/api/auth/login"): 20,

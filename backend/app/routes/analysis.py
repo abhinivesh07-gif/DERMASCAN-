@@ -72,6 +72,50 @@ def _assert_record_owner(
     return record
 
 
+@router.post("/analyze/precheck")
+async def precheck_skin_image(
+    request: Request,
+    file: UploadFile = File(...),
+):
+    """Fast neural skin-region & quality pre-check before running full analysis."""
+    from pathlib import Path as _Path
+    from fastapi.concurrency import run_in_threadpool
+    from app.config import settings
+    from ml.preprocess import InvalidImageError, load_and_validate_image
+
+    filename = file.filename or "upload.jpg"
+    ext = _Path(filename).suffix.lower()
+    if ext not in settings.ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file extension '{ext or 'none'}'. Only JPG, JPEG, PNG, and WEBP images are allowed.",
+        )
+    if (
+        file.content_type
+        and file.content_type.lower() not in settings.ALLOWED_MIME_TYPES
+        and file.content_type != "application/octet-stream"
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported MIME type '{file.content_type}'. Please upload a JPG, PNG, or WEBP image.",
+        )
+    raw_bytes = await file.read(settings.MAX_UPLOAD_BYTES + 1)
+    if len(raw_bytes) == 0:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(raw_bytes) > settings.MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File exceeds maximum allowed size of {settings.MAX_UPLOAD_MB} MB.",
+        )
+    try:
+        pil_image = await run_in_threadpool(load_and_validate_image, raw_bytes)
+    except InvalidImageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    predictor = request.app.state.predictor
+    return await run_in_threadpool(predictor.precheck, pil_image)
+
+
 @router.post("/analyze", response_model=AnalysisResponse)
 async def analyze_skin_image(
     request: Request,

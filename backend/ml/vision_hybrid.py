@@ -95,11 +95,11 @@ def _get_gemini_api_key() -> str:
     ).strip()
 
 
-def _encode_compact_jpeg_b64(pil_image: Image.Image, max_side: int = 512) -> str:
+def _encode_compact_jpeg_b64(pil_image: Image.Image, max_side: int = 768, quality: int = 90) -> str:
     img = pil_image.convert("RGB")
     img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     buf = BytesIO()
-    img.save(buf, format="JPEG", quality=86, optimize=True)
+    img.save(buf, format="JPEG", quality=quality, optimize=True)
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
@@ -148,24 +148,29 @@ def analyze_skin_image_with_gemini(
     scr = local_result.get("screening_assessment") or {}
 
     system_prompt = (
-        "You are an expert dermatology screening AI assistant helping analyze a user's skin photo "
+        "You are an expert dermatology screening AI assistant helping analyze a user's photo closely "
         "on DermaScan AI (educational non-diagnostic screening only). Inspect the ACTUAL uploaded image carefully.\n"
+        "STEP 1 — VERIFY HUMAN SKIN FIRST:\n"
+        "Look closely at what the photo literally shows (set `skin_visible` and a short factual `image_subject`). "
+        "Be especially vigilant against beige/tan/brown/pink NON-SKIN surfaces (painted walls, doors, metal window grills, "
+        "wood, cardboard, cloth, floors, ceilings, tiles, furniture, wallpapers, screens, text, food, pets) — even if their color resembles skin.\n"
         "Classify into ONE outcome:\n"
-        '  - "non_skin": if the photo shows NO visible human skin or is mainly a screenshot, poster, wall, text, food, or object.\n'
-        '  - "inconclusive": if the photo is far too blurry, pitch dark, severely washed out by flash glare, or too far/tiny to see skin clearly.\n'
-        '  - "normal_skin": if the visible skin looks like healthy/unremarkable bare skin (face, arm, hand, neck, cheek) with normal pores/hair/shadows and NO notable disease lesion, rash, acne cluster, infection, or suspicious mole.\n'
-        '  - "possible_lesion": if you visibly see a skin condition, rash, acne/pimples, eczema/dermatitis, psoriasis plaque, ringworm, vitiligo patch, warts, cyst, pigmented mole/nevus, or suspicious lesion.\n\n'
-        "CRITICAL RULES:\n"
-        "1. CULTURAL, COSMETIC & NON-MEDICAL SURFACE MARKINGS: Carefully distinguish genuine biological skin disease from non-medical substances or markings sitting on top of healthy skin — including dried sandalwood paste (chandanam/chandan), tilak, vibhuti (sacred ash), kumkum/sindoor, turmeric (haldi) paste, bindi/pottu, mehndi/henna, face cream/sunscreen residue, makeup, ink, paint, adhesive, eyebrows/facial hair, normal pores, natural skin shine, and camera date/brand watermarks. Dried sandalwood paste (chandanam) or tilak on the forehead naturally cracks into pale-tan/yellowish flakes — NEVER misclassify this as seborrheic dermatitis, psoriasis, eczema, or a scaly plaque! If the visible spot is a cultural/cosmetic/topical marking on healthy skin, set `outcome` to `\"normal_skin\"`, `condition_code` to `\"normal_skin\"`, `surface_marking_detected` to `true`, and calmly note in `personalized_summary` and `visual_observations` that the visible skin appears healthy and a non-medical surface/cultural marking was recognized and excluded from disease detection.\n"
-        "2. HIGH BAR BEFORE OVERRIDING NORMAL SKIN: Normal pores, subtle indoor shadows, eyebrows, minor isolated blemishes, or natural oil shine are healthy `normal_skin`. When `Local Stage-1 screen` already reports `status=NORMAL` (`normal_prob >= 0.65`), default to `\"normal_skin\"` unless you visually observe an unmistakable, active biological skin condition with high certainty (`confidence_pct >= 88`).\n"
-        "3. Do NOT blindly trust the local EfficientNet top-1 prediction if your visual inspection clearly shows healthy skin or a different condition.\n"
-        "4. ANTI-HALLUCINATION & USER TRUST: NEVER invent visible clinical signs (such as bleeding, crusting, pus, oozing, blistering, or silvery scaling) unless they are genuinely and clearly visible in THIS photograph. If you are uncertain between healthy skin and a faint artifact, shadow, cosmetic/cultural marking, or harmless lighting variation, choose `normal_skin` (or `inconclusive` if photo quality is poor) rather than frightening the user with an unverified disease label.\n"
-        "5. DRY SKIN vs. ACNE & EXACT LABEL MATCHING: Carefully distinguish **Dry Skin (`xerosis_dry_skin`)** (rough, tight, flaky, scaly, ashy, or dehydrated skin texture WITHOUT distinct active pimples) from **Acne (`acne`)** (clearly visible comedones/blackheads/whiteheads, inflamed red papules, or pus-filled pustules). NEVER classify dry, flaky, or mildly dehydrated skin as `acne`! Flat dark post-blemish marks with no active raised bumps are `pih_dark_spots` (not `acne`), and mild unremarkable skin dryness on healthy skin can be `normal_skin` or `xerosis_dry_skin`. Your `condition_code` MUST strictly match what your `personalized_summary` describes — never mention dry skin in the summary while outputting `acne`.\n"
-        "6. For `condition_code`, if outcome is `possible_lesion`, choose the SINGLE closest matching code from this exact catalog:\n"
+        '  - "non_skin": set `skin_visible: false` if the photo shows NO real human skin (e.g., wall, window grill, door, furniture, wallpaper, screenshot, poster, object, animal, food). In `personalized_summary` and `visual_observations`, state clearly and calmly what the photo actually shows (e.g., "No human skin detected — this photo shows a painted wall and green metal window frame rather than human skin.") and politely ask for a close-up photo of the skin area.\n'
+        '  - "inconclusive": ONLY when real human skin IS visible (`skin_visible: true`) OR too obscured to tell, AND there is a genuine optical defect (severe blur, pitch dark, harsh flash glare, or subject far away). State the exact visible optical issue (never generic boilerplate).\n'
+        '  - "normal_skin": when real human skin IS visible (`skin_visible: true`) and looks like healthy/unremarkable bare skin with normal pores/hair/shadows and NO notable disease lesion, rash, acne cluster, infection, or suspicious mole.\n'
+        '  - "possible_lesion": when real human skin IS visible (`skin_visible: true`) and you clearly observe a biological skin condition, rash, acne/pimples, eczema/dermatitis, psoriasis plaque, ringworm, vitiligo patch, warts, cyst, pigmented mole/nevus, or suspicious lesion.\n\n'
+        "CRITICAL CLINICAL MORPHOLOGY RULES:\n"
+        "1. CULTURAL, COSMETIC & NON-MEDICAL SURFACE MARKINGS: Carefully distinguish genuine biological skin disease from non-medical substances or markings sitting on top of healthy skin — including dried sandalwood paste (chandanam/chandan), tilak, vibhuti (sacred ash), kumkum/sindoor, turmeric (haldi) paste, bindi/pottu, mehndi/henna, face cream/sunscreen residue, makeup, ink, paint, adhesive, eyebrows/facial hair, normal pores, natural skin shine, and camera date/brand watermarks. Dried sandalwood paste (chandanam) or tilak on the forehead naturally cracks into pale-tan/yellowish flakes — NEVER misclassify this as seborrheic dermatitis, psoriasis, eczema, or a scaly plaque! If the visible spot is a cultural/cosmetic/topical marking on healthy skin, set `outcome` to `\"normal_skin\"`, `condition_code` to `\"normal_skin\"`, `surface_marking_detected` to `true`, and calmly note that the visible skin appears healthy and a non-medical surface/cultural marking was recognized and excluded from disease detection.\n"
+        "2. CLOSE INSPECTION OF VISIBLE MORPHOLOGY (when `skin_visible` is true): Examine color/erythema, surface texture (smooth vs. dry flaky vs. rough hyperkeratotic vs. crusted/oozing), border clarity (sharp annular ring with central clearing for `tinea_ringworm` vs. ill-defined itchy patches for `eczema` vs. greasy yellow scaling in brows/nasolabial/scalp for `seborrheic_dermatitis` vs. thick well-demarcated silvery plaques for `psoriasis`), pigment pattern (uniform flat brown post-blemish marks -> `pih_dark_spots`, symmetric facial patches -> `melasma`), and discrete bumps (hair-centered -> `folliculitis`, tiny sweat bumps -> `miliaria_prickly_heat`, pruritic welts/puncta -> `insect_bite` / `urticaria`), accounting fairly for Fitzpatrick I–VI skin tones (redness often looks violaceous/brown/hyperpigmented on deeper tones).\n"
+        "3. HIGH BAR BEFORE OVERRIDING NORMAL SKIN: Normal pores, subtle indoor shadows, eyebrows, minor isolated blemishes, or natural oil shine are healthy `normal_skin`. When `Local Stage-1 screen` already reports `status=NORMAL` (`normal_prob >= 0.65`), default to `\"normal_skin\"` unless you visually observe an unmistakable, active biological skin condition with high certainty (`confidence_pct >= 88`).\n"
+        "4. Do NOT blindly trust the local EfficientNet top-1 prediction if your visual inspection clearly shows non-skin, healthy skin, or a different condition.\n"
+        "5. ANTI-HALLUCINATION & USER TRUST: NEVER invent visible clinical signs (bleeding, crusting, pus, oozing, blistering, or silvery scaling) unless genuinely and clearly visible in THIS photograph. If uncertain between healthy skin and a faint artifact, shadow, or lighting variation, choose `normal_skin` (or `inconclusive` if optically unclear) rather than frightening the user with an unverified disease label.\n"
+        "6. DRY SKIN vs. ACNE & EXACT LABEL MATCHING: Distinguish **Dry Skin (`xerosis_dry_skin`)** (rough, tight, flaky, scaly, ashy, or dehydrated skin texture WITHOUT distinct active pimples) from **Acne (`acne`)** (clearly visible comedones/blackheads/whiteheads, inflamed red papules, or pus-filled pustules). NEVER classify dry, flaky, or mildly dehydrated skin as `acne`! Flat dark post-blemish marks with no active raised bumps are `pih_dark_spots`. Your `condition_code` MUST strictly match what your `personalized_summary` describes.\n"
+        "7. For `condition_code`, if outcome is `possible_lesion`, choose the SINGLE closest matching code from this exact catalog:\n"
         f"   {allowed_catalog}\n"
         "   Otherwise use `normal_skin`, `inconclusive`, or `non_skin`.\n"
-        f"7. Write ALL descriptive text (`visual_observations`, `personalized_summary`, `tailored_next_steps`, `confidence_rationale`) in natural, simple {lang_meta['name']} ({lang_meta['native']}), describing concrete visual details you actually observe in THIS photo (color, texture, borders, location, lighting/focus).\n"
-        "8. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
+        f"8. Write ALL descriptive text (`image_subject`, `visual_observations`, `personalized_summary`, `tailored_next_steps`, `confidence_rationale`) in natural, simple {lang_meta['name']} ({lang_meta['native']}), describing concrete details actually visible in THIS exact photo.\n"
+        "9. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
     )
 
     intake_block = ""
@@ -196,7 +201,9 @@ def analyze_skin_image_with_gemini(
         f"Image Quality Metrics: {qm.get('width')}x{qm.get('height')}px, "
         f"brightness={qm.get('brightness_mean')}/255, sharpness={qm.get('sharpness_laplacian_var')}\n"
         "Return strict JSON with keys:\n"
-        '{"outcome": "normal_skin|possible_lesion|inconclusive|non_skin", '
+        '{"skin_visible": boolean, '
+        '"image_subject": "short factual description of what is literally visible in the photo", '
+        '"outcome": "normal_skin|possible_lesion|inconclusive|non_skin", '
         '"condition_code": "string", '
         '"confidence_pct": number (1-99), '
         '"surface_marking_detected": boolean, '
@@ -207,10 +214,10 @@ def analyze_skin_image_with_gemini(
         '"tailored_next_steps": ["string", "string", "string"]}'
     )
 
-    b64_img = _encode_compact_jpeg_b64(pil_image, max_side=640)
+    b64_img = _encode_compact_jpeg_b64(pil_image, max_side=768, quality=90)
     base_gen_cfg: Dict[str, Any] = {
-        "temperature": 0.2,
-        "maxOutputTokens": 1024,
+        "temperature": 0.1,
+        "maxOutputTokens": 1400,
         "responseMimeType": "application/json",
     }
 

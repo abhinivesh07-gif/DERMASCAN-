@@ -117,6 +117,21 @@ export async function fetchStatistics(lang = 'en') {
   return handleResponse(res);
 }
 
+export async function precheckSkinPhoto(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/analyze/precheck`,
+    {
+      method: 'POST',
+      headers: getHeaders(),
+      body: formData,
+    },
+    20000
+  );
+  return handleResponse(res);
+}
+
 export async function analyzeImage(
   file,
   mode = 'dermoscopic',

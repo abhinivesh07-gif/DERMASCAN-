@@ -326,7 +326,7 @@ export function analyzeImageDataQuality(imageData, naturalWidth, naturalHeight) 
     resolutionStatus === 'fail';
 
   let grade = 'excellent';
-  let headline = 'Excellent Photo Quality — Ready for AI Scan';
+  let headline = 'Good Lighting & Focus — Checking Skin Region…';
   if (isNonSkin) {
     grade = 'poor';
     headline = 'No Skin Area Detected — Please Upload a Skin Photo';

@@ -281,21 +281,38 @@ def _extract_stored_outcome_meta(record: AnalysisRecord) -> Dict[str, Any]:
         if (cat_code == "inconclusive" or bool(record.unsuitable_flag) or record.image_quality_status == "unsuitable")
         else "POSSIBLE LESION"
     )
+    ood_meta = meta.get("ood_assessment") or {}
+    is_non_skin_record = bool(
+        ood_meta.get("is_unrelated_non_skin") or ood_meta.get("non_skin_detected")
+    )
+    non_skin_fallback_msg = (
+        "No human skin detected in this photo. It appears to show a non-skin surface, "
+        "wall, object, or background rather than a close-up of human skin. Please upload "
+        "or capture a clear, well-lit close-up of the skin area you would like to check."
+    )
+
     prediction_status = str(meta.get("prediction_status") or default_status)
-    if bool(record.unsuitable_flag) or record.image_quality_status == "unsuitable":
+    if is_non_skin_record or bool(record.unsuitable_flag) or record.image_quality_status == "unsuitable":
         prediction_status = "INCONCLUSIVE"
 
     default_warning = (
-        INSUFFICIENT_QUALITY_MESSAGE
-        if (bool(record.unsuitable_flag) or record.image_quality_status == "unsuitable")
+        non_skin_fallback_msg
+        if is_non_skin_record
         else (
-            "No supported visible skin lesion detected. Automated screening cannot guarantee the absence of skin disease."
-            if prediction_status == "NORMAL"
-            else "Educational AI screening result only — not a medical diagnosis. Consult a qualified dermatologist."
+            INSUFFICIENT_QUALITY_MESSAGE
+            if (bool(record.unsuitable_flag) or record.image_quality_status == "unsuitable")
+            else (
+                "No supported visible skin lesion detected. Automated screening cannot guarantee the absence of skin disease."
+                if prediction_status == "NORMAL"
+                else "Educational AI screening result only — not a medical diagnosis. Consult a qualified dermatologist."
+            )
         )
     )
     warning_message = str(meta.get("warning_message") or default_warning)
-    if bool(record.unsuitable_flag) or record.image_quality_status == "unsuitable":
+    if is_non_skin_record:
+        if not warning_message or warning_message.strip() == INSUFFICIENT_QUALITY_MESSAGE:
+            warning_message = non_skin_fallback_msg
+    elif bool(record.unsuitable_flag) or record.image_quality_status == "unsuitable":
         warning_message = INSUFFICIENT_QUALITY_MESSAGE
 
     return {
@@ -706,10 +723,16 @@ async def process_image_analysis(
                 ai_personal_summary = v_summary
 
             outcome = str(v_res.get("outcome") or "").strip().lower()
+            v_skin_visible = v_res.get("skin_visible")
+            v_subject = str(v_res.get("image_subject") or "").strip()
+            gemini_says_non_skin = (outcome == "non_skin") or (v_skin_visible is False)
             v_code = _normalize_vision_condition_code(str(v_res.get("condition_code") or ""), mode)
             v_code = _reconcile_vision_code_with_summary(v_code, v_summary, v_obs, mode)
             v_conf = max(0.35, min(0.97, float(v_res.get("confidence_pct", 78)) / 100.0))
-            local_is_non_skin = bool((result.get("ood_assessment") or {}).get("is_unrelated_non_skin"))
+            local_is_non_skin = bool(
+                (result.get("ood_assessment") or {}).get("is_unrelated_non_skin")
+                or (result.get("ood_assessment") or {}).get("non_skin_detected")
+            )
             local_status = str(result.get("prediction_status") or "")
             local_normal_prob = float((result.get("screening_assessment") or {}).get("normal_probability") or 0.0)
             surface_marking = bool(v_res.get("surface_marking_detected"))
@@ -718,94 +741,117 @@ async def process_image_analysis(
                 and (sanitized_intake.get("symptoms") or sanitized_intake.get("recent_change") == "changing")
             )
 
-            # Surface-marking guard: cultural/cosmetic topical markings (e.g., sandalwood paste/tilak/bindi)
-            # sitting on healthy skin must never trigger a false lesion alert.
-            if surface_marking and (outcome != "possible_lesion" or v_conf < 0.90 or local_status == "NORMAL"):
-                outcome = "normal_skin"
-                v_conf = max(v_conf, local_normal_prob, 0.86)
-                if not v_summary or "dermatitis" in v_summary.lower() or "lesion" in v_summary.lower() or "plaque" in v_summary.lower():
-                    v_summary = (
-                        "Normal skin — the visible skin appears healthy. A non-medical surface or cultural marking "
-                        "(such as sandalwood paste/tilak, bindi, powder, or cosmetic residue) was recognized and "
-                        "excluded from disease screening. Educational screening only; consult a dermatologist for "
-                        "any persistent skin concern."
+            # Non-skin guard runs FIRST so photo-specific non-skin descriptions (e.g., wall, grill,
+            # object, wallpaper) are NEVER discarded or replaced by an image-quality error.
+            if local_is_non_skin or gemini_says_non_skin:
+                summary_lower = v_summary.lower()
+                if v_summary and ("skin" in summary_lower or "no human" in summary_lower or "non-skin" in summary_lower):
+                    non_skin_msg = v_summary
+                elif v_subject:
+                    non_skin_msg = (
+                        f"No human skin detected — this photo appears to show {v_subject} rather than "
+                        "a close-up of human skin. Please upload or capture a clear, well-lit close-up "
+                        "of the actual skin area you would like to check."
                     )
-                    ai_personal_summary = v_summary
-
-            if not local_is_non_skin and result.get("image_quality_status") != "unsuitable":
-                if outcome == "normal_skin":
-                    if result.get("prediction_status") != "NORMAL" or float(result.get("confidence_score", 0)) < 0.90:
-                        result["prediction_status"] = "NORMAL"
-                        result["predicted_class"] = "normal_skin"
-                        result["predicted_category"] = "normal_skin"
-                        result["confidence"] = round(v_conf, 6)
-                        result["confidence_score"] = round(v_conf, 6)
-                        result["warning_message"] = (
-                            v_summary
-                            or "Normal skin — no visible skin infection or disease detected in this photograph. "
-                               "Educational AI screening only; consult a dermatologist for any symptom concerns."
-                        )
-                        result["all_predictions"] = [
-                            {"category": "normal_skin", "probability": round(v_conf, 6)},
-                            {"category": "supported_lesion", "probability": round(1.0 - v_conf, 6)},
-                        ]
-                elif outcome == "non_skin":
-                    ood_now = dict(result.get("ood_assessment") or {})
-                    ood_now["is_ood"] = True
-                    ood_now["is_unrelated_non_skin"] = True
-                    ood_now["non_skin_detected"] = True
-                    result["ood_assessment"] = ood_now
-                    result["prediction_status"] = "INCONCLUSIVE"
-                    result["predicted_class"] = "inconclusive"
-                    result["predicted_category"] = "inconclusive"
-                    result["confidence"] = round(v_conf, 6)
-                    result["confidence_score"] = round(v_conf, 6)
-                    result["warning_message"] = (
-                        v_summary
-                        or "Not a skin image: this photo does not clearly show human skin. Please upload or capture a close-up of the skin area."
+                else:
+                    non_skin_msg = str(result.get("warning_message") or "").strip() or (
+                        "No human skin detected in this photo. Please upload or capture a clear, "
+                        "well-lit close-up of the skin area you would like to check."
                     )
-                elif outcome == "inconclusive":
-                    result["prediction_status"] = "INCONCLUSIVE"
-                    result["predicted_class"] = "inconclusive"
-                    result["predicted_category"] = "inconclusive"
-                    result["confidence"] = round(min(v_conf, 0.45), 6)
-                    result["confidence_score"] = round(min(v_conf, 0.45), 6)
-                    if v_summary:
-                        result["warning_message"] = v_summary
-                elif outcome == "possible_lesion" and v_code:
-                    # Stage-1 Normal-Skin Consensus Guard: do not allow a borderline (<88%) cloud vision
-                    # override to flip a healthy PyTorch Stage-1 NORMAL prediction into a false lesion
-                    # when the user reported no active symptoms.
-                    if local_status == "NORMAL" and local_normal_prob >= 0.65 and not has_active_symptoms and v_conf < 0.88:
-                        ai_visual_obs = None
-                        ai_tailored_steps = None
-                        ai_personal_summary = None
-                    else:
-                        from ml.categories import HAM10000_CLASSES
-                        from ml.clinical_categories import CLINICAL_CLASSES
-                        from ml.condition_diagnosis_profiles import EXTENDED_REFERENCE_CONDITIONS
-
-                        valid_set = (
-                            set(HAM10000_CLASSES)
-                            if mode == "dermoscopic"
-                            else (set(CLINICAL_CLASSES) | set(EXTENDED_REFERENCE_CONDITIONS.keys()))
+                ood_now = dict(result.get("ood_assessment") or {})
+                ood_now["is_ood"] = True
+                ood_now["is_unrelated_non_skin"] = True
+                ood_now["non_skin_detected"] = True
+                if v_subject:
+                    ood_now["detected_subject"] = v_subject
+                result["ood_assessment"] = ood_now
+                q_now = dict(result.get("quality_assessment") or {})
+                q_now["status"] = "unsuitable"
+                q_now["is_suitable"] = False
+                q_now["warnings"] = [non_skin_msg]
+                result["quality_assessment"] = q_now
+                result["image_quality_status"] = "unsuitable"
+                result["prediction_status"] = "INCONCLUSIVE"
+                result["predicted_class"] = "inconclusive"
+                result["predicted_category"] = "inconclusive"
+                result["confidence"] = round(max(v_conf, float(result.get("confidence_score") or 0.0)), 6)
+                result["confidence_score"] = result["confidence"]
+                result["warning_message"] = non_skin_msg
+                ai_personal_summary = non_skin_msg
+            else:
+                # Surface-marking guard: cultural/cosmetic topical markings (e.g., sandalwood paste/tilak/bindi)
+                # sitting on healthy skin must never trigger a false lesion alert.
+                if surface_marking and (outcome != "possible_lesion" or v_conf < 0.90 or local_status == "NORMAL"):
+                    outcome = "normal_skin"
+                    v_conf = max(v_conf, local_normal_prob, 0.86)
+                    if not v_summary or "dermatitis" in v_summary.lower() or "lesion" in v_summary.lower() or "plaque" in v_summary.lower():
+                        v_summary = (
+                            "Normal skin — the visible skin appears healthy. A non-medical surface or cultural marking "
+                            "(such as sandalwood paste/tilak, bindi, powder, or cosmetic residue) was recognized and "
+                            "excluded from disease screening. Educational screening only; consult a dermatologist for "
+                            "any persistent skin concern."
                         )
-                        if v_code in valid_set:
-                            result["prediction_status"] = "POSSIBLE LESION"
-                            result["predicted_class"] = v_code
-                            result["predicted_category"] = v_code
+                        ai_personal_summary = v_summary
+
+                if result.get("image_quality_status") != "unsuitable":
+                    if outcome == "normal_skin":
+                        if result.get("prediction_status") != "NORMAL" or float(result.get("confidence_score", 0)) < 0.90:
+                            result["prediction_status"] = "NORMAL"
+                            result["predicted_class"] = "normal_skin"
+                            result["predicted_category"] = "normal_skin"
                             result["confidence"] = round(v_conf, 6)
                             result["confidence_score"] = round(v_conf, 6)
-                            if v_summary:
-                                result["warning_message"] = v_summary
-                            existing = [p for p in result["all_predictions"] if p.get("category") != v_code]
-                            rem_budget = max(0.01, 1.0 - v_conf)
-                            rem_sum = sum(max(1e-6, float(p.get("probability", 0))) for p in existing) or 1.0
-                            rebuilt = [{"category": v_code, "probability": round(v_conf, 6)}]
-                            for p in existing:
-                                scaled = (max(1e-6, float(p.get("probability", 0))) / rem_sum) * rem_budget
-                                rebuilt.append({"category": p["category"], "probability": round(scaled, 6)})
-                            result["all_predictions"] = rebuilt
+                            result["warning_message"] = (
+                                v_summary
+                                or "Normal skin — no visible skin infection or disease detected in this photograph. "
+                                   "Educational AI screening only; consult a dermatologist for any symptom concerns."
+                            )
+                            result["all_predictions"] = [
+                                {"category": "normal_skin", "probability": round(v_conf, 6)},
+                                {"category": "supported_lesion", "probability": round(1.0 - v_conf, 6)},
+                            ]
+                    elif outcome == "inconclusive":
+                        result["prediction_status"] = "INCONCLUSIVE"
+                        result["predicted_class"] = "inconclusive"
+                        result["predicted_category"] = "inconclusive"
+                        result["confidence"] = round(min(v_conf, 0.45), 6)
+                        result["confidence_score"] = round(min(v_conf, 0.45), 6)
+                        if v_summary:
+                            result["warning_message"] = v_summary
+                    elif outcome == "possible_lesion" and v_code:
+                        # Stage-1 Normal-Skin Consensus Guard: do not allow a borderline (<88%) cloud vision
+                        # override to flip a healthy PyTorch Stage-1 NORMAL prediction into a false lesion
+                        # when the user reported no active symptoms.
+                        if local_status == "NORMAL" and local_normal_prob >= 0.65 and not has_active_symptoms and v_conf < 0.88:
+                            ai_visual_obs = None
+                            ai_tailored_steps = None
+                            ai_personal_summary = None
+                        else:
+                            from ml.categories import HAM10000_CLASSES
+                            from ml.clinical_categories import CLINICAL_CLASSES
+                            from ml.condition_diagnosis_profiles import EXTENDED_REFERENCE_CONDITIONS
+
+                            valid_set = (
+                                set(HAM10000_CLASSES)
+                                if mode == "dermoscopic"
+                                else (set(CLINICAL_CLASSES) | set(EXTENDED_REFERENCE_CONDITIONS.keys()))
+                            )
+                            if v_code in valid_set:
+                                result["prediction_status"] = "POSSIBLE LESION"
+                                result["predicted_class"] = v_code
+                                result["predicted_category"] = v_code
+                                result["confidence"] = round(v_conf, 6)
+                                result["confidence_score"] = round(v_conf, 6)
+                                if v_summary:
+                                    result["warning_message"] = v_summary
+                                existing = [p for p in result["all_predictions"] if p.get("category") != v_code]
+                                rem_budget = max(0.01, 1.0 - v_conf)
+                                rem_sum = sum(max(1e-6, float(p.get("probability", 0))) for p in existing) or 1.0
+                                rebuilt = [{"category": v_code, "probability": round(v_conf, 6)}]
+                                for p in existing:
+                                    scaled = (max(1e-6, float(p.get("probability", 0))) / rem_sum) * rem_budget
+                                    rebuilt.append({"category": p["category"], "probability": round(scaled, 6)})
+                                result["all_predictions"] = rebuilt
     except Exception:
         pass
 
