@@ -233,6 +233,13 @@ def lookup_category_info(code: str, mode: str = "dermoscopic") -> Dict[str, Any]
         return dict(CLINICAL_CATEGORY_INFO[code])
     if code in LEGACY_CLINICAL_CATEGORY_INFO:
         return dict(LEGACY_CLINICAL_CATEGORY_INFO[code])
+    try:
+        from ml.condition_diagnosis_profiles import EXTENDED_REFERENCE_CONDITIONS
+
+        if code in EXTENDED_REFERENCE_CONDITIONS:
+            return dict(EXTENDED_REFERENCE_CONDITIONS[code])
+    except Exception:
+        pass
     return {
         "code": code,
         "name": code,
@@ -1327,8 +1334,9 @@ class DermaScanPredictor:
                     m_h, m_w = int(h_in * 0.075), int(w_in * 0.075)
                     crop = input_tensor[:, :, m_h : h_in - m_h, m_w : w_in - m_w]
                     crop_resized = F.interpolate(crop, size=(h_in, w_in), mode="bilinear", align_corners=False)
-                    logits_crop = slot.model(crop_resized).detach().float()
-                    logits = 0.60 * logits_orig + 0.25 * logits_flip + 0.15 * logits_crop
+                    tta_batch = torch.cat([flipped_tensor, crop_resized], dim=0)
+                    logits_tta = slot.model(tta_batch).detach().float()
+                    logits = 0.60 * logits_orig + 0.25 * logits_tta[0:1] + 0.15 * logits_tta[1:2]
             except Exception:
                 pass
             if slot.ood_centroids is not None and slot.ood_min_cosine is not None:

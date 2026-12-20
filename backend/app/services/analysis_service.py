@@ -512,6 +512,111 @@ def serialize_history_summary(record: AnalysisRecord, lang: str = "en") -> Dict[
     }
 
 
+_VISION_CLINICAL_ALIASES: Dict[str, str] = {
+    "dry_skin": "xerosis_dry_skin",
+    "dry skin": "xerosis_dry_skin",
+    "xerosis": "xerosis_dry_skin",
+    "xerosis_cutis": "xerosis_dry_skin",
+    "dryness": "xerosis_dry_skin",
+    "flaky_skin": "xerosis_dry_skin",
+    "dehydrated_skin": "xerosis_dry_skin",
+    "prickly_heat": "miliaria_prickly_heat",
+    "heat_rash": "miliaria_prickly_heat",
+    "miliaria": "miliaria_prickly_heat",
+    "dark_spots": "pih_dark_spots",
+    "pih": "pih_dark_spots",
+    "hyperpigmentation": "pih_dark_spots",
+    "acne_marks": "pih_dark_spots",
+    "dandruff": "dandruff_pityriasis",
+    "chapped_lips": "chapped_lips_cheilitis",
+    "cheilitis": "chapped_lips_cheilitis",
+    "skin_tags": "acrochordons_skin_tags",
+    "dark_circles": "dark_circles_periorbital",
+    "ingrown_hair": "ingrown_hair_pfb",
+    "razor_bumps": "ingrown_hair_pfb",
+}
+
+
+def _normalize_vision_condition_code(raw_code: str, mode: str) -> str:
+    code = str(raw_code or "").strip().lower()
+    if mode == "clinical":
+        return _VISION_CLINICAL_ALIASES.get(code, code)
+    return code
+
+
+def _has_unnegated_term(text: str, terms: tuple[str, ...]) -> bool:
+    for term in terms:
+        start = 0
+        while True:
+            idx = text.find(term, start)
+            if idx == -1:
+                break
+            prefix = text[max(0, idx - 22) : idx]
+            if not any(neg in prefix for neg in ("no ", "not ", "without ", "no active ", "no visible ", "lacks ")):
+                return True
+            start = idx + len(term)
+    return False
+
+
+def _reconcile_vision_code_with_summary(
+    v_code: str,
+    summary: str,
+    observations: List[str],
+    mode: str,
+) -> str:
+    """Prevent Dry Skin vs. Acne label contradictions (e.g., summary says dry skin with no pimples)."""
+    if mode != "clinical":
+        return v_code
+    text = " ".join([summary or ""] + list(observations or [])).lower()
+    if not text:
+        return v_code
+    mentions_dry = any(
+        k in text
+        for k in (
+            "dry skin",
+            "xerosis",
+            "dryness",
+            "dry patch",
+            "dry patches",
+            "flaky skin",
+            "flaking",
+            "dehydrated skin",
+            "parched skin",
+        )
+    )
+    negates_acne = any(
+        k in text
+        for k in (
+            "no acne",
+            "not acne",
+            "without acne",
+            "no visible acne",
+            "no active acne",
+            "no pimples",
+            "without pimples",
+            "rather than acne",
+            "instead of acne",
+        )
+    )
+    has_active_acne_signs = _has_unnegated_term(
+        text,
+        (
+            "pimple",
+            "pustule",
+            "comedone",
+            "blackhead",
+            "whitehead",
+            "acne lesion",
+            "acne breakout",
+            "cystic acne",
+            "inflamed papule",
+        ),
+    )
+    if v_code in {"acne", "seborrheic_dermatitis", ""} and mentions_dry and (negates_acne or not has_active_acne_signs):
+        return "xerosis_dry_skin"
+    return v_code
+
+
 async def process_image_analysis(
     file: UploadFile,
     db: Session,
@@ -601,7 +706,8 @@ async def process_image_analysis(
                 ai_personal_summary = v_summary
 
             outcome = str(v_res.get("outcome") or "").strip().lower()
-            v_code = str(v_res.get("condition_code") or "").strip().lower()
+            v_code = _normalize_vision_condition_code(str(v_res.get("condition_code") or ""), mode)
+            v_code = _reconcile_vision_code_with_summary(v_code, v_summary, v_obs, mode)
             v_conf = max(0.35, min(0.97, float(v_res.get("confidence_pct", 78)) / 100.0))
             local_is_non_skin = bool((result.get("ood_assessment") or {}).get("is_unrelated_non_skin"))
             local_status = str(result.get("prediction_status") or "")
@@ -677,8 +783,13 @@ async def process_image_analysis(
                     else:
                         from ml.categories import HAM10000_CLASSES
                         from ml.clinical_categories import CLINICAL_CLASSES
+                        from ml.condition_diagnosis_profiles import EXTENDED_REFERENCE_CONDITIONS
 
-                        valid_set = set(HAM10000_CLASSES if mode == "dermoscopic" else CLINICAL_CLASSES)
+                        valid_set = (
+                            set(HAM10000_CLASSES)
+                            if mode == "dermoscopic"
+                            else (set(CLINICAL_CLASSES) | set(EXTENDED_REFERENCE_CONDITIONS.keys()))
+                        )
                         if v_code in valid_set:
                             result["prediction_status"] = "POSSIBLE LESION"
                             result["predicted_class"] = v_code

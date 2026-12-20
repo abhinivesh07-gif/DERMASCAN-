@@ -210,6 +210,12 @@ if settings.FRONTEND_DIST_DIR.exists():
     if assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
 
+    _NO_CACHE_HEADERS = {
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        "Pragma": "no-cache",
+        "Expires": "0",
+    }
+
     @app.get("/{full_path:path}", include_in_schema=False)
     def serve_spa(full_path: str):
         if (
@@ -220,8 +226,10 @@ if settings.FRONTEND_DIST_DIR.exists():
             raise HTTPException(status_code=404, detail="Endpoint not found.")
         candidate = settings.FRONTEND_DIST_DIR / full_path
         if full_path and candidate.is_file():
+            if full_path == "sw.js":
+                return FileResponse(str(candidate), headers=_NO_CACHE_HEADERS)
             return FileResponse(str(candidate))
         index_html = settings.FRONTEND_DIST_DIR / "index.html"
         if index_html.exists():
-            return FileResponse(str(index_html))
+            return FileResponse(str(index_html), headers=_NO_CACHE_HEADERS)
         raise HTTPException(status_code=404, detail="Frontend build not found.")

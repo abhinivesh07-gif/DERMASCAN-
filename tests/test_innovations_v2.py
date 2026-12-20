@@ -634,3 +634,80 @@ def test_database_indexes_and_concurrent_multi_user_load():
                 client.delete(f"/api/assistant/conversations/{cid}", headers=hdr)
             for uid in created_users:
                 client.delete(f"/api/users/{uid}")
+
+
+def test_dry_skin_not_mislabeled_as_acne_and_cache_headers(monkeypatch):
+    import ml.vision_hybrid as vh
+
+    normal_bytes = (FIXTURES_DIR / "sample_normal_skin.jpg").read_bytes()
+    with TestClient(app) as client:
+        # 1. Verify SPA HTML and sw.js send strict no-cache headers so browsers never show stale pages
+        r_html = client.get("/")
+        assert r_html.status_code == 200
+        cc = r_html.headers.get("cache-control", "").lower()
+        assert "no-cache" in cc and "no-store" in cc, f"Unexpected Cache-Control on /: {cc}"
+
+        uid = None
+        created_ids = []
+        try:
+            uid, hdr = _register_temp_user(client, "dryskin_u")
+
+            # 2. Vision returns extended reference code `xerosis_dry_skin` directly
+            monkeypatch.setattr(
+                vh,
+                "analyze_skin_image_with_gemini",
+                lambda *args, **kwargs: {
+                    "outcome": "possible_lesion",
+                    "condition_code": "xerosis_dry_skin",
+                    "confidence_pct": 91,
+                    "surface_marking_detected": False,
+                    "personalized_summary": "The photo shows mild dry flaky skin on the cheek with no active acne bumps.",
+                    "visual_observations": ["Mild surface dryness and fine white flaking visible."],
+                },
+            )
+            r_dry = client.post(
+                "/api/analyze?mode=clinical&lang=en",
+                files={"file": ("sample_normal_skin.jpg", normal_bytes, "image/jpeg")},
+                headers=hdr,
+            )
+            assert r_dry.status_code == 200, r_dry.text
+            b_dry = r_dry.json()
+            created_ids.append(b_dry["id"])
+            assert b_dry["predicted_category"] == "xerosis_dry_skin"
+            assert "Dry Skin" in b_dry["predicted_category_name"]
+            assert b_dry.get("possible_causes")
+            assert b_dry.get("self_care_and_prevention")
+
+            # PDF report renders cleanly for extended reference condition
+            r_pdf = client.get(f"/api/history/{b_dry['id']}/report?lang=en", headers=hdr)
+            assert r_pdf.status_code == 200
+            assert r_pdf.headers.get("content-type", "").startswith("application/pdf")
+
+            # 3. Consistency guard corrects Friend's exact bug: label=`acne` while summary says dry skin, no pimples
+            monkeypatch.setattr(
+                vh,
+                "analyze_skin_image_with_gemini",
+                lambda *args, **kwargs: {
+                    "outcome": "possible_lesion",
+                    "condition_code": "acne",
+                    "confidence_pct": 90,
+                    "surface_marking_detected": False,
+                    "personalized_summary": "The photo shows mild dry skin with light flaking on the cheek and no active pimples.",
+                    "visual_observations": ["Localized dryness with no comedones or pustules."],
+                },
+            )
+            r_fix = client.post(
+                "/api/analyze?mode=clinical&lang=en",
+                files={"file": ("sample_normal_skin.jpg", normal_bytes, "image/jpeg")},
+                headers=hdr,
+            )
+            assert r_fix.status_code == 200, r_fix.text
+            b_fix = r_fix.json()
+            created_ids.append(b_fix["id"])
+            assert b_fix["predicted_category"] == "xerosis_dry_skin"
+            assert "Dry Skin" in b_fix["predicted_category_name"]
+        finally:
+            if uid is not None:
+                for rid in created_ids:
+                    client.delete(f"/api/history/{rid}", headers=hdr)
+                client.delete(f"/api/users/{uid}")

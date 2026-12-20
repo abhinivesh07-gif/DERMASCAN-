@@ -343,6 +343,22 @@ _DEFAULT_GEMINI_MODELS = (
 )
 _MODEL_COOLDOWN_LOCK = threading.Lock()
 _MODEL_COOLDOWN_UNTIL: Dict[str, float] = {}
+_NO_THINKING_MODELS: set[str] = set()
+_LAST_WORKING_MODEL: Optional[str] = None
+_ASSISTANT_HTTP_CLIENT: Optional[Any] = None
+
+
+def _get_assistant_http_client():
+    """Shared keep-alive httpx.Client to avoid TLS handshake latency on every chat turn."""
+    global _ASSISTANT_HTTP_CLIENT
+    import httpx
+
+    with _MODEL_COOLDOWN_LOCK:
+        if _ASSISTANT_HTTP_CLIENT is None or _ASSISTANT_HTTP_CLIENT.is_closed:
+            _ASSISTANT_HTTP_CLIENT = httpx.Client(
+                limits=httpx.Limits(max_connections=12, max_keepalive_connections=6)
+            )
+        return _ASSISTANT_HTTP_CLIENT
 
 
 def _mark_model_cooldown(model: str, seconds: float = 45.0) -> None:
@@ -353,15 +369,19 @@ def _mark_model_cooldown(model: str, seconds: float = 45.0) -> None:
 
 
 def _clear_model_cooldown(model: str) -> None:
+    global _LAST_WORKING_MODEL
     if not model:
         return
     with _MODEL_COOLDOWN_LOCK:
         _MODEL_COOLDOWN_UNTIL.pop(model, None)
+        _LAST_WORKING_MODEL = model
 
 
 def _order_gemini_models(preferred: Optional[str]) -> List[str]:
     ordered: List[str] = []
-    for m in (preferred, *_DEFAULT_GEMINI_MODELS):
+    with _MODEL_COOLDOWN_LOCK:
+        last_ok = _LAST_WORKING_MODEL
+    for m in (last_ok, preferred, *_DEFAULT_GEMINI_MODELS):
         if m and m not in _DEPRECATED_GEMINI_MODELS and m not in ordered:
             ordered.append(m)
     if not ordered:
@@ -436,6 +456,7 @@ def _call_optional_cloud_llm(
         "Always finish your complete answer (every requested item, section, or sentence) before ending; never stop mid-sentence or mid-list. "
         "Remember earlier messages in the conversation and connect your answer naturally to any referenced scan context. "
         "At the end of your reply, offer 1–2 short, natural follow-up questions the user can ask next to explore further.",
+        "When comparing similar-looking skin concerns (such as dry skin vs. acne vs. eczema), clearly explain the key visual differences so the user is never confused or alarmed.",
         f"Respond naturally and directly to the user's exact input in {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script). "
         "Never give generic canned boilerplate; tailor your answer specifically to what the user asked and any referenced scan context.",
     ]
@@ -531,114 +552,119 @@ def _call_optional_cloud_llm(
             contents.append({"role": "user", "parts": [{"text": user_text}]})
 
         base_gen_cfg: Dict[str, Any] = {
-            "temperature": 0.5,
-            "maxOutputTokens": 6144,
-            "thinkingConfig": {"thinkingLevel": "low"},
-        }
-        payload = {
-            "system_instruction": {"parts": [{"text": full_system}]},
-            "contents": contents,
-            "generationConfig": base_gen_cfg,
+            "temperature": 0.45,
+            "maxOutputTokens": 4096,
         }
         models_to_try = _order_gemini_models(settings.LLM_MODEL_NAME)
-        total_budget = 44.0 if attachment is not None else 38.0
+        total_budget = 44.0 if attachment is not None else 36.0
         deadline = time.monotonic() + total_budget
 
-        with httpx.Client(
-            limits=httpx.Limits(max_connections=8, max_keepalive_connections=4)
-        ) as client:
-            for model in models_to_try:
-                remaining = deadline - time.monotonic()
-                if remaining <= 2.0:
-                    break
+        client = _get_assistant_http_client()
+        for model in models_to_try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 2.0:
+                break
 
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-                read_limit = (15.0 if "lite" in model else 18.0) + (8.0 if attachment is not None else 0.0)
-                req_timeout = httpx.Timeout(min(read_limit, remaining), connect=min(4.0, remaining))
-                active_payload = payload
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            read_limit = (14.0 if "lite" in model else 18.0) + (8.0 if attachment is not None else 0.0)
+            req_timeout = httpx.Timeout(min(read_limit, remaining), connect=min(4.0, remaining))
+            with _MODEL_COOLDOWN_LOCK:
+                skip_thinking = model in _NO_THINKING_MODELS
+            gen_cfg = dict(base_gen_cfg)
+            if not skip_thinking:
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": "low"}
+            active_payload = {
+                "system_instruction": {"parts": [{"text": full_system}]},
+                "contents": contents,
+                "generationConfig": gen_cfg,
+            }
 
-                try:
-                    resp = client.post(url, json=active_payload, timeout=req_timeout)
-                    if (
-                        resp.status_code == 400
-                        and "thinking" in resp.text.lower()
-                        and "thinkingConfig" in active_payload["generationConfig"]
-                    ):
-                        remaining = deadline - time.monotonic()
-                        if remaining <= 2.0:
-                            break
-                        fallback_cfg = dict(base_gen_cfg)
-                        fallback_cfg.pop("thinkingConfig", None)
-                        active_payload = {
-                            "system_instruction": {"parts": [{"text": full_system}]},
-                            "contents": contents,
-                            "generationConfig": fallback_cfg,
-                        }
-                        resp = client.post(
-                            url,
-                            json=active_payload,
-                            timeout=httpx.Timeout(min(read_limit, remaining), connect=min(4.0, remaining)),
-                        )
+            try:
+                resp = client.post(url, json=active_payload, timeout=req_timeout)
+                if (
+                    resp.status_code == 400
+                    and "thinking" in resp.text.lower()
+                    and "thinkingConfig" in active_payload["generationConfig"]
+                ):
+                    with _MODEL_COOLDOWN_LOCK:
+                        _NO_THINKING_MODELS.add(model)
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 2.0:
+                        break
+                    active_payload = {
+                        "system_instruction": {"parts": [{"text": full_system}]},
+                        "contents": contents,
+                        "generationConfig": dict(base_gen_cfg),
+                    }
+                    resp = client.post(
+                        url,
+                        json=active_payload,
+                        timeout=httpx.Timeout(min(read_limit, remaining), connect=min(4.0, remaining)),
+                    )
 
-                    if resp.status_code in {429, 503}:
-                        _mark_model_cooldown(model, 45.0)
-                        logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
-                        continue
-                    if resp.status_code >= 400:
-                        logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
-                        continue
-
-                    txt, finish_reason = _extract_gemini_text_and_reason(resp.json())
-                    if not txt:
-                        continue
-
-                    if finish_reason == "MAX_TOKENS" and (deadline - time.monotonic()) > 6.0:
-                        try:
-                            cont_remaining = deadline - time.monotonic()
-                            cont_contents = contents + [
-                                {"role": "model", "parts": [{"text": txt}]},
-                                {
-                                    "role": "user",
-                                    "parts": [
-                                        {
-                                            "text": (
-                                                "Continue directly from the exact word or item where you stopped "
-                                                "without repeating anything already written."
-                                            )
-                                        }
-                                    ],
-                                },
-                            ]
-                            cont_payload = {
-                                "system_instruction": {"parts": [{"text": full_system}]},
-                                "contents": cont_contents,
-                                "generationConfig": active_payload["generationConfig"],
-                            }
-                            cont_resp = client.post(
-                                url,
-                                json=cont_payload,
-                                timeout=httpx.Timeout(min(14.0, cont_remaining), connect=min(4.0, cont_remaining)),
-                            )
-                            if cont_resp.status_code < 400:
-                                cont_txt, _ = _extract_gemini_text_and_reason(cont_resp.json())
-                                if cont_txt:
-                                    cont_stripped = cont_txt.lstrip()
-                                    if txt.endswith(("\n", " ", "-", "*")):
-                                        sep = ""
-                                    elif cont_stripped.startswith(("#", "-", "*", "•")) or re.match(r"^\d+[\.\)]", cont_stripped):
-                                        sep = "\n"
-                                    else:
-                                        sep = " "
-                                    txt = (txt + sep + cont_txt).strip()
-                        except Exception as cont_exc:
-                            logger.warning("Gemini assistant %s continuation failed: %s", model, cont_exc)
-
-                    _clear_model_cooldown(model)
-                    return txt
-                except Exception as exc:
-                    _mark_model_cooldown(model, 45.0)
-                    logger.warning("Gemini assistant %s call failed: %s", model, exc)
+                if resp.status_code == 404:
+                    _mark_model_cooldown(model, 600.0)
+                    logger.warning("Gemini assistant %s HTTP 404 (cooled 600s)", model)
                     continue
+                if resp.status_code in {429, 503}:
+                    _mark_model_cooldown(model, 45.0)
+                    logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
+                    continue
+                if resp.status_code >= 400:
+                    logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
+                    continue
+
+                txt, finish_reason = _extract_gemini_text_and_reason(resp.json())
+                if not txt:
+                    continue
+
+                if finish_reason == "MAX_TOKENS" and (deadline - time.monotonic()) > 6.0:
+                    try:
+                        cont_remaining = deadline - time.monotonic()
+                        cont_contents = contents + [
+                            {"role": "model", "parts": [{"text": txt}]},
+                            {
+                                "role": "user",
+                                "parts": [
+                                    {
+                                        "text": (
+                                            "Continue directly from the exact word or item where you stopped "
+                                            "without repeating anything already written."
+                                        )
+                                    }
+                                ],
+                            },
+                        ]
+                        cont_payload = {
+                            "system_instruction": {"parts": [{"text": full_system}]},
+                            "contents": cont_contents,
+                            "generationConfig": active_payload["generationConfig"],
+                        }
+                        cont_resp = client.post(
+                            url,
+                            json=cont_payload,
+                            timeout=httpx.Timeout(min(14.0, cont_remaining), connect=min(4.0, cont_remaining)),
+                        )
+                        if cont_resp.status_code < 400:
+                            cont_txt, _ = _extract_gemini_text_and_reason(cont_resp.json())
+                            if cont_txt:
+                                cont_stripped = cont_txt.lstrip()
+                                if txt.endswith(("\n", " ", "-", "*")):
+                                    sep = ""
+                                elif cont_stripped.startswith(("#", "-", "*", "•")) or re.match(r"^\d+[\.\)]", cont_stripped):
+                                    sep = "\n"
+                                else:
+                                    sep = " "
+                                txt = (txt + sep + cont_txt).strip()
+                    except Exception as cont_exc:
+                        logger.warning("Gemini assistant %s continuation failed: %s", model, cont_exc)
+
+                _clear_model_cooldown(model)
+                return txt
+            except Exception as exc:
+                _mark_model_cooldown(model, 45.0)
+                logger.warning("Gemini assistant %s call failed: %s", model, exc)
+                continue
         return None
     except Exception as exc:
         logger.warning("Cloud LLM call failed: %s", exc)
