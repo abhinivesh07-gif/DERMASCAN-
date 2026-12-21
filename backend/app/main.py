@@ -91,6 +91,8 @@ _RATE_LIMIT_RULES: dict[tuple[str, str], int] = {
     ("POST", "/api/analyze"): 20,
     ("POST", "/api/auth/otp/send"): 8,
     ("POST", "/api/auth/login"): 20,
+    ("POST", "/api/auth/google"): 20,
+    ("POST", "/api/auth/google/link"): 15,
     ("POST", "/api/auth/register"): 20,
     ("POST", "/api/auth/forgot-password"): 15,
     ("POST", "/api/assistant/chat"): 40,
@@ -124,6 +126,7 @@ def _apply_security_and_tracing_headers(
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
     response.headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()"
     if (
         request.headers.get("x-forwarded-proto", "").lower() == "https"

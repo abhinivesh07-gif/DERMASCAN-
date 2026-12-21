@@ -36,8 +36,15 @@ class User(Base):
     phone_number = Column(String(32), unique=True, nullable=True, index=True)
     email_verified = Column(Integer, nullable=False, default=0)
     phone_verified = Column(Integer, nullable=False, default=0)
+    firebase_uid = Column(String(128), unique=True, nullable=True, index=True)
+    google_email = Column(String(120), nullable=True)
+    auth_provider = Column(String(32), nullable=False, default="password")
     password_hash = Column(String(255), nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)
+
+    @property
+    def google_linked(self) -> bool:
+        return bool(self.firebase_uid)
 
     analyses = relationship(
         "AnalysisRecord",

@@ -33,7 +33,16 @@ import {
   authChangePassword,
   authExportMyData,
   authDeleteMyAccount,
+  fetchFirebaseConfig,
+  authGoogleSignIn,
+  authLinkGoogle,
+  authUnlinkGoogle,
 } from '../services/api';
+import {
+  consumeGoogleRedirectResult,
+  signInWithGoogleFirebase,
+  signOutFirebaseIfLoaded,
+} from '../services/firebaseAuth';
 import {
   Button,
   Card,
@@ -50,6 +59,32 @@ interface AuthUser {
   username: string;
   email: string;
   email_verified?: boolean;
+  google_linked?: boolean;
+  google_email?: string | null;
+  auth_provider?: string;
+}
+
+function GoogleIcon() {
+  return (
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53Z"
+      />
+    </svg>
+  );
 }
 
 interface AuthPageProps {
@@ -125,6 +160,16 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
 
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
+  // Optional Firebase Google Sign-In state
+  const [firebaseConfig, setFirebaseConfig] = useState<{
+    enabled?: boolean;
+    apiKey?: string;
+    authDomain?: string;
+    projectId?: string;
+    appId?: string;
+  } | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
   useEffect(() => {
     if (currentUser && currentUser.username !== 'local_user') {
       setEditUsername(currentUser.username || '');
@@ -136,6 +181,43 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     fetchOtpConfig()
       .then((cfg) => setOtpConfig(cfg))
       .catch(() => {});
+
+    let active = true;
+    fetchFirebaseConfig()
+      .then(async (cfg) => {
+        if (!active) return;
+        setFirebaseConfig(cfg);
+        if (!cfg?.enabled) return;
+        try {
+          const redir = await consumeGoogleRedirectResult(cfg);
+          if (!active || !redir?.idToken) return;
+          if (redir.intent === 'link') {
+            setSettingsLoading(true);
+            const res = await authLinkGoogle(redir.idToken);
+            onUserChange(res.user);
+            setSettingsNotice(res.message || 'Google account linked successfully!');
+          } else {
+            setGoogleLoading(true);
+            const session = await authGoogleSignIn(redir.idToken);
+            if (typeof window !== 'undefined') localStorage.setItem('dermascan_has_account', '1');
+            onUserChange(session.user);
+            setPendingVerifyUser(null);
+            setVerifyStage('none');
+            navigate('/dashboard');
+          }
+        } catch (err: any) {
+          if (active) setError(err.message || 'Google sign-in failed.');
+        } finally {
+          if (active) {
+            setGoogleLoading(false);
+            setSettingsLoading(false);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   const isCustomAuthenticated =
@@ -421,8 +503,67 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    if (!firebaseConfig?.enabled) return;
+    setGoogleLoading(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await signInWithGoogleFirebase(firebaseConfig, 'signin');
+      if (res?.redirected || !res?.idToken) return;
+      const session = await authGoogleSignIn(res.idToken);
+      if (typeof window !== 'undefined') localStorage.setItem('dermascan_has_account', '1');
+      onUserChange(session.user);
+      setPendingVerifyUser(null);
+      setVerifyStage('none');
+      navigate('/dashboard');
+    } catch (err: any) {
+      if (!err?.cancelled) {
+        setError(err.message || 'Google sign-in failed.');
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleLinkGoogle = async () => {
+    if (!firebaseConfig?.enabled) return;
+    setSettingsLoading(true);
+    setSettingsError('');
+    setSettingsNotice('');
+    try {
+      const res = await signInWithGoogleFirebase(firebaseConfig, 'link');
+      if (res?.redirected || !res?.idToken) return;
+      const linked = await authLinkGoogle(res.idToken);
+      onUserChange(linked.user);
+      setSettingsNotice(linked.message || 'Google account linked successfully!');
+    } catch (err: any) {
+      if (!err?.cancelled) {
+        setSettingsError(err.message || 'Could not link Google account.');
+      }
+    } finally {
+      setSettingsLoading(false);
+    }
+  };
+
+  const handleUnlinkGoogle = async () => {
+    setSettingsLoading(true);
+    setSettingsError('');
+    setSettingsNotice('');
+    try {
+      const res = await authUnlinkGoogle();
+      onUserChange(res.user);
+      setSettingsNotice(res.message || 'Google account unlinked.');
+    } catch (err: any) {
+      setSettingsError(err.message || 'Could not unlink Google account.');
+    } finally {
+      setSettingsLoading(false);
+    }
+  };
+
   const handleLogout = async () => {
     setLoading(true);
+    await signOutFirebaseIfLoaded();
     await authLogout();
     if (typeof window !== 'undefined') {
       localStorage.setItem('dermascan_has_account', '1');
@@ -867,6 +1008,52 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                   <Save className="h-4 w-4" />
                   {settingsLoading ? 'Saving Profile…' : 'Save Profile Changes'}
                 </Button>
+
+                {firebaseConfig?.enabled && (
+                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 dark:bg-[#141917] dark:border-[#26302b] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <GoogleIcon />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-navy-900">Google Account</p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {currentUser.google_linked
+                              ? currentUser.google_email || 'Connected for one-tap sign-in'
+                              : 'Optionally link your Google account for faster sign-in'}
+                          </p>
+                        </div>
+                      </div>
+                      {currentUser.google_linked ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Connected
+                        </span>
+                      ) : null}
+                    </div>
+                    {currentUser.google_linked ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="w-full"
+                        disabled={settingsLoading}
+                        onClick={handleUnlinkGoogle}
+                      >
+                        Unlink Google Account
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="w-full"
+                        disabled={settingsLoading}
+                        onClick={handleLinkGoogle}
+                      >
+                        <GoogleIcon />
+                        {settingsLoading ? 'Connecting…' : 'Link Google Account (Optional)'}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </form>
             )}
 
@@ -882,7 +1069,7 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-medical-600"
                     />
                     <span>
-                      I signed up via <strong>Email OTP</strong> and haven&apos;t set a password yet
+                      I signed up via <strong>Email OTP</strong> or <strong>Google</strong> and haven&apos;t set a password yet
                     </span>
                   </label>
                 )}
@@ -1108,10 +1295,31 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
-              <Button type="submit" className="w-full" disabled={loading}>
+              <Button type="submit" className="w-full" disabled={loading || googleLoading}>
                 <LogIn className="h-4 w-4" />
                 {t('auth.signInBtn')}
               </Button>
+              {firebaseConfig?.enabled && (
+                <>
+                  <div className="relative flex items-center py-0.5">
+                    <div className="flex-grow border-t border-slate-200 dark:border-[#26302b]" />
+                    <span className="mx-3 shrink-0 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      or
+                    </span>
+                    <div className="flex-grow border-t border-slate-200 dark:border-[#26302b]" />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full"
+                    disabled={loading || googleLoading}
+                    onClick={handleGoogleSignIn}
+                  >
+                    <GoogleIcon />
+                    {googleLoading ? 'Opening Google…' : 'Continue with Google'}
+                  </Button>
+                </>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-xs">
                 <button
                   type="button"
@@ -1298,10 +1506,31 @@ export default function AuthPage({ currentUser, onUserChange }: AuthPageProps) {
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
-              <Button type="submit" variant="medical" className="w-full" disabled={loading}>
+              <Button type="submit" variant="medical" className="w-full" disabled={loading || googleLoading}>
                 <UserPlus className="h-4 w-4" />
                 {t('auth.createBtn')}
               </Button>
+              {firebaseConfig?.enabled && (
+                <>
+                  <div className="relative flex items-center py-0.5">
+                    <div className="flex-grow border-t border-slate-200 dark:border-[#26302b]" />
+                    <span className="mx-3 shrink-0 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      or
+                    </span>
+                    <div className="flex-grow border-t border-slate-200 dark:border-[#26302b]" />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full"
+                    disabled={loading || googleLoading}
+                    onClick={handleGoogleSignIn}
+                  >
+                    <GoogleIcon />
+                    {googleLoading ? 'Opening Google…' : 'Continue with Google'}
+                  </Button>
+                </>
+              )}
               <div className="pt-2 border-t border-slate-200/80 text-center text-xs">
                 <button
                   type="button"

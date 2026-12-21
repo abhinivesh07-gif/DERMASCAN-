@@ -380,6 +380,42 @@ export async function authResetPassword({ reset_token = '', email = '', code = '
 
 // --- Email & Mobile Number OTP Verification / Passwordless Auth ---
 
+export async function fetchFirebaseConfig() {
+  const res = await fetch(`${API_BASE}/api/auth/firebase-config`, {
+    headers: getHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse(res);
+}
+
+export async function authGoogleSignIn(idToken) {
+  const res = await fetch(`${API_BASE}/api/auth/google`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id_token: idToken }),
+  });
+  const data = await handleResponse(res);
+  saveAuthSession(data);
+  return data;
+}
+
+export async function authLinkGoogle(idToken) {
+  const res = await fetch(`${API_BASE}/api/auth/google/link`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id_token: idToken }),
+  });
+  return handleResponse(res);
+}
+
+export async function authUnlinkGoogle() {
+  const res = await fetch(`${API_BASE}/api/auth/google/unlink`, {
+    method: 'POST',
+    headers: getHeaders(),
+  });
+  return handleResponse(res);
+}
+
 export async function fetchOtpConfig() {
   const res = await fetch(`${API_BASE}/api/auth/otp/config`, {
     headers: getHeaders(),

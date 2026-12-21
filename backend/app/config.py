@@ -107,6 +107,12 @@ class Settings:
     EXTERNAL_TELEMEDICINE_API_KEY: str = os.getenv("EXTERNAL_TELEMEDICINE_API_KEY", "")
     OPTIONAL_NOTIFICATION_WEBHOOK_KEY: str = os.getenv("OPTIONAL_NOTIFICATION_WEBHOOK_KEY", "")
 
+    # Optional Firebase Web Auth (Google Sign-In / Account Linking)
+    FIREBASE_API_KEY: str = os.getenv("FIREBASE_API_KEY", "")
+    FIREBASE_AUTH_DOMAIN: str = os.getenv("FIREBASE_AUTH_DOMAIN", "")
+    FIREBASE_PROJECT_ID: str = os.getenv("FIREBASE_PROJECT_ID", "")
+    FIREBASE_APP_ID: str = os.getenv("FIREBASE_APP_ID", "")
+
     # Real Email (SMTP / HTTPS Relay) OTP delivery providers
     SMTP_HOST: str = os.getenv("SMTP_HOST", "")
     SMTP_PORT: int = int(os.getenv("SMTP_PORT", "587"))
@@ -169,6 +175,9 @@ class Settings:
                 or self.EMAIL_WEBHOOK_URL
                 or self.BREVO_API_KEY
                 or self.RESEND_API_KEY
+            ),
+            "firebase_google_auth_configured": bool(
+                self.FIREBASE_API_KEY and self.FIREBASE_AUTH_DOMAIN and self.FIREBASE_PROJECT_ID
             ),
             "core_ai_requires_api_key": False,
         }

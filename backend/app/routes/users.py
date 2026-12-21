@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import os
 import re
+import secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
@@ -39,6 +40,11 @@ from app.services.auth_service import (
     revoke_session_token,
     verify_password,
     verify_session_token,
+)
+from app.services.firebase_auth_service import (
+    FirebaseAuthError,
+    get_public_firebase_config,
+    verify_firebase_id_token,
 )
 from app.services.otp_service import (
     OtpError,
@@ -387,6 +393,170 @@ def auth_otp_verify(
     }
 
 
+class GoogleAuthRequest(BaseModel):
+    id_token: str = Field(..., min_length=20, max_length=4096)
+
+
+def _derive_unique_username(db: Session, display_name: str, email: str) -> str:
+    raw = (display_name or email.split("@", 1)[0] or "user").strip()
+    cleaned = re.sub(r"[^a-zA-Z0-9_.\- ]+", "", raw).strip().replace(" ", "_")
+    cleaned = cleaned[:48]
+    if len(cleaned) < 3 or cleaned.lower() == DEFAULT_LOCAL_USERNAME:
+        cleaned = "dermascan_user"
+    candidate = cleaned
+    idx = 2
+    while (
+        candidate.lower() == DEFAULT_LOCAL_USERNAME
+        or db.query(User).filter(func.lower(User.username) == candidate.lower()).first() is not None
+    ):
+        suffix = f"_{idx}"
+        candidate = f"{cleaned[: 64 - len(suffix)]}{suffix}"
+        idx += 1
+    return candidate
+
+
+# --- Optional Firebase Google Sign-In & Account Linking Endpoints ---
+
+@router.get("/api/auth/firebase-config")
+def auth_firebase_config():
+    return get_public_firebase_config()
+
+
+@router.post("/api/auth/google")
+def auth_google_sign_in(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
+    try:
+        g_info = verify_firebase_id_token(payload.id_token)
+    except FirebaseAuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+    uid = g_info["uid"]
+    email = g_info["email"]
+    display_name = g_info["display_name"]
+
+    linked_existing = False
+    is_new_user = False
+
+    user = db.query(User).filter(User.firebase_uid == uid).first()
+    if user is None:
+        existing_by_email = (
+            db.query(User)
+            .filter(func.lower(User.email) == email, User.username != DEFAULT_LOCAL_USERNAME)
+            .first()
+        )
+        if existing_by_email is not None:
+            user = existing_by_email
+            user.firebase_uid = uid
+            user.google_email = email
+            user.email_verified = 1
+            if user.auth_provider == "password":
+                user.auth_provider = "password+google"
+            db.commit()
+            db.refresh(user)
+            linked_existing = True
+        else:
+            username = _derive_unique_username(db, display_name, email)
+            user = User(
+                username=username,
+                email=email,
+                google_email=email,
+                firebase_uid=uid,
+                email_verified=1,
+                auth_provider="google",
+                password_hash=hash_password(secrets.token_urlsafe(32)),
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+            is_new_user = True
+    else:
+        changed = False
+        if not user.email_verified:
+            user.email_verified = 1
+            changed = True
+        if user.google_email != email:
+            user.google_email = email
+            changed = True
+        if changed:
+            db.commit()
+            db.refresh(user)
+
+    return {
+        "access_token": create_session_token(user),
+        "token_type": "bearer",
+        "user": UserResponse.model_validate(user, from_attributes=True),
+        "linked_existing": linked_existing,
+        "is_new_user": is_new_user,
+    }
+
+
+@router.post("/api/auth/google/link")
+def auth_google_link(
+    payload: GoogleAuthRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user, _ = _require_authenticated_user(db, authorization)
+    try:
+        g_info = verify_firebase_id_token(payload.id_token)
+    except FirebaseAuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+    uid = g_info["uid"]
+    email = g_info["email"]
+
+    conflict = db.query(User).filter(User.firebase_uid == uid, User.id != user.id).first()
+    if conflict is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="That Google account is already linked to another DermaScan account.",
+        )
+
+    user.firebase_uid = uid
+    user.google_email = email
+    if (user.email or "").lower() == email:
+        user.email_verified = 1
+    if user.auth_provider == "password":
+        user.auth_provider = "password+google"
+    elif not user.auth_provider:
+        user.auth_provider = "google"
+    db.commit()
+    db.refresh(user)
+    return {
+        "status": "linked",
+        "user": UserResponse.model_validate(user, from_attributes=True),
+        "message": f"Google account ({email}) linked successfully to {user.username}.",
+    }
+
+
+@router.post("/api/auth/google/unlink")
+def auth_google_unlink(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user, _ = _require_authenticated_user(db, authorization)
+    if not user.firebase_uid:
+        return {
+            "status": "unchanged",
+            "user": UserResponse.model_validate(user, from_attributes=True),
+            "message": "No Google account is currently linked.",
+        }
+    if user.auth_provider == "google":
+        raise HTTPException(
+            status_code=400,
+            detail="Please set a password in the Password tab before unlinking Google so you don't lock yourself out.",
+        )
+    user.firebase_uid = None
+    user.google_email = None
+    user.auth_provider = "password"
+    db.commit()
+    db.refresh(user)
+    return {
+        "status": "unlinked",
+        "user": UserResponse.model_validate(user, from_attributes=True),
+        "message": "Google account unlinked. You can continue signing in with your username and password.",
+    }
+
+
 # --- Account Settings & Privacy Controls (/api/auth/profile, change-password, export, account) ---
 
 @router.patch("/api/auth/profile")
@@ -480,7 +650,7 @@ def auth_change_password(
 
     cur_pw = (payload.current_password or "").strip()
     if payload.otp_first_password:
-        if not user.email_verified:
+        if not user.email_verified and user.auth_provider != "google":
             raise HTTPException(
                 status_code=403,
                 detail="Verify your email via OTP first, or enter your current password.",
@@ -497,6 +667,8 @@ def auth_change_password(
             )
 
     user.password_hash = hash_password(new_pw)
+    if user.auth_provider == "google":
+        user.auth_provider = "password+google"
     db.commit()
     return {
         "status": "password_changed",

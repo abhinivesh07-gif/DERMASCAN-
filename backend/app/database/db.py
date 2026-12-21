@@ -84,6 +84,18 @@ def _ensure_user_otp_columns() -> None:
                 conn.exec_driver_sql("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
             if "phone_verified" not in cols:
                 conn.exec_driver_sql("ALTER TABLE users ADD COLUMN phone_verified INTEGER NOT NULL DEFAULT 0")
+            if "firebase_uid" not in cols:
+                conn.exec_driver_sql("ALTER TABLE users ADD COLUMN firebase_uid VARCHAR(128)")
+                conn.exec_driver_sql(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_firebase_uid ON users (firebase_uid) "
+                    "WHERE firebase_uid IS NOT NULL"
+                )
+            if "google_email" not in cols:
+                conn.exec_driver_sql("ALTER TABLE users ADD COLUMN google_email VARCHAR(120)")
+            if "auth_provider" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE users ADD COLUMN auth_provider VARCHAR(32) NOT NULL DEFAULT 'password'"
+                )
     elif url_str.startswith("postgresql"):
         with engine.begin() as conn:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number VARCHAR(32)")
@@ -92,6 +104,15 @@ def _ensure_user_otp_columns() -> None:
             )
             conn.exec_driver_sql(
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified INTEGER NOT NULL DEFAULT 0"
+            )
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN IF NOT EXISTS firebase_uid VARCHAR(128)")
+            conn.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_firebase_uid ON users (firebase_uid) "
+                "WHERE firebase_uid IS NOT NULL"
+            )
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN IF NOT EXISTS google_email VARCHAR(120)")
+            conn.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(32) NOT NULL DEFAULT 'password'"
             )
 
 

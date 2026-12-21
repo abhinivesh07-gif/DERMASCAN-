@@ -150,9 +150,12 @@ class UserResponse(BaseModel):
     phone_number: Optional[str] = None
     email_verified: bool = False
     phone_verified: bool = False
+    google_linked: bool = False
+    google_email: Optional[str] = None
+    auth_provider: str = "password"
     created_at: datetime
 
-    @field_validator("email_verified", "phone_verified", mode="before")
+    @field_validator("email_verified", "phone_verified", "google_linked", mode="before")
     @classmethod
     def _coerce_bool(cls, v: Any) -> bool:
         return bool(v)
