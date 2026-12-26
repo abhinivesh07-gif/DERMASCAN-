@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import os
 import time
 from typing import Optional
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -21,6 +21,14 @@ from app.models.tables import AnalysisRecord
 from app.schemas.schemas import HealthResponse, StatisticsResponse
 from app.services.analysis_service import serialize_history_summary
 from app.services.auth_service import verify_session_token
+from app.services.disease_catalog_service import (
+    get_catalog_stats,
+    get_condition_by_code,
+    is_condition_live_stale,
+    overlay_db_live_fields,
+    refresh_condition_live,
+    search_conditions,
+)
 from app.services.otp_service import get_otp_provider_status
 from ml.categories import CATEGORY_INFO, HAM10000_CLASSES
 from ml.clinical_categories import (
@@ -109,6 +117,7 @@ async def readiness_check():
             if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
         )
     otp_status = get_otp_provider_status()
+    catalog_stats = get_catalog_stats()
     is_ready = bool(db_ok and all(models_present.values()))
 
     payload = {
@@ -132,6 +141,7 @@ async def readiness_check():
             "database_backend": settings.database_backend,
             "otp_delivery_mode": otp_status.get("email_delivery_mode"),
             "cloud_llm_configured": bool(settings.LLM_API_KEY or os.getenv("GEMINI_API_KEY")),
+            "skin_disease_catalog_count": catalog_stats.get("total_conditions", 0),
         },
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
@@ -261,6 +271,7 @@ def get_knowledge_centre(lang: str = Query(default="en")):
         "Seek prompt medical care for rapidly spreading redness, warmth, severe pain, fever, or non-healing sores.",
     ]
 
+    catalog_total = int(get_catalog_stats().get("total_conditions", len(conditions)) or len(conditions))
     return {
         "offline_available": True,
         "language": lang_code,
@@ -269,6 +280,8 @@ def get_knowledge_centre(lang: str = Query(default="en")):
         "dermoscopic_count": len(HAM10000_CLASSES),
         "clinical_count": len(CLINICAL_CLASSES),
         "reference_count": len(EXTENDED_REFERENCE_CONDITIONS),
+        "expanded_catalog_count": max(0, catalog_total - len(conditions)),
+        "total_catalog_diseases": max(catalog_total, len(conditions)),
         "conditions": conditions,
         "abcde_guide": abcde_guide,
         "general_care_tips": general_care_tips,
@@ -281,6 +294,87 @@ def get_knowledge_centre(lang: str = Query(default="en")):
         ),
         "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
     }
+
+
+def _safe_refresh_with_new_session(code: str, force: bool = False) -> Optional[dict]:
+    """Run live refresh with a dedicated thread-local DB session so request sessions stay isolated."""
+    db = SessionLocal()
+    try:
+        return refresh_condition_live(code, db=db, force=force)
+    except Exception:
+        db.rollback()
+        return get_condition_by_code(code)
+    finally:
+        db.close()
+
+
+@router.get("/diseases")
+def list_skin_diseases(
+    q: str = Query(default=""),
+    group: str = Query(default="all"),
+    tier: str = Query(default="all"),
+    urgency: str = Query(default="all"),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    lang: str = Query(default="en"),
+):
+    """Search and browse the expanded 600-1,000+ Skin Disease Encyclopedia."""
+    lang_code = normalize_lang(lang)
+    res = search_conditions(q=q, group=group, tier=tier, urgency=urgency, limit=limit, offset=offset)
+    res["items"] = [apply_condition_localization(item["code"], item, lang_code) for item in res["items"]]
+    res["language"] = lang_code
+    res["medical_disclaimer"] = settings.MEDICAL_DISCLAIMER
+    return res
+
+
+@router.get("/diseases/{code}")
+async def get_skin_disease_detail(
+    code: str,
+    lang: str = Query(default="en"),
+    auto_refresh: bool = Query(default=True),
+    db: Session = Depends(get_db),
+):
+    """Return a full skin condition monograph with optional 24h TTL live auto-refresh."""
+    lang_code = normalize_lang(lang)
+    entry = overlay_db_live_fields(code, db)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"Skin condition '{code}' not found.")
+
+    if auto_refresh and is_condition_live_stale(entry) and not os.getenv("PYTEST_CURRENT_TEST"):
+        try:
+            refreshed = await run_in_threadpool(_safe_refresh_with_new_session, entry["code"], False)
+            if refreshed is not None:
+                entry = refreshed
+        except Exception:
+            pass
+
+    localized = apply_condition_localization(entry["code"], entry, lang_code)
+    localized["language"] = lang_code
+    localized["medical_disclaimer"] = settings.MEDICAL_DISCLAIMER
+    return localized
+
+
+@router.post("/diseases/{code}/refresh")
+async def refresh_skin_disease_endpoint(
+    code: str,
+    lang: str = Query(default="en"),
+):
+    """Force an on-demand live refresh of medical references for a specific skin condition."""
+    lang_code = normalize_lang(lang)
+    existing = get_condition_by_code(code)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=f"Skin condition '{code}' not found.")
+
+    updated = await run_in_threadpool(_safe_refresh_with_new_session, existing["code"], True)
+    if updated is None:
+        updated = existing
+
+    localized = apply_condition_localization(updated["code"], updated, lang_code)
+    localized["language"] = lang_code
+    localized["refreshed_at"] = updated.get("last_live_refresh_at")
+    localized["live_sources_count"] = len(updated.get("live_sources") or [])
+    localized["medical_disclaimer"] = settings.MEDICAL_DISCLAIMER
+    return localized
 
 
 class ConditionAssessRequest(BaseModel):

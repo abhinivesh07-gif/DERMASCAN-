@@ -240,6 +240,36 @@ def lookup_category_info(code: str, mode: str = "dermoscopic") -> Dict[str, Any]
             return dict(EXTENDED_REFERENCE_CONDITIONS[code])
     except Exception:
         pass
+    try:
+        from app.services import disease_catalog_service
+
+        cat = disease_catalog_service.get_condition_by_code(code)
+        if cat:
+            triage_note = str(
+                cat.get("triage_note")
+                or "Consult a qualified dermatologist for professional medical evaluation."
+            )
+            self_care = list(cat.get("self_care_and_prevention") or [])
+            next_steps = list(cat.get("recommended_next_steps") or [])
+            if not next_steps:
+                next_steps = self_care[:3] if self_care else [triage_note]
+            return {
+                "code": cat.get("code", code),
+                "name": cat.get("name", code),
+                "short_name": cat.get("short_name", cat.get("name", code)),
+                "clinical_group": cat.get("clinical_group", "Dermatological Condition"),
+                "urgency": cat.get("urgency", "routine"),
+                "triage_note": triage_note,
+                "description": cat.get("description", ""),
+                "symptoms": list(cat.get("symptoms") or []),
+                "recommended_next_steps": next_steps,
+                "icd10_codes": list(cat.get("icd10_codes") or []),
+                "source_dataset": cat.get("source_dataset", ""),
+                "source_urls": list(cat.get("source_urls") or []),
+                "tier": cat.get("tier", "catalog"),
+            }
+    except Exception:
+        pass
     return {
         "code": code,
         "name": code,

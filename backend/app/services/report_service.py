@@ -450,6 +450,19 @@ def generate_analysis_pdf(record: AnalysisRecord, lang: str = "en") -> Path:
                 txt("pdf", "predictedCategory"),
                 f"[{outcome_status}] {loc_info['simple_name']} ({record.predicted_category.upper()})",
             )
+        icd_codes = list(prof.get("icd10_codes") or cat_info.get("icd10_codes") or [])
+        if not icd_codes and record.quality_details_json:
+            try:
+                _om_icd = (json.loads(record.quality_details_json).get("_outcome_meta") or {}).get("icd10_codes")
+                if isinstance(_om_icd, list):
+                    icd_codes = [str(c).strip() for c in _om_icd if str(c).strip()]
+            except Exception:
+                pass
+        if icd_codes:
+            summary_rows.insert(
+                2,
+                ("Clinical Reference", f"ICD-10-CM: {', '.join(str(c) for c in icd_codes[:4])}"),
+            )
         if loc_info.get("symptoms"):
             summary_rows.append((ui_lbl.get("common_symptoms", "Common Symptoms"), "; ".join(loc_info["symptoms"][:4])))
         if loc_info.get("possible_causes"):

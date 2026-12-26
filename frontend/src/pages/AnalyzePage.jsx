@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   UploadCloud,
@@ -10,6 +10,8 @@ import {
   X,
   Image as ImageIcon,
   Info,
+  BookOpen,
+  ArrowRight,
 } from 'lucide-react';
 import { analyzeImage, deleteAnalysis, fetchBodySpots, precheckSkinPhoto } from '../services/api';
 import CameraCapture from '../components/CameraCapture';
@@ -645,6 +647,22 @@ export default function AnalyzePage({ health }) {
             </div>
             <p className="text-xs leading-relaxed text-slate-700">{t('analyze.modeReminderBody')}</p>
           </div>
+
+          <Link
+            to="/knowledge"
+            className="med-card block p-5 space-y-2 border-slate-200 hover:border-medical-300 dark:border-[#26302c] dark:hover:border-[#3c6e59] transition-colors group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-navy-900">
+                <BookOpen className="h-4.5 w-4.5 text-medical-600 shrink-0" />
+                <h2 className="text-sm font-bold">Skin Disease Library</h2>
+              </div>
+              <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-medical-600 transition-colors shrink-0 rtl:rotate-180" />
+            </div>
+            <p className="text-xs leading-relaxed text-slate-600">
+              Search skin conditions with ICD-10-CM codes, symptoms, doctor diagnostic tests, and live NIH/PubMed clinical updates.
+            </p>
+          </Link>
         </div>
       </div>
 

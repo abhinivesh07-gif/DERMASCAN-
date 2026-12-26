@@ -12,14 +12,14 @@
 
 | Feature | Highlights |
 | :--- | :--- |
-| **Dual-Mode Skin Vision AI** | 72 AI-trained vision classes (65 Clinical + 7 HAM10000 FP16 EfficientNet-B0 with 3-view TTA) + Stage-1 Normal-vs-Lesion screening, **cultural/surface-marking guard** (chandanam, tilak, vibhuti, kumkum, haldi, cosmetics), anti-hallucination Gemini 3.x vision verification, calm non-skin rejection, and Grad-CAM spatial focus. |
-| **100-Condition Clinical Encyclopedia** | 72 AI-trained classes + 28 curated Clinical Reference Guides (`GET /api/knowledge`) with causes, doctor diagnostic tests, differential diagnoses, typical body sites, contagiousness, self-care, urgent red flags, category filters, and 85+ English/Indian lay synonyms (`safed daag`, `daad`, `khujli`, `ghamauri`, etc.) grounded into the AI Assistant. |
+| **Dual-Mode & Open-Vocabulary Skin Vision AI** | Dual-layer matching across **950 skin conditions**: local 72-class vision models (65 Clinical + 7 HAM10000 FP16 EfficientNet-B0 with 3-view TTA) + Stage-1 Normal-vs-Lesion screening, **cultural/surface-marking guard** (chandanam, tilak, vibhuti, kumkum, haldi, cosmetics), anti-hallucination **Gemini 3.x Open-Vocabulary Vision** resolving recognized conditions outside the 100 core classes directly against the full catalog (with ICD-10-CM hints), calm non-skin rejection, and Grad-CAM spatial focus. |
+| **950-Condition Skin Disease Encyclopedia** | **950 unique dermatology conditions** (`7` dermoscopic, `63` clinical, `28` reference, `852` expanded catalog; `259.6 KB` gzipped seed) powered by **NIH NLM ICD-10-CM**, **NIH NLM Conditions**, **NIH MedlinePlus**, and **Wikipedia CC-BY-SA**. Features server-backed search & pagination (`GET /api/diseases`, `GET /api/diseases/{code}`, `POST /api/diseases/{code}/refresh`), ICD-10-CM badges, doctor diagnostic methods, differentials, self-care, urgent red flags, **on-demand 24h daily live auto-refresh** + manual **Refresh Live** button, and 85+ English/Indian lay synonyms (`safed daag`, `daad`, `khujli`, `ghamauri`, etc.) grounded into the AI Assistant. |
 | **Zero-Retention Photo Privacy** | Uploaded photos are analyzed strictly in volatile memory and discarded immediately (`stored_user_images: 0`, `/uploads` disabled, strict per-account ownership, and a public `/privacy` disclosure). |
 | **Zero-Retention Body Map & Evolution** | Interactive Front/Back SVG map (`/history?tab=bodymap`) tracking coordinates, ABCDE flags, diameter (mm), 14-day recheck reminders, and Recharts evolution timelines without storing raw photos. |
 | **4-Tap Pre-Scan Clinical Intake** | Optional body area, duration, symptoms, recent change, Fitzpatrick tone (`I–VI`), size (`mm`), and Body Map pin link fed into Gemini Vision and red-flag triage. |
 | **Live Camera `6 mm` ABCDE Guide** | Rear/front centered-frame capture with real-time sharpness, lighting, and framing HUD plus a toggleable `6 mm` visual reference reticle. |
 | **Doctor-Ready SBAR & PDF Reports** | Structured `S · B · A · R` visit summary, 5 tailored dermatologist questions, Nearby Dermatologist Finder, and resilient Docker-packaged 14-language PDF downloads featuring Zero-Retention Privacy disclosure and clinical differentials. |
-| **DermaScan Chitti (Live Web, Voice & File AI)** | Gemini 3.5 Flash-Lite with **real-time Live Web Search & Cited Sources** (Google News RSS + Wikipedia + NIH MedlinePlus + NIH PubMed — auto-updated day by day, clickable **Live Web Sources** chips, Web Search toggle, optional Tavily/Serper keys & native Google Search grounding), 100-condition grounded RAG, saved per-user chats, self-learning memory, **in-memory photo/PDF/DOCX/text Q&A**, and **universal voice input** (`SpeechRecognition` + `MediaRecorder` fallback) across English + 13 Indian languages. |
+| **DermaScan Chitti (Live Web, Voice & File AI)** | Gemini 3.5 Flash-Lite with **real-time Live Web Search & Cited Sources** (Google News RSS + Wikipedia + NIH MedlinePlus + NIH PubMed — auto-updated day by day, clickable **Live Web Sources** chips, Web Search toggle, optional Tavily/Serper keys & native Google Search grounding), **950-condition grounded RAG** (ICD-10-CM, diagnostic methods, differentials & red flags), saved per-user chats, self-learning memory, **in-memory photo/PDF/DOCX/text Q&A**, and **universal voice input** (`SpeechRecognition` + `MediaRecorder` fallback) across English + 13 Indian languages. |
 | **Radix Dark UI & Precision Typography** | Official Radix Colors v3 dark scales (`Sage`, `Jade`, `Amber`, `Ruby`) paired with `IBM Plex Sans` & `IBM Plex Mono`, light-mode toggle, viewport-portaled Delete & Condition Dossier modals, native mobile touch scrolling, and `RouteErrorBoundary`. |
 | **Secure Account, Google Sign-In & Email-OTP Reset** | Register → Verification Consent → 6-Digit Email OTP (HTTPS Port-443 relay) → Sign In, optional **Firebase Google Sign-In & Account Linking**, **6-digit Email-OTP password reset**, plus portable JSON data export and instant cascading account deletion. |
 
@@ -81,8 +81,8 @@ DERMASCAN-/
 ├── .github/workflows/      # CI verification gate & GHCR Docker image publishing
 ├── backend/
 │   ├── app/                # FastAPI routes (analysis, body_map, assistant, users, hybrid, mlops, system) & services
-│   ├── ml/                 # 3-model PyTorch engine, 3-view TTA, Grad-CAM, Gemini 3.x vision & 100-condition reference pack
-│   ├── assets/             # Compressed 14-language condition data & Unicode PDF fonts
+│   ├── ml/                 # 3-model PyTorch engine, 3-view TTA, Grad-CAM, Gemini 3.x open-vocab vision & 950-disease harvester
+│   ├── assets/             # Compressed 950-condition catalog (skin_disease_catalog.json.gz), 14-lang data & Unicode PDF fonts
 │   └── saved_model/        # FP16 EfficientNet-B0 checkpoints (24.2 MB) & evaluation artifacts
 ├── frontend/               # React 18 SPA (Radix Dark UI, Body Map, Clinical Intake, Voice Assistant, /privacy)
 ├── mobile/                 # Flutter Android companion app
@@ -92,6 +92,15 @@ DERMASCAN-/
 ├── Dockerfile              # Multi-stage production container (Node 20 + Python 3.11 + 14-lang PDF locales)
 └── run.py                  # Local server launcher
 ```
+
+---
+
+### Skin Disease Encyclopedia API
+
+- `GET /api/diseases?q=&group=all&tier=all&urgency=all&limit=30&offset=0&lang=en` — Ranked server-backed search, group/tier/urgency filters, and pagination across all 950 conditions.
+- `GET /api/diseases/{code}?lang=en&auto_refresh=true` — Full clinical monograph with ICD-10-CM codes, diagnostic methods, differentials, self-care, red flags, and automatic 24h daily live refresh (`DISEASE_LIVE_REFRESH_TTL_HOURS=24`).
+- `POST /api/diseases/{code}/refresh` — Forces an immediate live refresh from NIH MedlinePlus / PubMed / Wikipedia and persists updates to the `skin_conditions` table.
+- `GET /api/knowledge` — Backwards-compatible knowledge summary now also exposing `expanded_catalog_count` and `total_catalog_diseases`.
 
 ---
 
@@ -107,7 +116,7 @@ python run.py
 Open **`http://127.0.0.1:8000`**. Run the test suite with:
 
 ```bash
-pytest tests/test_web_search_assistant.py tests/test_firebase_google_auth.py tests/test_non_skin_and_quality_sync.py tests/test_pwa_store_readiness.py tests/test_trl5_readiness.py tests/test_otp_auth.py tests/test_hybrid_and_otp_relay.py tests/test_account_settings_privacy.py tests/test_api.py -v
+pytest tests/test_disease_catalog.py tests/test_web_search_assistant.py tests/test_firebase_google_auth.py tests/test_non_skin_and_quality_sync.py tests/test_pwa_store_readiness.py tests/test_trl5_readiness.py tests/test_otp_auth.py tests/test_hybrid_and_otp_relay.py tests/test_account_settings_privacy.py tests/test_api.py -v
 ```
 
 ---
@@ -118,3 +127,6 @@ pytest tests/test_web_search_assistant.py tests/test_firebase_google_auth.py tes
 - **Fitzpatrick17k:** Groh, M. et al. (2021). *Evaluating Deep Neural Networks Trained on Clinical Images in Dermatology.* CVPR Workshop.
 - **PAD-UFES-20:** Pacheco, A. G. C. et al. (2020). *Data in Brief*, 32, 106221.
 - **SCIN:** Ward, A. et al. (2024). *Google Research Skin Condition Image Network.*
+- **NIH NLM Clinical Tables (ICD-10-CM & Conditions):** U.S. National Library of Medicine open public APIs (`clinicaltables.nlm.nih.gov`).
+- **NIH MedlinePlus Health Topics & PubMed:** U.S. National Library of Medicine (`wsearch.nlm.nih.gov` / `eutils.ncbi.nlm.nih.gov`).
+- **Wikipedia Dermatology Corpus:** Wikipedia Action API (`en.wikipedia.org`, CC BY-SA 4.0).

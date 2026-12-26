@@ -227,8 +227,14 @@ def _retrieve_grounded_dermatology_facts(
         care = "; ".join((entry.get("self_care_and_prevention") or [])[:3])
         urgent = "; ".join((entry.get("when_to_seek_urgent_care") or [])[:2])
         steps = "; ".join(((loc_en or {}).get("recommended_next_steps") or entry.get("recommended_next_steps") or [])[:2])
+        icd_list = entry.get("icd10_codes") or []
+        urg_lvl = entry.get("urgency") or ""
 
         parts = [f"Verified Condition — {simple_name} ({entry.get('clinical_group', 'Skin Condition')}): {desc}"]
+        if icd_list:
+            parts.append(f"ICD-10-CM: {', '.join(str(x) for x in icd_list[:4])}.")
+        if urg_lvl:
+            parts.append(f"Urgency: {urg_lvl}.")
         if syms:
             parts.append(f"Common Symptoms: {syms}.")
         if causes:
@@ -248,6 +254,66 @@ def _retrieve_grounded_dermatology_facts(
         if steps:
             parts.append(f"Recommended Next Steps: {steps}")
         snippets.append(" ".join(parts))
+
+    # Expanded 600–1,000+ skin disease monograph lookup for Chitti encyclopedic recall
+    if lookup_query:
+        try:
+            from app.services import disease_catalog_service
+
+            _generic_tokens = {
+                "skin", "rash", "patch", "spots", "lesion", "disease", "syndrome",
+                "chronic", "acute", "other", "unspecified", "infection", "disorder",
+                "condition", "inflammation", "inflammatory", "dermatosis", "cutaneous",
+            }
+            q_low_cat = lookup_query.lower()
+            q_up_cat = lookup_query.upper()
+            q_tokens_cat = set(re.findall(r"[a-z0-9]{4,}", q_low_cat))
+            cat_res = disease_catalog_service.search_conditions(lookup_query, limit=2)
+            cat_emitted = 0
+            for item in (cat_res or {}).get("items") or []:
+                c_code = str(item.get("code") or "").strip().lower()
+                if not c_code or c_code in seen_codes:
+                    continue
+                c_name = str(item.get("name") or c_code)
+                c_short = str(item.get("short_name") or c_name)
+                c_icds = [str(x).upper() for x in (item.get("icd10_codes") or [])]
+                c_syns = [str(x).lower() for x in (item.get("synonyms") or [])]
+                name_tokens = {
+                    t for t in re.findall(r"[a-z0-9]{5,}", f"{c_name} {c_short}".lower())
+                    if t not in _generic_tokens
+                }
+                strong = (
+                    (len(c_short) >= 4 and c_short.lower() in q_low_cat)
+                    or (len(c_name) >= 5 and c_name.lower() in q_low_cat)
+                    or any(len(s) >= 4 and s in q_low_cat for s in c_syns)
+                    or any(len(icd) >= 3 and re.search(rf"\b{re.escape(icd)}\b", q_up_cat) for icd in c_icds)
+                    or bool(name_tokens & q_tokens_cat)
+                )
+                if not strong:
+                    continue
+                seen_codes.add(c_code)
+                dx_str = "; ".join((item.get("diagnostic_methods_used_by_doctors") or [])[:3])
+                diff_str = "; ".join((item.get("differential_diagnoses") or [])[:4])
+                urg_str = "; ".join((item.get("when_to_seek_urgent_care") or [])[:3])
+                mono_lines = [
+                    f"Dermatology Monograph — {c_name}"
+                    + (f" (ICD-10-CM: {', '.join(c_icds[:4])})" if c_icds else ""),
+                    f"Clinical Group: {item.get('clinical_group', 'Dermatological Condition')} | Urgency: {item.get('urgency', 'routine')}",
+                ]
+                if item.get("description"):
+                    mono_lines.append(f"Summary: {str(item['description'])[:360]}")
+                if dx_str:
+                    mono_lines.append(f"Diagnostic Methods Used by Doctors: {dx_str}")
+                if diff_str:
+                    mono_lines.append(f"Differential Diagnoses: {diff_str}")
+                if urg_str:
+                    mono_lines.append(f"Urgent Red Flags: {urg_str}")
+                snippets.append(" | ".join(mono_lines))
+                cat_emitted += 1
+                if cat_emitted >= 2:
+                    break
+        except Exception:
+            pass
 
     return "\n".join(snippets)
 
@@ -1060,6 +1126,63 @@ def _offline_fallback_reply_with_topic(
             f"Would you like to know if **{primary_short}** is contagious, gentle home-care tips, or when to see a doctor urgently?",
             primary_short,
         )
+
+    # 6b. Expanded 600–1,000+ skin disease catalog fallback match (strong name / synonym / ICD-10 match)
+    try:
+        from app.services import disease_catalog_service
+
+        _cat_stops = _STOP_CONDITION_TOKENS | {
+            "syndrome", "disorder", "condition", "inflammation", "inflammatory",
+            "infection", "other", "unspecified", "cutaneous", "dermatosis",
+        }
+        q_up = message.upper()
+        cat_hits = []
+        for item in ((disease_catalog_service.search_conditions(message, limit=2) or {}).get("items") or []):
+            c_name = str(item.get("name") or "")
+            c_short = str(item.get("short_name") or c_name)
+            c_icds = [str(x).upper() for x in (item.get("icd10_codes") or [])]
+            c_syns = [str(x).lower() for x in (item.get("synonyms") or [])]
+            ntoks = {
+                t for t in re.findall(r"[a-z0-9]{5,}", f"{c_name} {c_short}".lower())
+                if t not in _cat_stops
+            }
+            if (
+                (len(c_short) >= 4 and c_short.lower() in q)
+                or (len(c_name) >= 5 and c_name.lower() in q)
+                or any(len(s) >= 4 and s in q for s in c_syns)
+                or any(len(icd) >= 3 and re.search(rf"\b{re.escape(icd)}\b", q_up) for icd in c_icds)
+                or bool(ntoks & q_words)
+            ):
+                cat_hits.append(item)
+        if cat_hits:
+            blocks = []
+            primary_short = str(cat_hits[0].get("short_name") or cat_hits[0].get("name") or "")
+            for item in cat_hits[:2]:
+                icds = [str(x) for x in (item.get("icd10_codes") or [])]
+                icd_line = f" | **ICD-10-CM:** `{', '.join(icds[:4])}`" if icds else ""
+                dx_lines = "\n".join(f"  - {s}" for s in (item.get("diagnostic_methods_used_by_doctors") or [])[:3])
+                diff_line = ", ".join((item.get("differential_diagnoses") or [])[:4])
+                urg_lines = "\n".join(f"  - {s}" for s in (item.get("when_to_seek_urgent_care") or [])[:2])
+                b = (
+                    f"### {item.get('name', primary_short)}\n"
+                    f"*{item.get('clinical_group', 'Dermatological Condition')}* | **Urgency:** `{item.get('urgency', 'routine')}`{icd_line}\n\n"
+                    f"{item.get('description', '')}"
+                )
+                if dx_lines:
+                    b += f"\n\n**Diagnostic Methods Used by Doctors:**\n{dx_lines}"
+                if diff_line:
+                    b += f"\n\n**Differential Diagnoses:** {diff_line}"
+                if urg_lines:
+                    b += f"\n\n**Urgent Red Flags:**\n{urg_lines}"
+                blocks.append(b)
+            return (
+                "\n\n".join(blocks)
+                + f"\n\n*Educational guidance only — consult a qualified dermatologist for diagnosis.*\n\n"
+                f"Would you like to know gentle care steps or when to see a dermatologist urgently for **{primary_short}**?",
+                primary_short,
+            )
+    except Exception:
+        pass
 
     # 7. Match user-taught custom memories
     for mem in custom_memories:

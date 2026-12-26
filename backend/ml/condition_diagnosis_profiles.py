@@ -19,7 +19,10 @@ NEVER claims a confirmed medical diagnosis or prescribes medications/dosages.
 from __future__ import annotations
 
 import re
+import threading
 from typing import Any, Dict, List, Optional
+
+_CATALOG_GUARD = threading.local()
 
 from ml.categories import CATEGORY_INFO as DERM_CATEGORY_INFO, HAM10000_CLASSES
 from ml.clinical_categories import CLINICAL_CATEGORY_INFO, CLINICAL_CLASSES
@@ -677,22 +680,90 @@ def _select_group_bucket(code: str, info: Dict[str, Any]) -> str:
 
 
 def get_condition_diagnosis_profile(code: str, info: Dict[str, Any]) -> Dict[str, Any]:
-    """Return full offline structured clinical assessment profile for ANY of the 65+7 conditions."""
+    """Return full offline structured clinical assessment profile for ANY core or expanded catalog condition."""
+    code_low = (code or "").strip().lower()
+    catalog_entry: Optional[Dict[str, Any]] = None
+    if code_low and not getattr(_CATALOG_GUARD, "in_lookup", False):
+        _CATALOG_GUARD.in_lookup = True
+        try:
+            from app.services import disease_catalog_service
+
+            catalog_entry = disease_catalog_service.get_condition_by_code(code_low)
+        except Exception:
+            catalog_entry = None
+        finally:
+            _CATALOG_GUARD.in_lookup = False
+
+    core_codes = (
+        set(CLINICAL_CLASSES)
+        | set(EXTENDED_REFERENCE_CONDITIONS.keys())
+        | set(HAM10000_CLASSES)
+    )
+    urgency_banner_map = {
+        "emergency": "URGENT / EMERGENCY SCREENING ALERT — Seek immediate in-person emergency medical evaluation if symptoms match.",
+        "high": "HIGH-PRIORITY CLINICAL REVIEW — Schedule prompt in-person evaluation with a qualified dermatologist or physician.",
+        "moderate": "CLINICAL CONFIRMATION ADVISED — Consult a dermatologist or healthcare provider to confirm and guide safe care.",
+        "routine": "EDUCATIONAL SCREENING SUMMARY — Discuss with a dermatologist if persistent, changing, or concerning.",
+    }
+
+    if catalog_entry and code_low not in core_codes:
+        name = str(catalog_entry.get("name") or info.get("name") or code)
+        grp = str(catalog_entry.get("clinical_group") or info.get("clinical_group") or "Dermatological Condition")
+        urg = str(catalog_entry.get("urgency") or info.get("urgency") or "routine")
+        desc = str(catalog_entry.get("description") or info.get("description") or "")
+        urgency_banner = urgency_banner_map.get(
+            urg, "EDUCATIONAL SCREENING SUMMARY — Consult a qualified dermatologist for confirmed medical diagnosis."
+        )
+        summary = (
+            f"{name} ({grp}): {desc} "
+            f"{urgency_banner} Note: DermaScan AI provides educational screening support only — "
+            f"a confirmed medical diagnosis requires in-person physician evaluation."
+        ).strip()
+        bucket = _select_group_bucket(code_low, {"clinical_group": grp, "urgency": urg})
+        fallback_base = _GROUP_PROFILES[bucket]
+        return {
+            "clinical_assessment_summary": summary,
+            "possible_causes": list(catalog_entry.get("possible_causes") or fallback_base["possible_causes"]),
+            "diagnostic_methods_used_by_doctors": list(
+                catalog_entry.get("diagnostic_methods_used_by_doctors")
+                or fallback_base["diagnostic_methods_used_by_doctors"]
+            ),
+            "differential_diagnoses": list(
+                catalog_entry.get("differential_diagnoses") or fallback_base.get("differential_diagnoses", [])
+            ),
+            "common_body_sites": str(
+                catalog_entry.get("common_body_sites") or fallback_base.get("common_body_sites", "")
+            ),
+            "contagious_status": str(
+                catalog_entry.get("contagious_status") or fallback_base.get("contagious_status", "")
+            ),
+            "self_care_and_prevention": list(
+                catalog_entry.get("self_care_and_prevention") or fallback_base["self_care_and_prevention"]
+            ),
+            "when_to_seek_urgent_care": list(
+                catalog_entry.get("when_to_seek_urgent_care") or fallback_base["when_to_seek_urgent_care"]
+            ),
+            "icd10_codes": list(catalog_entry.get("icd10_codes") or []),
+            "source_urls": list(catalog_entry.get("source_urls") or []),
+            "source_dataset": str(catalog_entry.get("source_dataset") or info.get("source_dataset") or ""),
+            "tier": str(catalog_entry.get("tier") or "catalog"),
+            "live_update_summary": catalog_entry.get("live_update_summary"),
+            "live_sources": list(catalog_entry.get("live_sources") or []),
+            "last_live_refresh_at": catalog_entry.get("last_live_refresh_at"),
+        }
+
     bucket = _select_group_bucket(code, info)
     base = dict(_GROUP_PROFILES[bucket])
-    override = _CONDITION_OVERRIDES.get(code.lower(), {})
+    override = _CONDITION_OVERRIDES.get(code_low, {})
     for k, v in override.items():
         base[k] = v
 
     name = info.get("name", code)
     grp = info.get("clinical_group", "Dermatological Condition")
     urg = info.get("urgency", "routine")
-    urgency_banner = {
-        "emergency": "URGENT / EMERGENCY SCREENING ALERT — Seek immediate in-person emergency medical evaluation if symptoms match.",
-        "high": "HIGH-PRIORITY CLINICAL REVIEW — Schedule prompt in-person evaluation with a qualified dermatologist or physician.",
-        "moderate": "CLINICAL CONFIRMATION ADVISED — Consult a dermatologist or healthcare provider to confirm and guide safe care.",
-        "routine": "EDUCATIONAL SCREENING SUMMARY — Discuss with a dermatologist if persistent, changing, or concerning.",
-    }.get(urg, "EDUCATIONAL SCREENING SUMMARY — Consult a qualified dermatologist for confirmed medical diagnosis.")
+    urgency_banner = urgency_banner_map.get(
+        urg, "EDUCATIONAL SCREENING SUMMARY — Consult a qualified dermatologist for confirmed medical diagnosis."
+    )
 
     summary = (
         f"{name} ({grp}): {info.get('description', '')} "
@@ -700,7 +771,7 @@ def get_condition_diagnosis_profile(code: str, info: Dict[str, Any]) -> Dict[str
         f"a confirmed medical diagnosis requires in-person physician evaluation."
     ).strip()
 
-    return {
+    profile: Dict[str, Any] = {
         "clinical_assessment_summary": summary,
         "possible_causes": list(base["possible_causes"]),
         "diagnostic_methods_used_by_doctors": list(base["diagnostic_methods_used_by_doctors"]),
@@ -710,6 +781,15 @@ def get_condition_diagnosis_profile(code: str, info: Dict[str, Any]) -> Dict[str
         "self_care_and_prevention": list(base["self_care_and_prevention"]),
         "when_to_seek_urgent_care": list(base["when_to_seek_urgent_care"]),
     }
+    if catalog_entry:
+        profile["icd10_codes"] = list(catalog_entry.get("icd10_codes") or [])
+        profile["source_urls"] = list(catalog_entry.get("source_urls") or [])
+        profile["source_dataset"] = str(catalog_entry.get("source_dataset") or info.get("source_dataset") or "")
+        profile["tier"] = str(catalog_entry.get("tier") or "")
+        profile["live_update_summary"] = catalog_entry.get("live_update_summary")
+        profile["live_sources"] = list(catalog_entry.get("live_sources") or [])
+        profile["last_live_refresh_at"] = catalog_entry.get("last_live_refresh_at")
+    return profile
 
 
 # Common user synonyms / lay names -> canonical condition code for text-based assessment
@@ -1539,6 +1619,90 @@ def assess_user_condition_input(query: str, max_results: int = 3, lang: str = "e
             matches.append(apply_condition_localization(code, entry, lang_code))
 
     total_supported = len(CLINICAL_CLASSES) + len(EXTENDED_REFERENCE_CONDITIONS) + len(HAM10000_CLASSES)
+    if clean_q:
+        try:
+            from app.services import disease_catalog_service
+
+            stats = disease_catalog_service.get_catalog_stats()
+            if isinstance(stats, dict) and int(stats.get("total_conditions") or 0) > total_supported:
+                total_supported = int(stats["total_conditions"])
+
+            cat_res = disease_catalog_service.search_conditions(clean_q, limit=max_results)
+            cat_items = (cat_res or {}).get("items") or []
+            seen_match_codes = {m.get("code") for m in matches}
+            promoted: List[Dict[str, Any]] = []
+            appended: List[Dict[str, Any]] = []
+            q_up = clean_q.upper()
+
+            for item in cat_items:
+                c_code = str(item.get("code") or "").strip().lower()
+                if not c_code or c_code in seen_match_codes:
+                    continue
+                c_name_l = str(item.get("name") or "").lower()
+                c_short_l = str(item.get("short_name") or "").lower()
+                c_icds = [str(x).upper() for x in (item.get("icd10_codes") or [])]
+                c_syns = [str(x).lower() for x in (item.get("synonyms") or [])]
+
+                is_exact_full = (
+                    q_low == c_code
+                    or q_low == c_name_l
+                    or q_low == c_short_l
+                    or q_low == c_code.replace("_", " ")
+                    or (len(q_up) >= 3 and q_up in c_icds)
+                )
+                is_strong_cat = is_exact_full or (
+                    q_low in c_syns
+                    or (len(q_up) >= 3 and any(icd.startswith(q_up) for icd in c_icds))
+                    or (len(q_low) >= 5 and (c_short_l in q_low or q_low in c_name_l))
+                )
+                cat_score = 155.0 if is_exact_full else (135.0 if is_strong_cat else 40.0)
+
+                triage = str(
+                    item.get("triage_note")
+                    or "Consult a qualified dermatologist for professional medical evaluation."
+                )
+                self_care = list(item.get("self_care_and_prevention") or [])
+                entry = {
+                    "code": c_code,
+                    "name": item.get("name", c_code),
+                    "short_name": item.get("short_name", item.get("name", c_code)),
+                    "clinical_group": item.get("clinical_group", "Dermatological Condition"),
+                    "urgency": item.get("urgency", "routine"),
+                    "source_dataset": item.get("source_dataset", ""),
+                    "source_type": item.get("tier", "catalog"),
+                    "tier": item.get("tier", "catalog"),
+                    "match_score": round(cat_score, 1),
+                    "icd10_codes": list(item.get("icd10_codes") or []),
+                    "source_urls": list(item.get("source_urls") or []),
+                    "description": item.get("description", ""),
+                    "triage_note": triage,
+                    "symptoms": list(item.get("symptoms") or []),
+                    "recommended_next_steps": list(item.get("recommended_next_steps") or self_care[:3] or [triage]),
+                    "clinical_assessment_summary": (
+                        f"{item.get('name', c_code)} ({item.get('clinical_group', 'Dermatological Condition')}): "
+                        f"{item.get('description', '')}"
+                    ),
+                    "possible_causes": list(item.get("possible_causes") or []),
+                    "diagnostic_methods_used_by_doctors": list(item.get("diagnostic_methods_used_by_doctors") or []),
+                    "differential_diagnoses": list(item.get("differential_diagnoses") or []),
+                    "common_body_sites": str(item.get("common_body_sites") or ""),
+                    "contagious_status": str(item.get("contagious_status") or ""),
+                    "self_care_and_prevention": self_care,
+                    "when_to_seek_urgent_care": list(item.get("when_to_seek_urgent_care") or []),
+                }
+                seen_match_codes.add(c_code)
+                if is_strong_cat:
+                    promoted.append(entry)
+                else:
+                    appended.append(entry)
+
+            if promoted or (len(matches) < max_results and appended):
+                combined = matches + promoted + appended
+                combined.sort(key=lambda m: float(m.get("match_score") or 0.0), reverse=True)
+                matches = combined[:max_results]
+        except Exception:
+            pass
+
     return {
         "query": clean_q,
         "language": lang_code,

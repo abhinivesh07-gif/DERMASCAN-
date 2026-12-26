@@ -147,6 +147,28 @@ def analyze_skin_image_with_gemini(
     qm = (local_result.get("quality_assessment") or {}).get("metrics") or {}
     scr = local_result.get("screening_assessment") or {}
 
+    if mode == "clinical":
+        rule_7_text = (
+            "7. For `condition_code`, if outcome is `possible_lesion`, PREFER the SINGLE closest matching code from the 100 core codes below when they accurately match:\n"
+            f"   {allowed_catalog}\n"
+            "   OR, if the photo clearly depicts another recognized dermatology disease OUTSIDE those 100 codes "
+            "(for example: erythema nodosum, pemphigus vulgaris, lichen sclerosus, perioral dermatitis, "
+            "pyoderma gangrenosum, stasis ulcer, cutaneous lupus, etc.), return a clean lowercase snake_case "
+            "`condition_code`, exact medical `condition_name`, and `icd10_hint` (e.g., \"L52\"). "
+            "Otherwise use `normal_skin`, `inconclusive`, or `non_skin`.\n"
+        )
+        schema_extra = (
+            '"condition_name": "exact medical name of the condition (empty if normal_skin/inconclusive/non_skin)", '
+            '"icd10_hint": "optional ICD-10-CM code like L52 or empty string", '
+        )
+    else:
+        rule_7_text = (
+            "7. For `condition_code`, if outcome is `possible_lesion`, choose the SINGLE closest matching code from this exact catalog:\n"
+            f"   {allowed_catalog}\n"
+            "   Otherwise use `normal_skin`, `inconclusive`, or `non_skin`.\n"
+        )
+        schema_extra = ""
+
     system_prompt = (
         "You are an expert dermatology screening AI assistant helping analyze a user's photo closely "
         "on DermaScan AI (educational non-diagnostic screening only). Inspect the ACTUAL uploaded image carefully.\n"
@@ -166,10 +188,8 @@ def analyze_skin_image_with_gemini(
         "4. Do NOT blindly trust the local EfficientNet top-1 prediction if your visual inspection clearly shows non-skin, healthy skin, or a different condition.\n"
         "5. ANTI-HALLUCINATION & USER TRUST: NEVER invent visible clinical signs (bleeding, crusting, pus, oozing, blistering, or silvery scaling) unless genuinely and clearly visible in THIS photograph. If uncertain between healthy skin and a faint artifact, shadow, or lighting variation, choose `normal_skin` (or `inconclusive` if optically unclear) rather than frightening the user with an unverified disease label.\n"
         "6. DRY SKIN vs. ACNE & EXACT LABEL MATCHING: Distinguish **Dry Skin (`xerosis_dry_skin`)** (rough, tight, flaky, scaly, ashy, or dehydrated skin texture WITHOUT distinct active pimples) from **Acne (`acne`)** (clearly visible comedones/blackheads/whiteheads, inflamed red papules, or pus-filled pustules). NEVER classify dry, flaky, or mildly dehydrated skin as `acne`! Flat dark post-blemish marks with no active raised bumps are `pih_dark_spots`. Your `condition_code` MUST strictly match what your `personalized_summary` describes.\n"
-        "7. For `condition_code`, if outcome is `possible_lesion`, choose the SINGLE closest matching code from this exact catalog:\n"
-        f"   {allowed_catalog}\n"
-        "   Otherwise use `normal_skin`, `inconclusive`, or `non_skin`.\n"
-        f"8. Write ALL descriptive text (`image_subject`, `visual_observations`, `personalized_summary`, `tailored_next_steps`, `confidence_rationale`) in natural, simple {lang_meta['name']} ({lang_meta['native']}), describing concrete details actually visible in THIS exact photo.\n"
+        + rule_7_text
+        + f"8. Write ALL descriptive text (`image_subject`, `visual_observations`, `personalized_summary`, `tailored_next_steps`, `confidence_rationale`) in natural, simple {lang_meta['name']} ({lang_meta['native']}), describing concrete details actually visible in THIS exact photo.\n"
         "9. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
     )
 
@@ -205,7 +225,8 @@ def analyze_skin_image_with_gemini(
         '"image_subject": "short factual description of what is literally visible in the photo", '
         '"outcome": "normal_skin|possible_lesion|inconclusive|non_skin", '
         '"condition_code": "string", '
-        '"confidence_pct": number (1-99), '
+        + schema_extra
+        + '"confidence_pct": number (1-99), '
         '"surface_marking_detected": boolean, '
         '"differential_possibilities": ["code1", "code2"], '
         '"confidence_rationale": "string", '

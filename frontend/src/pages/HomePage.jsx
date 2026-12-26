@@ -129,7 +129,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
                 className="btn-secondary max-w-full px-5 py-3 text-sm sm:text-base font-semibold text-center"
               >
                 <BookOpen className="h-4 w-4 shrink-0 text-medical-700" />
-                <span className="break-words">Explore 100 Conditions</span>
+                <span className="break-words">Skin Disease Library</span>
               </Link>
               <a
                 href="#how-it-works"
@@ -292,11 +292,11 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
             </div>
             <div className="space-y-1.5">
               <h3 className="text-base sm:text-lg font-bold text-navy-900">
-                100-Condition Encyclopedia
+                Skin Disease Encyclopedia
               </h3>
               <p className="text-xs leading-relaxed text-slate-600">
-                72 AI-trained classes + 28 clinical reference guides with causes, doctor tests, differentials,
-                and 85+ Indian lay synonyms.
+                Searchable library with ICD-10-CM codes, symptoms, doctor tests, differentials,
+                and live NIH / MedlinePlus clinical updates.
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-medical-700">
@@ -699,6 +699,13 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
             >
               <ScanSearch className="h-4.5 w-4.5" />
               {t('home.ctaStart')}
+            </Link>
+            <Link
+              to="/knowledge"
+              className="btn-secondary px-4 py-3 text-sm font-semibold"
+            >
+              <BookOpen className="h-4 w-4 text-medical-700" />
+              Skin Disease Library
             </Link>
             <Link
               to="/about"

@@ -6,6 +6,8 @@ inference, Grad-CAM generation, SQLite persistence, and local file management.
 from __future__ import annotations
 
 import json
+import os
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -327,6 +329,9 @@ def _extract_stored_outcome_meta(record: AnalysisRecord) -> Dict[str, Any]:
         "gradcam_focus_summary": meta.get("gradcam_focus_summary"),
         "clinical_intake": meta.get("clinical_intake"),
         "lesion_spot_id": meta.get("lesion_spot_id"),
+        "catalog_matched_code": meta.get("catalog_matched_code"),
+        "icd10_codes": meta.get("icd10_codes"),
+        "catalog_tier": meta.get("catalog_tier"),
     }
 
 
@@ -397,6 +402,19 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
             "when_to_seek_urgent_care": [],
         }
     )
+    meta_icd10 = extracted.get("icd10_codes") if isinstance(extracted.get("icd10_codes"), list) else []
+    meta_tier = extracted.get("catalog_tier")
+    diag_profile.setdefault("icd10_codes", list(meta_icd10 or cat_info.get("icd10_codes") or []))
+    if not diag_profile.get("icd10_codes") and meta_icd10:
+        diag_profile["icd10_codes"] = list(meta_icd10)
+    diag_profile.setdefault("source_urls", list(cat_info.get("source_urls") or []))
+    diag_profile.setdefault("live_update_summary", None)
+    diag_profile.setdefault("live_sources", [])
+    diag_profile.setdefault("last_live_refresh_at", None)
+    if not diag_profile.get("tier") and (meta_tier or cat_info.get("tier")):
+        diag_profile["tier"] = str(meta_tier or cat_info.get("tier"))
+    else:
+        diag_profile.setdefault("tier", "")
 
     ai_summary = extracted.get("ai_personalized_summary")
     loc_payload = {
@@ -490,6 +508,13 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         "lesion_spot_id": extracted.get("lesion_spot_id"),
         "sbar_summary": sbar_summary,
         "doctor_questions": doctor_questions,
+        "diagnosis_profile": diag_profile,
+        "icd10_codes": list(diag_profile.get("icd10_codes") or []),
+        "source_urls": list(diag_profile.get("source_urls") or []),
+        "live_update_summary": diag_profile.get("live_update_summary"),
+        "live_sources": list(diag_profile.get("live_sources") or []),
+        "last_live_refresh_at": diag_profile.get("last_live_refresh_at"),
+        "tier": diag_profile.get("tier") or "",
     }
 
 
@@ -700,6 +725,9 @@ async def process_image_analysis(
     ai_visual_obs: Optional[List[str]] = None
     ai_personal_summary: Optional[str] = None
     ai_tailored_steps: Optional[List[str]] = None
+    catalog_matched_code: Optional[str] = None
+    catalog_icd10_codes: Optional[List[str]] = None
+    catalog_tier: Optional[str] = None
     try:
         from ml.vision_hybrid import analyze_skin_image_with_gemini
 
@@ -728,6 +756,8 @@ async def process_image_analysis(
             gemini_says_non_skin = (outcome == "non_skin") or (v_skin_visible is False)
             v_code = _normalize_vision_condition_code(str(v_res.get("condition_code") or ""), mode)
             v_code = _reconcile_vision_code_with_summary(v_code, v_summary, v_obs, mode)
+            v_name = str(v_res.get("condition_name") or "").strip()
+            v_icd10 = str(v_res.get("icd10_hint") or "").strip()
             v_conf = max(0.35, min(0.97, float(v_res.get("confidence_pct", 78)) / 100.0))
             local_is_non_skin = bool(
                 (result.get("ood_assessment") or {}).get("is_unrelated_non_skin")
@@ -818,7 +848,7 @@ async def process_image_analysis(
                         result["confidence_score"] = round(min(v_conf, 0.45), 6)
                         if v_summary:
                             result["warning_message"] = v_summary
-                    elif outcome == "possible_lesion" and v_code:
+                    elif outcome == "possible_lesion" and (v_code or (mode == "clinical" and (v_name or v_icd10))):
                         # Stage-1 Normal-Skin Consensus Guard: do not allow a borderline (<88%) cloud vision
                         # override to flip a healthy PyTorch Stage-1 NORMAL prediction into a false lesion
                         # when the user reported no active symptoms.
@@ -836,6 +866,29 @@ async def process_image_analysis(
                                 if mode == "dermoscopic"
                                 else (set(CLINICAL_CLASSES) | set(EXTENDED_REFERENCE_CONDITIONS.keys()))
                             )
+                            resolved_from_catalog = False
+                            if mode == "clinical" and v_code not in valid_set:
+                                try:
+                                    from app.services import disease_catalog_service
+
+                                    matched = disease_catalog_service.resolve_condition(
+                                        v_code or v_name, icd10_hint=v_icd10
+                                    )
+                                    if not matched and v_name and v_code:
+                                        matched = disease_catalog_service.resolve_condition(
+                                            v_name, icd10_hint=v_icd10
+                                        )
+                                    if matched and matched.get("code"):
+                                        m_code = str(matched["code"]).strip().lower()[:60]
+                                        v_code = m_code
+                                        valid_set.add(m_code)
+                                        resolved_from_catalog = True
+                                        catalog_matched_code = m_code
+                                        catalog_icd10_codes = list(matched.get("icd10_codes") or [])
+                                        catalog_tier = str(matched.get("tier") or "catalog")
+                                except Exception:
+                                    pass
+
                             if v_code in valid_set:
                                 result["prediction_status"] = "POSSIBLE LESION"
                                 result["predicted_class"] = v_code
@@ -852,6 +905,20 @@ async def process_image_analysis(
                                     scaled = (max(1e-6, float(p.get("probability", 0))) / rem_sum) * rem_budget
                                     rebuilt.append({"category": p["category"], "probability": round(scaled, 6)})
                                 result["all_predictions"] = rebuilt
+                                if resolved_from_catalog and not os.getenv("PYTEST_CURRENT_TEST"):
+                                    def _bg_catalog_refresh(code_to_refresh: str) -> None:
+                                        try:
+                                            from app.services import disease_catalog_service as _dcs
+
+                                            _dcs.refresh_condition_live(code_to_refresh, db=None)
+                                        except Exception:
+                                            pass
+
+                                    threading.Thread(
+                                        target=_bg_catalog_refresh,
+                                        args=(v_code,),
+                                        daemon=True,
+                                    ).start()
     except Exception:
         pass
 
@@ -869,6 +936,9 @@ async def process_image_analysis(
         "gradcam_focus_summary": result.get("gradcam_focus_summary"),
         "clinical_intake": sanitized_intake,
         "lesion_spot_id": linked_spot_id,
+        "catalog_matched_code": catalog_matched_code,
+        "icd10_codes": catalog_icd10_codes,
+        "catalog_tier": catalog_tier,
     }
 
     record = AnalysisRecord(

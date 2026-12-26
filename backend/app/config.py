@@ -106,6 +106,7 @@ class Settings:
 
     # Live Web Search & Grounding (sanctioned zero-key providers enabled by default)
     ENABLE_WEB_SEARCH: bool = _parse_bool_env("ENABLE_WEB_SEARCH", True)
+    DISEASE_LIVE_REFRESH_TTL_HOURS: int = int(os.getenv("DISEASE_LIVE_REFRESH_TTL_HOURS", "24"))
     TAVILY_API_KEY: str = os.getenv("TAVILY_API_KEY", "")
     SERPER_API_KEY: str = os.getenv("SERPER_API_KEY", "")
     GEMINI_NATIVE_SEARCH_GROUNDING: bool = _parse_bool_env("GEMINI_NATIVE_SEARCH_GROUNDING", False)
@@ -186,6 +187,7 @@ class Settings:
                 self.FIREBASE_API_KEY and self.FIREBASE_AUTH_DOMAIN and self.FIREBASE_PROJECT_ID
             ),
             "web_search_enabled": self.ENABLE_WEB_SEARCH,
+            "skin_disease_catalog_enabled": True,
             "core_ai_requires_api_key": False,
         }
 

@@ -84,6 +84,13 @@ class AnalysisResponse(BaseModel):
     lesion_spot_id: Optional[int] = None
     sbar_summary: Optional[Dict[str, str]] = None
     doctor_questions: List[str] = Field(default_factory=list)
+    diagnosis_profile: Optional[Dict[str, Any]] = None
+    icd10_codes: List[str] = Field(default_factory=list)
+    source_urls: List[str] = Field(default_factory=list)
+    live_update_summary: Optional[str] = None
+    live_sources: List[Dict[str, Any]] = Field(default_factory=list)
+    last_live_refresh_at: Optional[str] = None
+    tier: Optional[str] = None
 
 
 class HistorySummaryItem(BaseModel):

@@ -387,3 +387,32 @@ class LesionSpot(Base):
     updated_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)
 
     user = relationship("User", back_populates="lesion_spots")
+
+
+class SkinConditionRecord(Base):
+    """
+    Persistent catalog & live-refresh store for DermaScan's expanded
+    600-1,000+ Skin Disease Encyclopedia (SQLite & PostgreSQL).
+    """
+
+    __tablename__ = "skin_conditions"
+    __table_args__ = (
+        Index("ix_skin_conditions_group_tier", "clinical_group", "tier"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    code = Column(String(64), unique=True, nullable=False, index=True)
+    name = Column(String(180), nullable=False, index=True)
+    short_name = Column(String(120), nullable=False)
+    tier = Column(String(32), nullable=False, index=True)  # dermoscopic|clinical|reference|catalog
+    clinical_group = Column(String(64), nullable=False, index=True)
+    urgency = Column(String(32), nullable=False, index=True, default="routine")
+    risk_level = Column(String(24), nullable=False, default="standard")
+    icd10_codes_json = Column(Text, nullable=False, default="[]")
+    synonyms_json = Column(Text, nullable=False, default="[]")
+    description = Column(Text, nullable=False, default="")
+    profile_json = Column(Text, nullable=False, default="{}")
+    live_update_summary = Column(Text, nullable=True)
+    live_sources_json = Column(Text, nullable=True)
+    last_live_refresh_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False)

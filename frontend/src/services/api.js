@@ -109,6 +109,63 @@ export async function assessConditionInput(query, maxResults = 3, lang = 'en') {
   return handleResponse(res);
 }
 
+export async function fetchDiseaseCatalog({
+  q = '',
+  group = 'all',
+  tier = 'all',
+  urgency = 'all',
+  limit = 30,
+  offset = 0,
+  lang = 'en',
+} = {}) {
+  const params = new URLSearchParams();
+  if (q && q.trim()) params.set('q', q.trim());
+  params.set('group', group || 'all');
+  params.set('tier', tier || 'all');
+  params.set('urgency', urgency || 'all');
+  params.set('limit', String(limit));
+  params.set('offset', String(offset));
+  params.set('lang', lang || 'en');
+
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/diseases?${params.toString()}`,
+    {
+      headers: getHeaders(),
+      cache: 'no-store',
+    },
+    20000
+  );
+  return handleResponse(res);
+}
+
+export async function fetchDiseaseDetail(code, lang = 'en', autoRefresh = true) {
+  const params = new URLSearchParams({
+    lang: lang || 'en',
+    auto_refresh: autoRefresh ? 'true' : 'false',
+  });
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/diseases/${encodeURIComponent(code)}?${params.toString()}`,
+    {
+      headers: getHeaders(),
+      cache: 'no-store',
+    },
+    30000
+  );
+  return handleResponse(res);
+}
+
+export async function refreshDiseaseLive(code) {
+  const res = await fetchWithTimeout(
+    `${API_BASE}/api/diseases/${encodeURIComponent(code)}/refresh`,
+    {
+      method: 'POST',
+      headers: getHeaders(),
+    },
+    35000
+  );
+  return handleResponse(res);
+}
+
 export async function fetchStatistics(lang = 'en') {
   const res = await fetch(`${API_BASE}/api/statistics?lang=${encodeURIComponent(lang || 'en')}`, {
     headers: getHeaders(),

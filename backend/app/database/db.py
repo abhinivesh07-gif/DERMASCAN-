@@ -137,6 +137,7 @@ def _ensure_performance_indexes() -> None:
         "CREATE INDEX IF NOT EXISTS ix_assistant_msg_conv_id ON assistant_messages (conversation_id, id)",
         "CREATE INDEX IF NOT EXISTS ix_otp_channel_dest_used ON otp_challenges (channel, destination, used, id)",
         "CREATE INDEX IF NOT EXISTS ix_lesion_spots_user_updated ON lesion_spots (user_id, updated_at)",
+        "CREATE INDEX IF NOT EXISTS ix_skin_conditions_group_tier ON skin_conditions (clinical_group, tier)",
     ]
     with engine.begin() as conn:
         for stmt in stmts:
@@ -157,6 +158,8 @@ def _prune_expired_otps(db: Session) -> None:
 
 def init_db() -> None:
     """Create all required tables, indexes, default local user, and seed local model registry."""
+    import logging
+
     from app.models import tables  # noqa: F401
     from app.services.auth_service import ensure_default_local_user
     from app.services.mlops_service import seed_baseline_model_versions
@@ -171,6 +174,13 @@ def init_db() -> None:
     try:
         ensure_default_local_user(db)
         seed_baseline_model_versions(db)
+        try:
+            from app.services.disease_catalog_service import seed_skin_conditions_table
+
+            seed_skin_conditions_table(db)
+        except Exception as exc:
+            db.rollback()
+            logging.getLogger(__name__).warning("Skin condition catalog seed skipped: %s", exc)
         _prune_expired_otps(db)
     finally:
         db.close()
