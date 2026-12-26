@@ -23,6 +23,8 @@ import {
   Paperclip,
   Loader2,
   Upload,
+  Globe,
+  ExternalLink,
 } from 'lucide-react';
 import {
   chatWithAssistant,
@@ -59,6 +61,14 @@ const LANG_TO_BCP47: Record<string, string> = {
   ks: 'ks-IN',
 };
 
+interface WebSource {
+  title: string;
+  url: string;
+  source?: string;
+  published?: string;
+  snippet?: string;
+}
+
 interface Message {
   id?: number;
   role: 'user' | 'assistant';
@@ -68,6 +78,9 @@ interface Message {
   attachmentName?: string;
   attachmentPreviewUrl?: string;
   attachmentIsImage?: boolean;
+  sources?: WebSource[];
+  web_search_used?: boolean;
+  web_search_query?: string;
 }
 
 const MAX_ATTACH_BYTES = 8 * 1024 * 1024;
@@ -201,10 +214,24 @@ function renderFormattedText(text: string) {
           </h4>
         );
       }
-      const parts = trimmed.split(/(\*\*.*?\*\*|\*[^*]+\*|`[^`]+`)/g);
+      const parts = trimmed.split(/(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*\*.*?\*\*|\*[^*]+\*|`[^`]+`)/g);
       return (
         <p key={`${bIdx}-${i}`} className="text-xs sm:text-sm leading-relaxed">
           {parts.map((part, idx) => {
+            const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+            if (linkMatch) {
+              return (
+                <a
+                  key={idx}
+                  href={linkMatch[2]}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-medical-700 underline decoration-medical-400 underline-offset-2 hover:text-medical-900"
+                >
+                  {linkMatch[1]}
+                </a>
+              );
+            }
             if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
               return (
                 <strong key={idx} className="font-bold text-navy-900">
@@ -291,6 +318,7 @@ export default function AssistantPage() {
   const [attachedPreviewUrl, setAttachedPreviewUrl] = useState<string | null>(null);
   const [attachError, setAttachError] = useState<string>('');
   const [isDragging, setIsDragging] = useState(false);
+  const [webSearchEnabled, setWebSearchEnabled] = useState<boolean>(true);
 
   const listening = recordingMode === 'native' || recordingMode === 'recorder';
 
@@ -781,6 +809,8 @@ export default function AssistantPage() {
         role: m.role === 'user' ? 'user' : 'assistant',
         content: m.content,
         mode: m.mode,
+        sources: Array.isArray(m.sources) ? m.sources : [],
+        web_search_used: Boolean(m.web_search_used || (Array.isArray(m.sources) && m.sources.length > 0)),
         created_at: m.created_at,
       }));
       setMessages(
@@ -946,6 +976,7 @@ export default function AssistantPage() {
             conversation_id: activeConversationId,
             language: i18n.language || 'en',
             history: historyPayload,
+            web_search: webSearchEnabled,
           })
         : await chatWithAssistant({
             message: clean,
@@ -953,6 +984,7 @@ export default function AssistantPage() {
             conversation_id: activeConversationId,
             language: i18n.language || 'en',
             history: historyPayload,
+            web_search: webSearchEnabled,
           });
       setEngineMode(res.mode || 'offline_clinical_engine');
       if (Array.isArray(res.suggested_prompts) && res.suggested_prompts.length > 0) {
@@ -970,6 +1002,9 @@ export default function AssistantPage() {
           role: 'assistant',
           content: res.reply,
           mode: res.mode,
+          sources: Array.isArray(res.sources) ? res.sources : [],
+          web_search_used: Boolean(res.web_search_used),
+          web_search_query: res.web_search_query || undefined,
         },
       ]);
       loadConversations(false);
@@ -994,12 +1029,20 @@ export default function AssistantPage() {
           <p className="text-sm text-slate-600">{t('assistant.subtitle')}</p>
         </div>
         <Badge variant="medical">
-          <Cpu className="h-3.5 w-3.5" />
-          {engineMode === 'llm_api'
-            ? t('assistant.badgeOnline')
-            : engineMode === 'local_personal_llm'
-              ? 'DermaScan Chitti'
-              : t('assistant.badgeOffline')}
+          {engineMode === 'llm_api_web' || engineMode === 'web_search_fallback' ? (
+            <Globe className="h-3.5 w-3.5" />
+          ) : (
+            <Cpu className="h-3.5 w-3.5" />
+          )}
+          {engineMode === 'llm_api_web'
+            ? 'Live Web AI Active'
+            : engineMode === 'web_search_fallback'
+              ? 'Live Web Results'
+              : engineMode === 'llm_api'
+                ? t('assistant.badgeOnline')
+                : engineMode === 'local_personal_llm'
+                  ? 'DermaScan Chitti'
+                  : t('assistant.badgeOffline')}
         </Badge>
       </div>
 
@@ -1372,6 +1415,36 @@ export default function AssistantPage() {
                   ) : (
                     <div className="space-y-1.5 break-words">
                       <div>{renderFormattedText(msg.content)}</div>
+                      {Array.isArray(msg.sources) && msg.sources.length > 0 && (
+                        <div className="mt-2.5 pt-2 border-t border-slate-200/80 space-y-1.5">
+                          <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-medical-700">
+                            <Globe className="h-3 w-3 shrink-0" />
+                            <span>Live Web Sources ({msg.sources.length})</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {msg.sources.slice(0, 6).map((src, sIdx) => (
+                              <a
+                                key={`${src.url}-${sIdx}`}
+                                href={src.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={src.snippet || src.title}
+                                className="inline-flex max-w-full items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-medium text-navy-900 transition-colors hover:border-medical-400 hover:bg-medical-50"
+                              >
+                                <span className="truncate max-w-[190px]">
+                                  {src.source || src.title}
+                                </span>
+                                {src.published ? (
+                                  <span className="shrink-0 text-[9.5px] text-slate-500">
+                                    · {src.published}
+                                  </span>
+                                ) : null}
+                                <ExternalLink className="h-2.5 w-2.5 shrink-0 text-medical-600" />
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {speechSynthAvailable && (
                         <div className="pt-1 flex justify-end">
                           <button
@@ -1405,8 +1478,13 @@ export default function AssistantPage() {
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-navy-900 text-medical-300">
                   <Bot className="h-4 w-4 animate-pulse" />
                 </div>
-                <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-500">
-                  {t('assistant.preparing')}
+                <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-medium text-slate-500 flex items-center gap-2">
+                  {webSearchEnabled ? <Globe className="h-3.5 w-3.5 text-medical-600 animate-spin" /> : null}
+                  <span>
+                    {webSearchEnabled
+                      ? 'Searching the live web & preparing answer…'
+                      : t('assistant.preparing')}
+                  </span>
                 </div>
               </div>
             )}
@@ -1514,6 +1592,26 @@ export default function AssistantPage() {
               className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:border-medical-400 hover:text-medical-700 transition-colors disabled:opacity-50"
             >
               <Paperclip className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setWebSearchEnabled((v) => !v)}
+              disabled={sending}
+              aria-pressed={webSearchEnabled}
+              aria-label={webSearchEnabled ? 'Disable live web search' : 'Enable live web search'}
+              title={
+                webSearchEnabled
+                  ? 'Live Web Search ON — answers include up-to-date web & medical sources'
+                  : 'Live Web Search OFF — click to enable live web search'
+              }
+              className={`inline-flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                webSearchEnabled
+                  ? 'border-emerald-500/60 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  : 'border-slate-300 bg-white text-slate-500 hover:border-slate-400 hover:text-slate-700'
+              }`}
+            >
+              <Globe className="h-4 w-4 shrink-0" />
+              <span className="hidden md:inline">Web</span>
             </button>
             <Input
               type="text"

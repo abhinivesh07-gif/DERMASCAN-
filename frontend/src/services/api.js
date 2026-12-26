@@ -532,6 +532,7 @@ export async function chatWithAssistant({
   conversation_id = null,
   language = 'en',
   history = [],
+  web_search = true,
 }) {
   const res = await fetchWithTimeout(
     `${API_BASE}/api/assistant/chat`,
@@ -544,9 +545,10 @@ export async function chatWithAssistant({
         conversation_id,
         language: language || 'en',
         history,
+        web_search: Boolean(web_search),
       }),
     },
-    48000
+    52000
   );
   return handleResponse(res);
 }
@@ -558,6 +560,7 @@ export async function chatWithAssistantFile({
   conversation_id = null,
   language = 'en',
   history = [],
+  web_search = true,
 }) {
   const formData = new FormData();
   formData.append('file', file);
@@ -570,6 +573,7 @@ export async function chatWithAssistantFile({
   }
   formData.append('language', language || 'en');
   formData.append('history', JSON.stringify(Array.isArray(history) ? history : []));
+  formData.append('web_search', web_search ? 'true' : 'false');
 
   const res = await fetchWithTimeout(
     `${API_BASE}/api/assistant/chat-with-file`,

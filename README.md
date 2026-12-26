@@ -19,9 +19,9 @@
 | **4-Tap Pre-Scan Clinical Intake** | Optional body area, duration, symptoms, recent change, Fitzpatrick tone (`I–VI`), size (`mm`), and Body Map pin link fed into Gemini Vision and red-flag triage. |
 | **Live Camera `6 mm` ABCDE Guide** | Rear/front centered-frame capture with real-time sharpness, lighting, and framing HUD plus a toggleable `6 mm` visual reference reticle. |
 | **Doctor-Ready SBAR & PDF Reports** | Structured `S · B · A · R` visit summary, 5 tailored dermatologist questions, Nearby Dermatologist Finder, and resilient Docker-packaged 14-language PDF downloads featuring Zero-Retention Privacy disclosure and clinical differentials. |
-| **DermaScan Chitti (Voice & File AI)** | Fast-fail Gemini 3.x routing (`thinkingLevel: "low"`, cooldown failover, 100-condition grounded RAG, saved per-user chats, self-learning memory), **in-memory photo/PDF/DOCX/text Q&A** (paperclip, paste & drag-drop), and **universal voice input** (`SpeechRecognition` + `MediaRecorder` transcription fallback) with chunked read-aloud across English + 13 Indian languages. |
+| **DermaScan Chitti (Live Web, Voice & File AI)** | Gemini 3.5 Flash-Lite with **real-time Live Web Search & Cited Sources** (Google News RSS + Wikipedia + NIH MedlinePlus + NIH PubMed — auto-updated day by day, clickable **Live Web Sources** chips, Web Search toggle, optional Tavily/Serper keys & native Google Search grounding), 100-condition grounded RAG, saved per-user chats, self-learning memory, **in-memory photo/PDF/DOCX/text Q&A**, and **universal voice input** (`SpeechRecognition` + `MediaRecorder` fallback) across English + 13 Indian languages. |
 | **Radix Dark UI & Precision Typography** | Official Radix Colors v3 dark scales (`Sage`, `Jade`, `Amber`, `Ruby`) paired with `IBM Plex Sans` & `IBM Plex Mono`, light-mode toggle, viewport-portaled Delete & Condition Dossier modals, native mobile touch scrolling, and `RouteErrorBoundary`. |
-| **Secure Account & Email-OTP Reset** | Register → Verification Consent → 6-Digit Email OTP (HTTPS Port-443 relay) → Sign In, **6-digit Email-OTP password reset**, plus portable JSON data export and instant cascading account deletion. |
+| **Secure Account, Google Sign-In & Email-OTP Reset** | Register → Verification Consent → 6-Digit Email OTP (HTTPS Port-443 relay) → Sign In, optional **Firebase Google Sign-In & Account Linking**, **6-digit Email-OTP password reset**, plus portable JSON data export and instant cascading account deletion. |
 
 ---
 
@@ -74,7 +74,7 @@
 
 ## Tech Stack & Structure
 
-`React 18` · `Vite` · `Tailwind CSS` · `Radix Colors v3` · `IBM Plex` · `FastAPI` · `PyTorch` · `Neon PostgreSQL` · `Gemini 3.x` · `Docker` · `Flutter`
+`React 18` · `Vite` · `Tailwind CSS` · `Radix Colors v3` · `IBM Plex` · `FastAPI` · `PyTorch` · `Neon PostgreSQL` · `Firebase Auth` · `Gemini 3.5 Flash-Lite` · `Live Web Search (News/Wiki/NIH)` · `Docker` · `PWA / Android TWA`
 
 ```text
 DERMASCAN-/
@@ -107,7 +107,7 @@ python run.py
 Open **`http://127.0.0.1:8000`**. Run the test suite with:
 
 ```bash
-pytest tests/test_innovations_v2.py tests/test_trl5_readiness.py tests/test_otp_auth.py tests/test_hybrid_and_otp_relay.py tests/test_account_settings_privacy.py tests/test_api.py -v
+pytest tests/test_web_search_assistant.py tests/test_firebase_google_auth.py tests/test_non_skin_and_quality_sync.py tests/test_pwa_store_readiness.py tests/test_trl5_readiness.py tests/test_otp_auth.py tests/test_hybrid_and_otp_relay.py tests/test_account_settings_privacy.py tests/test_api.py -v
 ```
 
 ---

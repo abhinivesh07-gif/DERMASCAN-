@@ -48,12 +48,21 @@ class ChatMessage(BaseModel):
     content: str
 
 
+class WebSource(BaseModel):
+    title: str
+    url: str
+    source: str = ""
+    published: str = ""
+    snippet: str = ""
+
+
 class AssistantChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     analysis_id: Optional[int] = None
     conversation_id: Optional[int] = None
     language: str = Field(default="en", max_length=16)
     history: List[ChatMessage] = Field(default_factory=list)
+    web_search: bool = True
 
 
 class AssistantChatResponse(BaseModel):
@@ -67,6 +76,9 @@ class AssistantChatResponse(BaseModel):
     conversation_title: Optional[str] = None
     user_message_id: Optional[int] = None
     assistant_message_id: Optional[int] = None
+    web_search_used: bool = False
+    web_search_query: Optional[str] = None
+    sources: List[WebSource] = Field(default_factory=list)
 
 
 class ConversationCreateRequest(BaseModel):
@@ -105,6 +117,14 @@ def _serialize_conversation_summary(conv: AssistantConversation) -> Dict[str, An
 
 
 def _serialize_message(msg: AssistantMessage) -> Dict[str, Any]:
+    sources: List[Dict[str, Any]] = []
+    if getattr(msg, "sources_json", None):
+        try:
+            parsed = json.loads(msg.sources_json)
+            if isinstance(parsed, list):
+                sources = parsed
+        except Exception:
+            sources = []
     return {
         "id": msg.id,
         "conversation_id": msg.conversation_id,
@@ -113,6 +133,8 @@ def _serialize_message(msg: AssistantMessage) -> Dict[str, Any]:
         "mode": msg.mode,
         "language": msg.language,
         "analysis_id": msg.analysis_id,
+        "sources": sources,
+        "web_search_used": bool(sources),
         "created_at": msg.created_at.isoformat() if msg.created_at else None,
     }
 
@@ -309,6 +331,7 @@ def _run_chat_turn(
     language: str,
     history: List[Dict[str, str]],
     attachment: Optional[ChatAttachment] = None,
+    web_search: bool = True,
 ) -> Dict[str, Any]:
     """Shared chat turn for plain-text and file-attachment requests (attachment bytes are never stored)."""
     now = datetime.now(timezone.utc)
@@ -358,6 +381,7 @@ def _run_chat_turn(
         language=language,
         user_id=user.id,
         attachment=attachment,
+        web_search=web_search,
     )
 
     # Persist BOTH the user's prompt (file name only) and the assistant's reply into the user's account
@@ -371,12 +395,14 @@ def _run_chat_turn(
         analysis_id=analysis_id or conv.analysis_id,
         created_at=now,
     )
+    resp_sources = response.get("sources") or []
     bot_msg = AssistantMessage(
         conversation_id=conv.id,
         user_id=user.id,
         role="assistant",
         content=response["reply"],
         mode=response.get("mode"),
+        sources_json=json.dumps(resp_sources) if resp_sources else None,
         language=response.get("language") or (language or "en")[:16],
         analysis_id=response.get("referenced_analysis_id"),
         created_at=datetime.now(timezone.utc),
@@ -414,6 +440,7 @@ def chat_with_assistant(
         conversation_id=payload.conversation_id,
         language=payload.language,
         history=[m.model_dump() for m in payload.history],
+        web_search=payload.web_search,
     )
 
 
@@ -425,6 +452,7 @@ async def chat_with_assistant_file(
     conversation_id: Optional[int] = Form(default=None),
     language: str = Form(default="en"),
     history: str = Form(default="[]"),
+    web_search: bool = Form(default=True),
     authorization: Optional[str] = Header(default=None),
     x_user_id: Optional[int] = Header(default=None, alias="X-User-Id"),
     db: Session = Depends(get_db),
@@ -464,6 +492,7 @@ async def chat_with_assistant_file(
         language=language,
         history=hist,
         attachment=attachment,
+        web_search=web_search,
     )
 
 

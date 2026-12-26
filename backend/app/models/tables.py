@@ -316,6 +316,7 @@ class AssistantMessage(Base):
     role = Column(String(16), nullable=False)  # "user" | "assistant"
     content = Column(Text, nullable=False)
     mode = Column(String(64), nullable=True)
+    sources_json = Column(Text, nullable=True)
     language = Column(String(16), nullable=False, default="en")
     analysis_id = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), default=_utc_now, nullable=False, index=True)

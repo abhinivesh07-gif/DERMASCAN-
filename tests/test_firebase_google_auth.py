@@ -29,10 +29,16 @@ def _fake_jwt(payload: dict) -> str:
 
 
 def test_firebase_config_endpoint(monkeypatch):
+    from app.config import settings
+
     monkeypatch.delenv("FIREBASE_API_KEY", raising=False)
     monkeypatch.delenv("FIREBASE_AUTH_DOMAIN", raising=False)
     monkeypatch.delenv("FIREBASE_PROJECT_ID", raising=False)
     monkeypatch.delenv("FIREBASE_APP_ID", raising=False)
+    monkeypatch.setattr(settings, "FIREBASE_API_KEY", "")
+    monkeypatch.setattr(settings, "FIREBASE_AUTH_DOMAIN", "")
+    monkeypatch.setattr(settings, "FIREBASE_PROJECT_ID", "")
+    monkeypatch.setattr(settings, "FIREBASE_APP_ID", "")
     with TestClient(app) as client:
         r_off = client.get("/api/auth/firebase-config")
         assert r_off.status_code == 200

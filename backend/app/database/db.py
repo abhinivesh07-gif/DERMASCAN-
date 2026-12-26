@@ -116,6 +116,19 @@ def _ensure_user_otp_columns() -> None:
             )
 
 
+def _ensure_assistant_message_columns() -> None:
+    """Idempotently add live web `sources_json` column to `assistant_messages` (SQLite & PostgreSQL)."""
+    url_str = str(engine.url)
+    if url_str.startswith("sqlite"):
+        with engine.begin() as conn:
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(assistant_messages)").fetchall()}
+            if "sources_json" not in cols:
+                conn.exec_driver_sql("ALTER TABLE assistant_messages ADD COLUMN sources_json TEXT")
+    elif url_str.startswith("postgresql"):
+        with engine.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE assistant_messages ADD COLUMN IF NOT EXISTS sources_json TEXT")
+
+
 def _ensure_performance_indexes() -> None:
     """Idempotently add composite indexes on hot multi-user queries (SQLite & PostgreSQL)."""
     stmts = [
@@ -151,6 +164,7 @@ def init_db() -> None:
     settings.ensure_directories()
     Base.metadata.create_all(bind=engine)
     _ensure_user_otp_columns()
+    _ensure_assistant_message_columns()
     _ensure_performance_indexes()
 
     db = SessionLocal()

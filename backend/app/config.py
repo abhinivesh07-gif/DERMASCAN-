@@ -103,6 +103,12 @@ class Settings:
     LLM_API_KEY: str = os.getenv("LLM_API_KEY", "")
     LLM_API_BASE_URL: str = os.getenv("LLM_API_BASE_URL", "")
     LLM_MODEL_NAME: str = os.getenv("LLM_MODEL_NAME", "gemini-3.5-flash-lite")
+
+    # Live Web Search & Grounding (sanctioned zero-key providers enabled by default)
+    ENABLE_WEB_SEARCH: bool = _parse_bool_env("ENABLE_WEB_SEARCH", True)
+    TAVILY_API_KEY: str = os.getenv("TAVILY_API_KEY", "")
+    SERPER_API_KEY: str = os.getenv("SERPER_API_KEY", "")
+    GEMINI_NATIVE_SEARCH_GROUNDING: bool = _parse_bool_env("GEMINI_NATIVE_SEARCH_GROUNDING", False)
     HF_TOKEN: str = os.getenv("HF_TOKEN", "")
     EXTERNAL_TELEMEDICINE_API_KEY: str = os.getenv("EXTERNAL_TELEMEDICINE_API_KEY", "")
     OPTIONAL_NOTIFICATION_WEBHOOK_KEY: str = os.getenv("OPTIONAL_NOTIFICATION_WEBHOOK_KEY", "")
@@ -179,6 +185,7 @@ class Settings:
             "firebase_google_auth_configured": bool(
                 self.FIREBASE_API_KEY and self.FIREBASE_AUTH_DOMAIN and self.FIREBASE_PROJECT_ID
             ),
+            "web_search_enabled": self.ENABLE_WEB_SEARCH,
             "core_ai_requires_api_key": False,
         }
 

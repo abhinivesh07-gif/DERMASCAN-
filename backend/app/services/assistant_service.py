@@ -17,6 +17,7 @@ Brain Priority:
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -33,6 +34,13 @@ from app.config import ENV_PATH, settings
 logger = logging.getLogger(__name__)
 from app.models.tables import AnalysisRecord, BotKnowledgeItem
 from app.services.attachment_service import ChatAttachment
+from app.services.web_search_service import (
+    build_web_fallback_reply,
+    format_web_results_for_prompt,
+    get_active_web_providers,
+    search_live_web,
+    should_search_web,
+)
 from ml.categories import CATEGORY_INFO as DERM_CATEGORY_INFO
 from ml.clinical_categories import CLINICAL_CATEGORY_INFO
 from ml.condition_diagnosis_profiles import (
@@ -326,6 +334,8 @@ def get_bot_status(db: Session) -> Dict[str, Any]:
         "trained_at": metrics.get("trained_at"),
         "num_training_examples": metrics.get("num_training_examples", 0),
         "custom_memories_count": memory_count,
+        "web_search_enabled": bool(settings.ENABLE_WEB_SEARCH),
+        "web_search_providers": get_active_web_providers() if settings.ENABLE_WEB_SEARCH else [],
     }
 
 
@@ -429,6 +439,33 @@ def _attachment_prompt_note(att: ChatAttachment) -> str:
     return base
 
 
+def _extract_gemini_grounding_sources(data: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Extract verifiable web citation chunks if Gemini native Google Search grounding is enabled."""
+    candidates = data.get("candidates") or []
+    if not candidates or not isinstance(candidates[0], dict):
+        return []
+    gm = candidates[0].get("groundingMetadata") or {}
+    out: List[Dict[str, str]] = []
+    seen: set[str] = set()
+    for chunk in gm.get("groundingChunks") or []:
+        web = (chunk or {}).get("web") or {}
+        url = str(web.get("uri") or "").strip()
+        title = str(web.get("title") or "").strip()
+        if not url.startswith(("https://", "http://")) or url in seen:
+            continue
+        seen.add(url)
+        out.append(
+            {
+                "title": (title or url)[:180],
+                "url": url,
+                "source": "Google Search",
+                "published": "Live Web",
+                "snippet": "",
+            }
+        )
+    return out[:6]
+
+
 def _call_optional_cloud_llm(
     message: str,
     context_str: str,
@@ -436,6 +473,9 @@ def _call_optional_cloud_llm(
     history: List[Dict[str, str]],
     language: str = "en",
     attachment: Optional[ChatAttachment] = None,
+    web_context: str = "",
+    native_search: bool = False,
+    native_sources_out: Optional[List[Dict[str, str]]] = None,
 ) -> Optional[str]:
     """Call online Gemini / OpenAI-compatible LLM via HTTPS when LLM_API_KEY is configured."""
     api_key = _read_llm_api_key()
@@ -448,8 +488,10 @@ def _call_optional_cloud_llm(
 
     lang_code = normalize_lang(language)
     lang_meta = SUPPORTED_LANGUAGE_META[lang_code]
+    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     sys_parts = [
         SYSTEM_PROMPT,
+        f"Current Date: Today is {today_iso} (UTC). Always keep answers accurate and up to date as of this date.",
         "Conversational Style (Gemini-like Interactive Experience): "
         "Be warm, calm, reassuring, and genuinely interactive — never robotic or repetitive. "
         "Answer the user's exact question directly using clean Markdown formatting (short paragraphs, crisp bullet points, bold key terms). "
@@ -462,6 +504,8 @@ def _call_optional_cloud_llm(
     ]
     if attachment is not None:
         sys_parts.append(_attachment_prompt_note(attachment))
+    if web_context:
+        sys_parts.append(web_context)
     if custom_memories:
         sys_parts.append("Personal user-taught memories:\n" + "\n".join(f"- {m}" for m in custom_memories))
     if context_str:
@@ -578,9 +622,22 @@ def _call_optional_cloud_llm(
                 "contents": contents,
                 "generationConfig": gen_cfg,
             }
+            if native_search:
+                active_payload["tools"] = [{"google_search": {}}]
 
             try:
                 resp = client.post(url, json=active_payload, timeout=req_timeout)
+                # Gracefully retry without native google_search if the key's tier rejects it (400/429)
+                if resp.status_code in {400, 429} and "tools" in active_payload:
+                    remaining = deadline - time.monotonic()
+                    if remaining > 2.0:
+                        no_tool_payload = {k: v for k, v in active_payload.items() if k != "tools"}
+                        active_payload = no_tool_payload
+                        resp = client.post(
+                            url,
+                            json=active_payload,
+                            timeout=httpx.Timeout(min(read_limit, remaining), connect=min(4.0, remaining)),
+                        )
                 if (
                     resp.status_code == 400
                     and "thinking" in resp.text.lower()
@@ -614,9 +671,12 @@ def _call_optional_cloud_llm(
                     logger.warning("Gemini assistant %s HTTP %s: %s", model, resp.status_code, resp.text[:160])
                     continue
 
-                txt, finish_reason = _extract_gemini_text_and_reason(resp.json())
+                resp_json = resp.json()
+                txt, finish_reason = _extract_gemini_text_and_reason(resp_json)
                 if not txt:
                     continue
+                if native_sources_out is not None and native_search:
+                    native_sources_out.extend(_extract_gemini_grounding_sources(resp_json))
 
                 if finish_reason == "MAX_TOKENS" and (deadline - time.monotonic()) > 6.0:
                     try:
@@ -1104,6 +1164,7 @@ def generate_assistant_response(
     language: str = "en",
     user_id: Optional[int] = None,
     attachment: Optional[ChatAttachment] = None,
+    web_search: bool = True,
 ) -> Dict[str, Any]:
     lang_code = normalize_lang(language)
     # Translate incoming Indian-language messages to English once (zero-cost if already English/ASCII)
@@ -1121,13 +1182,16 @@ def generate_assistant_response(
         if user_id is not None:
             q_rec = q_rec.filter(AnalysisRecord.user_id == user_id)
         record = q_rec.first()
-    elif any(k in combined_lower for k in ["latest", "my result", "my scan", "my analysis", "my report", "my skin", "this photo"]):
+    elif any(
+        k in combined_lower
+        for k in ["my latest", "latest scan", "latest result", "latest analysis", "latest report", "my result", "my scan", "my analysis", "my report", "my skin", "this photo"]
+    ):
         q_rec = db.query(AnalysisRecord).options(joinedload(AnalysisRecord.prediction_details))
         if user_id is not None:
             q_rec = q_rec.filter(AnalysisRecord.user_id == user_id)
         record = q_rec.order_by(AnalysisRecord.analysis_date.desc(), AnalysisRecord.id.desc()).first()
 
-    # 1. Hard medical safety guardrail for prescriptions/dosages (catches ALL 14 languages)
+    # 1. Hard medical safety guardrail for prescriptions/dosages (catches ALL 14 languages; never bypassed by web search)
     refusal = _safety_prescription_refusal(combined_lower, language=effective_lang)
     if refusal:
         return {
@@ -1137,6 +1201,9 @@ def generate_assistant_response(
             "referenced_analysis_id": record.id if record else None,
             "suggested_prompts": localized_prompts,
             "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
+            "web_search_used": False,
+            "web_search_query": None,
+            "sources": [],
         }
 
     context_parts = []
@@ -1156,22 +1223,64 @@ def generate_assistant_response(
     if newly_learned and newly_learned not in custom_memories:
         custom_memories.insert(0, newly_learned)
 
-    # 2. Optional online Cloud LLM (Gemini / OpenAI-compatible) if configured
-    cloud_reply = _call_optional_cloud_llm(
-        message, context_str, custom_memories, history or [], language=effective_lang, attachment=attachment
+    # 1b. Real-time Live Web Search (runs across sanctioned zero-key APIs when query benefits from live info)
+    web_payload: Dict[str, Any] = {"query": None, "results": []}
+    web_context = ""
+    web_sources: List[Dict[str, str]] = []
+    web_query: Optional[str] = None
+    do_web_search = should_search_web(
+        message_en,
+        web_search=web_search,
+        has_attachment=(attachment is not None),
     )
+    if do_web_search:
+        try:
+            web_payload = search_live_web(message_en)
+            web_sources = list(web_payload.get("results") or [])
+            web_query = web_payload.get("query") or None
+            if web_sources:
+                web_context = format_web_results_for_prompt(web_payload)
+        except Exception as exc:
+            logger.warning("Live web search skipped due to error: %s", exc)
+
+    # 2. Optional online Cloud LLM (Gemini / OpenAI-compatible) if configured
+    native_sources: List[Dict[str, str]] = []
+    use_native_grounding = bool(
+        do_web_search and settings.GEMINI_NATIVE_SEARCH_GROUNDING and not settings.LLM_API_BASE_URL
+    )
+    cloud_reply = _call_optional_cloud_llm(
+        message,
+        context_str,
+        custom_memories,
+        history or [],
+        language=effective_lang,
+        attachment=attachment,
+        web_context=web_context,
+        native_search=use_native_grounding,
+        native_sources_out=native_sources,
+    )
+    if native_sources:
+        seen_urls = {s.get("url") for s in web_sources}
+        for ns in native_sources:
+            if ns.get("url") not in seen_urls:
+                web_sources.append(ns)
+                seen_urls.add(ns.get("url"))
+
     if cloud_reply:
         if record is not None and f"#{record.id}" not in cloud_reply and any(
-            k in combined_lower for k in ["result", "my scan", "analysis", "explain", "latest"]
+            k in combined_lower for k in ["my result", "my scan", "my analysis", "my latest", "latest scan", "latest result", "explain my"]
         ):
             cloud_reply = f"**Analysis #{record.id}:**\n\n{cloud_reply}"
         return {
             "reply": cloud_reply,
-            "mode": "llm_api",
+            "mode": "llm_api_web" if web_sources else "llm_api",
             "language": effective_lang,
             "referenced_analysis_id": record.id if record else None,
             "suggested_prompts": localized_prompts,
             "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
+            "web_search_used": bool(web_sources),
+            "web_search_query": web_query if web_sources else None,
+            "sources": web_sources,
         }
 
     # 3. Locally trained Personal Bot LLM (disabled by default in 512 MB production; enabled locally)
@@ -1188,6 +1297,29 @@ def generate_assistant_response(
             "referenced_analysis_id": record.id if record else None,
             "suggested_prompts": localized_prompts,
             "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
+            "web_search_used": False,
+            "web_search_query": None,
+            "sources": [],
+        }
+
+    # 3b. If live web search succeeded while Cloud LLM is momentarily busy, still return fresh web findings!
+    if web_sources:
+        web_fb_en = build_web_fallback_reply(web_query or message_en, web_payload)
+        web_fb_reply = (
+            offline_translator.translate_markdown(web_fb_en, src_lang="en", tgt_lang=effective_lang)
+            if effective_lang != "en"
+            else web_fb_en
+        )
+        return {
+            "reply": web_fb_reply,
+            "mode": "web_search_fallback",
+            "language": effective_lang,
+            "referenced_analysis_id": record.id if record else None,
+            "suggested_prompts": localized_prompts,
+            "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
+            "web_search_used": True,
+            "web_search_query": web_query,
+            "sources": web_sources,
         }
 
     local_llm_reply = (
@@ -1204,7 +1336,7 @@ def generate_assistant_response(
     )
     if local_llm_reply:
         if record is not None and f"#{record.id}" not in local_llm_reply and any(
-            k in combined_lower for k in ["result", "my scan", "analysis", "explain", "latest"]
+            k in combined_lower for k in ["my result", "my scan", "my analysis", "my latest", "latest scan", "latest result", "explain my"]
         ):
             local_llm_reply = f"**Analysis #{record.id}:**\n\n{local_llm_reply}"
         return {
@@ -1214,6 +1346,9 @@ def generate_assistant_response(
             "referenced_analysis_id": record.id if record else None,
             "suggested_prompts": localized_prompts,
             "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
+            "web_search_used": False,
+            "web_search_query": None,
+            "sources": [],
         }
 
     # 4. Interactive 65-condition + multi-turn conversational fallback (localized in all 14 languages)
@@ -1247,4 +1382,7 @@ def generate_assistant_response(
         "referenced_analysis_id": record.id if record else None,
         "suggested_prompts": dynamic_prompts,
         "medical_disclaimer": settings.MEDICAL_DISCLAIMER,
+        "web_search_used": False,
+        "web_search_query": None,
+        "sources": [],
     }
