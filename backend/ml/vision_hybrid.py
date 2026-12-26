@@ -19,6 +19,7 @@ Benefits (0 MB extra container storage, ~0 MB extra RAM):
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
 from io import BytesIO
 import json
 import logging
@@ -26,7 +27,7 @@ import os
 import re
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
@@ -43,6 +44,10 @@ _VISION_COOLDOWN_UNTIL: Dict[str, float] = {}
 _VISION_NO_THINKING_MODELS: set[str] = set()
 _VISION_LAST_WORKING_MODEL: Optional[str] = None
 _VISION_HTTP_CLIENT: Optional[Any] = None
+_TR_CACHE_LOCK = threading.Lock()
+_TR_CACHE: "OrderedDict[Tuple[str, str], Tuple[float, str]]" = OrderedDict()
+_TR_CACHE_MAX_ENTRIES = 256
+_TR_CACHE_TTL_SECONDS = 3600.0
 
 
 def _get_vision_http_client():
@@ -149,12 +154,16 @@ def analyze_skin_image_with_gemini(
 
     if mode == "clinical":
         rule_7_text = (
-            "7. For `condition_code`, if outcome is `possible_lesion`, PREFER the SINGLE closest matching code from the 100 core codes below when they accurately match:\n"
+            "7. OPEN-VOCABULARY CLINICAL MORPHOLOGY & 950-DISEASE MATCHING: Inspect primary morphology systematically "
+            "(macule/patch, papule/plaque, vesicle/bulla, pustule, nodule, scale/crust, annular border with central clearing, "
+            "pigment pattern, vascularity, and follicular distribution). Cross-check your visual findings against "
+            "`Patient-Reported Clinical Intake` (body region, duration, symptoms, Fitzpatrick skin tone) and `Local EfficientNet Top-5`. "
+            "If outcome is `possible_lesion`, PREFER the SINGLE closest matching code from the 98 core codes below when accurate:\n"
             f"   {allowed_catalog}\n"
-            "   OR, if the photo clearly depicts another recognized dermatology disease OUTSIDE those 100 codes "
+            "   OR, if the photo clearly depicts another recognized dermatology disease OUTSIDE those core codes "
             "(for example: erythema nodosum, pemphigus vulgaris, lichen sclerosus, perioral dermatitis, "
-            "pyoderma gangrenosum, stasis ulcer, cutaneous lupus, etc.), return a clean lowercase snake_case "
-            "`condition_code`, exact medical `condition_name`, and `icd10_hint` (e.g., \"L52\"). "
+            "pyoderma gangrenosum, stasis ulcer, cutaneous lupus, etc.), return its exact lowercase snake_case "
+            "`condition_code`, exact medical `condition_name`, and `icd10_hint` (e.g., \"L52\") matching the 950-disease ICD-10-CM catalog. "
             "Otherwise use `normal_skin`, `inconclusive`, or `non_skin`.\n"
         )
         schema_extra = (
@@ -168,6 +177,20 @@ def analyze_skin_image_with_gemini(
             "   Otherwise use `normal_skin`, `inconclusive`, or `non_skin`.\n"
         )
         schema_extra = ""
+
+    if lang_code != "en":
+        rule_8_text = (
+            f"8. STRICT 100% NATIVE-SCRIPT LANGUAGE RULE: Write ALL descriptive text fields "
+            f"(`image_subject`, `visual_observations`, `personalized_summary`, `tailored_next_steps`, `confidence_rationale`) "
+            f"**100% in {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script)** with ZERO untranslated English sentences "
+            f"(use medical acronyms or ICD-10 codes only if strictly needed). Keep JSON keys, `outcome`, `condition_code`, and `icd10_hint` in English/ASCII. "
+            f"Describe concrete details actually visible in THIS exact photo.\n"
+        )
+    else:
+        rule_8_text = (
+            "8. Write ALL descriptive text (`image_subject`, `visual_observations`, `personalized_summary`, "
+            "`tailored_next_steps`, `confidence_rationale`) in natural, simple English, describing concrete details actually visible in THIS exact photo.\n"
+        )
 
     system_prompt = (
         "You are an expert dermatology screening AI assistant helping analyze a user's photo closely "
@@ -189,8 +212,8 @@ def analyze_skin_image_with_gemini(
         "5. ANTI-HALLUCINATION & USER TRUST: NEVER invent visible clinical signs (bleeding, crusting, pus, oozing, blistering, or silvery scaling) unless genuinely and clearly visible in THIS photograph. If uncertain between healthy skin and a faint artifact, shadow, or lighting variation, choose `normal_skin` (or `inconclusive` if optically unclear) rather than frightening the user with an unverified disease label.\n"
         "6. DRY SKIN vs. ACNE & EXACT LABEL MATCHING: Distinguish **Dry Skin (`xerosis_dry_skin`)** (rough, tight, flaky, scaly, ashy, or dehydrated skin texture WITHOUT distinct active pimples) from **Acne (`acne`)** (clearly visible comedones/blackheads/whiteheads, inflamed red papules, or pus-filled pustules). NEVER classify dry, flaky, or mildly dehydrated skin as `acne`! Flat dark post-blemish marks with no active raised bumps are `pih_dark_spots`. Your `condition_code` MUST strictly match what your `personalized_summary` describes.\n"
         + rule_7_text
-        + f"8. Write ALL descriptive text (`image_subject`, `visual_observations`, `personalized_summary`, `tailored_next_steps`, `confidence_rationale`) in natural, simple {lang_meta['name']} ({lang_meta['native']}), describing concrete details actually visible in THIS exact photo.\n"
-        "9. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
+        + rule_8_text
+        + "9. Never prescribe medications or give confirmed medical diagnoses. Return ONLY valid JSON matching the schema."
     )
 
     intake_block = ""
@@ -354,6 +377,153 @@ def analyze_skin_image_with_gemini(
         except Exception as exc:
             _mark_vision_cooldown(model, 45.0)
             logger.warning("Gemini vision check (%s) failed: %s", model, exc)
+            continue
+
+    return None
+
+
+def translate_dynamic_texts_with_gemini(
+    texts: List[str],
+    target_lang: str,
+) -> Optional[List[str]]:
+    """
+    Thread-safe, 256-entry TTL-cached on-demand translator for dynamic Gemini/live text
+    when switching languages. Returns None gracefully during pytest, when target_lang == 'en',
+    when no API key is configured, or on timeout/error (>8s total budget).
+    """
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return None
+    lang_code = normalize_lang(target_lang)
+    if lang_code == "en":
+        return None
+    if not texts:
+        return []
+    api_key = _get_gemini_api_key()
+    if not api_key or settings.LLM_API_BASE_URL:
+        return None
+
+    try:
+        import httpx
+    except ImportError:
+        return None
+
+    normalized_inputs = [str(t or "") for t in texts]
+    now = time.monotonic()
+    results: List[Optional[str]] = [None] * len(normalized_inputs)
+    missing_texts: List[str] = []
+    seen_missing_map: Dict[str, List[int]] = {}
+
+    with _TR_CACHE_LOCK:
+        for idx, raw in enumerate(normalized_inputs):
+            stripped = raw.strip()
+            if not stripped:
+                results[idx] = raw
+                continue
+            cache_key = (lang_code, stripped)
+            hit = _TR_CACHE.get(cache_key)
+            if hit is not None and (now - hit[0]) < _TR_CACHE_TTL_SECONDS:
+                _TR_CACHE.move_to_end(cache_key)
+                results[idx] = hit[1]
+            else:
+                if hit is not None:
+                    _TR_CACHE.pop(cache_key, None)
+                if stripped in seen_missing_map:
+                    seen_missing_map[stripped].append(idx)
+                else:
+                    seen_missing_map[stripped] = [idx]
+                    missing_texts.append(stripped)
+
+    if not missing_texts:
+        return [r if r is not None else "" for r in results]
+
+    lang_meta = SUPPORTED_LANGUAGE_META.get(lang_code, SUPPORTED_LANGUAGE_META["en"])
+    system_prompt = (
+        f"You are an expert medical translator. Translate every string in the input JSON array "
+        f"into natural, simple, accurate {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script). "
+        "ZERO untranslated English sentences (keep URLs, numbers, and ICD-10 codes like L52 intact only where needed). "
+        "Preserve meaning faithfully and never add extra medical advice. "
+        'Return ONLY a JSON object of the exact form {"translations": ["...", "..."]} with the SAME array length and order.'
+    )
+    user_payload = json.dumps({"texts": missing_texts}, ensure_ascii=False)
+    base_gen_cfg: Dict[str, Any] = {
+        "temperature": 0.1,
+        "maxOutputTokens": 2048,
+        "responseMimeType": "application/json",
+    }
+    models_to_try = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+    deadline = time.monotonic() + 8.0
+    client = _get_vision_http_client()
+
+    for model in models_to_try:
+        remaining = deadline - time.monotonic()
+        if remaining <= 1.0:
+            break
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        req_timeout = httpx.Timeout(min(7.5, remaining), connect=min(3.0, remaining))
+        with _VISION_LOCK:
+            skip_thinking = model in _VISION_NO_THINKING_MODELS
+        gen_cfg = dict(base_gen_cfg)
+        if not skip_thinking:
+            gen_cfg["thinkingConfig"] = {"thinkingLevel": "low"}
+        payload = {
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_payload}]}],
+            "generationConfig": gen_cfg,
+        }
+        try:
+            resp = client.post(url, json=payload, timeout=req_timeout)
+            if (
+                resp.status_code == 400
+                and "thinking" in resp.text.lower()
+                and "thinkingConfig" in payload["generationConfig"]
+            ):
+                with _VISION_LOCK:
+                    _VISION_NO_THINKING_MODELS.add(model)
+                remaining = deadline - time.monotonic()
+                if remaining <= 1.0:
+                    break
+                payload["generationConfig"] = dict(base_gen_cfg)
+                resp = client.post(
+                    url,
+                    json=payload,
+                    timeout=httpx.Timeout(min(7.5, remaining), connect=min(3.0, remaining)),
+                )
+            if resp.status_code in {404, 429, 503} or resp.status_code >= 400:
+                _mark_vision_cooldown(model, 600.0 if resp.status_code == 404 else 45.0)
+                continue
+            body = resp.json()
+            candidates = body.get("candidates") or []
+            parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+            text = "".join(
+                str(p.get("text") or "")
+                for p in parts
+                if isinstance(p, dict) and not p.get("thought") and p.get("text")
+            ).strip()
+            if not text:
+                continue
+            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+            parsed = json.loads(text)
+            translated = parsed.get("translations") if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else None)
+            if not isinstance(translated, list) or len(translated) != len(missing_texts):
+                continue
+            translated_strs = [str(x or "").strip() for x in translated]
+            if any(not x for x in translated_strs):
+                continue
+
+            ts = time.monotonic()
+            with _TR_CACHE_LOCK:
+                for src_text, tr_text in zip(missing_texts, translated_strs):
+                    cache_key = (lang_code, src_text)
+                    _TR_CACHE[cache_key] = (ts, tr_text)
+                    _TR_CACHE.move_to_end(cache_key)
+                    while len(_TR_CACHE) > _TR_CACHE_MAX_ENTRIES:
+                        _TR_CACHE.popitem(last=False)
+                    for target_idx in seen_missing_map.get(src_text, []):
+                        results[target_idx] = tr_text
+            _record_vision_success(model)
+            return [r if r is not None else "" for r in results]
+        except Exception as exc:
+            logger.warning("Gemini dynamic translation (%s) failed: %s", model, exc)
             continue
 
     return None

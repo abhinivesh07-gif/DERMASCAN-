@@ -193,16 +193,17 @@ def _retrieve_grounded_dermatology_facts(
             pass
 
     if len(matched_entries) < 2 and raw_message:
-        for code in find_condition_codes_by_localized_text(raw_message, lang=lang_code)[:2]:
+        try:
+            from app.services import disease_catalog_service as _dcs
+        except Exception:
+            _dcs = None
+        for code in find_condition_codes_by_localized_text(raw_message, lang=lang_code, max_results=4):
             if code in seen_codes:
                 continue
             info = CLINICAL_CATEGORY_INFO.get(code) or DERM_CATEGORY_INFO.get(code)
-            if not info:
-                continue
-            prof = get_condition_diagnosis_profile(code, info)
-            seen_codes.add(code)
-            matched_entries.append(
-                {
+            if info:
+                prof = get_condition_diagnosis_profile(code, info)
+                entry_obj = {
                     "code": code,
                     "name": info.get("name", code),
                     "clinical_group": info.get("clinical_group", "Skin Condition"),
@@ -211,7 +212,17 @@ def _retrieve_grounded_dermatology_facts(
                     "recommended_next_steps": info.get("recommended_next_steps") or [],
                     **prof,
                 }
-            )
+            elif _dcs is not None:
+                cat_entry = _dcs.get_condition_by_code(code)
+                if not cat_entry:
+                    continue
+                entry_obj = dict(cat_entry)
+            else:
+                continue
+            seen_codes.add(code)
+            matched_entries.append(entry_obj)
+            if len(matched_entries) >= 2:
+                break
 
     for entry in matched_entries[:2]:
         code = entry["code"]
@@ -268,7 +279,10 @@ def _retrieve_grounded_dermatology_facts(
             q_low_cat = lookup_query.lower()
             q_up_cat = lookup_query.upper()
             q_tokens_cat = set(re.findall(r"[a-z0-9]{4,}", q_low_cat))
-            cat_res = disease_catalog_service.search_conditions(lookup_query, limit=2)
+            cat_query = raw_message if (raw_message and any(ord(ch) > 127 for ch in raw_message)) else lookup_query
+            cat_res = disease_catalog_service.search_conditions(cat_query, limit=2, lang=lang_code)
+            if (not (cat_res or {}).get("items")) and cat_query != lookup_query:
+                cat_res = disease_catalog_service.search_conditions(lookup_query, limit=2, lang=lang_code)
             cat_emitted = 0
             for item in (cat_res or {}).get("items") or []:
                 c_code = str(item.get("code") or "").strip().lower()
@@ -565,7 +579,13 @@ def _call_optional_cloud_llm(
         "Remember earlier messages in the conversation and connect your answer naturally to any referenced scan context. "
         "At the end of your reply, offer 1–2 short, natural follow-up questions the user can ask next to explore further.",
         "When comparing similar-looking skin concerns (such as dry skin vs. acne vs. eczema), clearly explain the key visual differences so the user is never confused or alarmed.",
-        f"Respond naturally and directly to the user's exact input in {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script). "
+        (
+            f"CRITICAL 14-LANGUAGE NATIVE-SCRIPT RULE: Write your ENTIRE reply (every heading, bullet point, explanation, "
+            f"clinical detail, and follow-up question) 100% in {lang_meta['name']} ({lang_meta['native']}, {lang_meta['script']} script) "
+            f"with ZERO untranslated English sentences. Keep Latin/English characters ONLY for URLs, code snippets, or ICD-10-CM codes (e.g., L52) when strictly needed."
+            if lang_code != "en"
+            else "Respond naturally and directly to the user's exact input in clear, simple English."
+        ),
         "Never give generic canned boilerplate; tailor your answer specifically to what the user asked and any referenced scan context.",
     ]
     if attachment is not None:

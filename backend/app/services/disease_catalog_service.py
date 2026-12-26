@@ -704,9 +704,11 @@ def search_conditions(
     urgency: str = "all",
     limit: int = 30,
     offset: int = 0,
+    lang: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Search and filter the full skin disease catalog with ranked relevance scoring.
+    Search and filter the full skin disease catalog with ranked relevance scoring,
+    including native-script search across all 14 supported languages.
     """
     state = _get_state()
     if state is None:
@@ -732,6 +734,19 @@ def search_conditions(
     q_upper = _normalize_icd10(q_clean)
     q_tokens = _tokenize(q_clean)
 
+    localized_boost: Dict[str, float] = {}
+    if q_clean and any(ord(ch) > 127 for ch in q_clean):
+        try:
+            from ml.condition_translations import find_condition_codes_by_localized_text
+
+            loc_codes = find_condition_codes_by_localized_text(q_clean, lang=lang, max_results=50)
+            for rank, lc_code in enumerate(loc_codes):
+                code_l = str(lc_code or "").strip().lower()
+                if code_l and code_l not in localized_boost:
+                    localized_boost[code_l] = max(110.0, 230.0 - rank * 2.0)
+        except Exception:
+            pass
+
     search_docs = state["search_docs"]
     matched: List[Tuple[float, Dict[str, Any]]] = []
 
@@ -750,7 +765,7 @@ def search_conditions(
             matched.append((0.0, item))
             continue
 
-        score = 0.0
+        score = localized_boost.get(code, 0.0)
         # Exact high-signal matches
         if q_low == code or q_low == doc["name"] or q_low == doc["short"] or (q_norm and q_norm == doc["name_norm"]):
             score += 220.0
@@ -1028,6 +1043,34 @@ def refresh_condition_live(
     entry["last_live_refresh_at"] = now_iso
     entry["last_updated"] = now_iso
     return entry
+
+
+def localize_live_summary(entry: Dict[str, Any], lang: str = "en") -> Dict[str, Any]:
+    """
+    Optionally translate a condition entry's `live_update_summary` into `lang` using the
+    thread-safe TTL-cached Gemini translator when online (graceful no-op during pytest/offline).
+    """
+    if not isinstance(entry, dict):
+        return entry
+    out = _copy_condition(entry)
+    summary = str(out.get("live_update_summary") or "").strip()
+    if not summary:
+        return out
+    try:
+        from ml.condition_translations import normalize_lang
+
+        lang_code = normalize_lang(lang)
+        if lang_code == "en":
+            return out
+        from ml.vision_hybrid import translate_dynamic_texts_with_gemini
+
+        translated = translate_dynamic_texts_with_gemini([summary], lang_code)
+        if translated and translated[0]:
+            out["live_update_summary"] = translated[0]
+            out["live_update_summary_lang"] = lang_code
+    except Exception:
+        pass
+    return out
 
 
 def seed_skin_conditions_table(db: Session) -> int:

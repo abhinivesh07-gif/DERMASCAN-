@@ -211,8 +211,9 @@ export default function ResultsPage({ onHybridChange }) {
 
   // Underlying ML prediction & numerical probabilities remain 100% unchanged;
   // display labels, simple disease names, symptoms & explanations localize to all 14 languages.
+  const isNonEn = Boolean(i18n.language && !String(i18n.language).toLowerCase().startsWith('en'));
   const locPrimary =
-    i18n.language && i18n.language !== 'en' && analysis.simple_name
+    isNonEn && (analysis.simple_name || analysis.predicted_category_name)
       ? {
           name: analysis.simple_name || analysis.predicted_category_name,
           group: analysis.clinical_group,
@@ -242,15 +243,36 @@ export default function ResultsPage({ onHybridChange }) {
       if (host.includes('medlineplus')) return 'MedlinePlus (NIH)';
       if (host.includes('pubmed')) return 'PubMed (NIH)';
       if (host.includes('clinicaltables.nlm.nih.gov')) return 'NIH Clinical Tables';
-      if (host.includes('nlm.nih.gov') || host.includes('nih.gov')) return 'NIH Reference';
+      if (host.includes('nlm.nih.gov') || host.includes('nih.gov')) return 'NIH';
       if (host.includes('wikipedia.org')) return 'Wikipedia';
       return host;
     } catch {
-      return 'Reference';
+      return t('results.referenceFallback');
     }
   };
 
   const diagProfile = analysis.diagnosis_profile || analysis;
+  const pickArray = (top, nested) =>
+    Array.isArray(top) && top.length > 0 ? top : Array.isArray(nested) ? nested : [];
+  const possibleCauses = pickArray(analysis.possible_causes, diagProfile?.possible_causes);
+  const diagnosticMethods = pickArray(
+    analysis.diagnostic_methods_used_by_doctors,
+    diagProfile?.diagnostic_methods_used_by_doctors
+  );
+  const differentialDiagnoses = pickArray(
+    analysis.differential_diagnoses,
+    diagProfile?.differential_diagnoses
+  );
+  const selfCarePrevention = pickArray(
+    analysis.self_care_and_prevention,
+    diagProfile?.self_care_and_prevention
+  );
+  const urgentCareSigns = pickArray(
+    analysis.when_to_seek_urgent_care,
+    diagProfile?.when_to_seek_urgent_care
+  );
+  const commonBodySites = analysis.common_body_sites || diagProfile?.common_body_sites || '';
+  const contagiousStatus = analysis.contagious_status || diagProfile?.contagious_status || '';
   const icd10Codes =
     Array.isArray(diagProfile?.icd10_codes) && diagProfile.icd10_codes.length > 0
       ? diagProfile.icd10_codes
@@ -433,7 +455,7 @@ export default function ResultsPage({ onHybridChange }) {
               {predStatus === 'NORMAL'
                 ? t('results.statusNormal')
                 : isNotSkin
-                  ? 'NOT A SKIN IMAGE'
+                  ? t('results.notSkinBadge')
                   : predStatus === 'INCONCLUSIVE'
                     ? t('results.statusInconclusive')
                     : t('results.statusPossibleLesion')}
@@ -442,7 +464,7 @@ export default function ResultsPage({ onHybridChange }) {
               {predStatus === 'NORMAL'
                 ? t('results.outcomeNormalTitle')
                 : isNotSkin
-                  ? 'This photo is not a skin image. Please upload a valid skin photo.'
+                  ? t('results.notSkinTitle')
                   : predStatus === 'INCONCLUSIVE'
                     ? t('results.outcomeInconclusiveTitle')
                     : locPrimary.name}
@@ -472,7 +494,7 @@ export default function ResultsPage({ onHybridChange }) {
           <div className="pt-1 no-print">
             <Link to="/analyze" className="btn-primary px-4 py-2 text-xs">
               <ScanSearch className="h-4 w-4 shrink-0" />
-              {isNotSkin ? 'Upload a Skin Photo' : t('results.uploadAnotherBtn')}
+              {isNotSkin ? t('results.uploadSkinPhotoBtn') : t('results.uploadAnotherBtn')}
             </Link>
           </div>
         )}
@@ -510,7 +532,7 @@ export default function ResultsPage({ onHybridChange }) {
             <div className="flex items-center gap-2">
               <Eye className="h-4.5 w-4.5 text-medical-600" />
               <h2 className="text-sm font-bold text-navy-900">
-                {isNotSkin ? 'Uploaded Image (Not Skin)' : t('results.uploadedImage')}
+                {isNotSkin ? t('results.uploadedNotSkin') : t('results.uploadedImage')}
               </h2>
             </div>
             <QualityBadge
@@ -531,10 +553,10 @@ export default function ResultsPage({ onHybridChange }) {
                   <ShieldCheck className="h-5 w-5" />
                 </div>
                 <p className="text-xs font-bold text-slate-100">
-                  Zero-Retention Photo Privacy Active
+                  {t('results.zeroRetentionTitle')}
                 </p>
                 <p className="text-[11px] leading-relaxed text-slate-400">
-                  Your uploaded photo was processed strictly in memory and immediately discarded. It is never saved to your account or shown to any user.
+                  {t('results.zeroRetentionBody')}
                 </p>
               </div>
             )}
@@ -593,10 +615,10 @@ export default function ResultsPage({ onHybridChange }) {
                     <Layers className="h-5 w-5" />
                   </div>
                   <p className="text-xs font-bold text-slate-100">
-                    Privacy-Protected Attention Summary
+                    {t('results.privacyHeatmapTitle')}
                   </p>
                   <p className="text-[11px] leading-relaxed text-slate-400">
-                    Heatmap image files are not stored on disk to protect your skin photo privacy. Spatial focus findings are included in your private report below.
+                    {t('results.privacyHeatmapBody')}
                   </p>
                 </div>
               )}
@@ -638,7 +660,7 @@ export default function ResultsPage({ onHybridChange }) {
                     dir="ltr"
                     className="bidi-isolate inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold tracking-wide text-slate-800 dark:border-[#2e3b36] dark:bg-[#1a221f] dark:text-[#d6e0dc]"
                   >
-                    ICD-10-CM: {icd10Codes.slice(0, 3).join(', ')}
+                    {t('results.icd10Label')}: {icd10Codes.slice(0, 3).join(', ')}
                   </span>
                 )}
               </div>
@@ -704,7 +726,7 @@ export default function ResultsPage({ onHybridChange }) {
             {Array.isArray(analysis.symptoms) && analysis.symptoms.length > 0 && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-3.5 space-y-1.5">
                 <p className="text-xs font-extrabold text-navy-900">
-                  {analysis.ui_labels?.common_symptoms || 'Common Visual & Clinical Symptoms'}
+                  {analysis.ui_labels?.common_symptoms || t('results.commonSymptomsFallback')}
                 </p>
                 <ul className="space-y-1 text-xs text-slate-700 leading-relaxed">
                   {analysis.symptoms.map((sym, idx) => (
@@ -729,8 +751,8 @@ export default function ResultsPage({ onHybridChange }) {
               >
                 <p className="text-xs font-extrabold">
                   {isEmergency
-                    ? analysis.ui_labels?.urgent_next_steps || 'Urgent / Emergency Recommended Next Steps'
-                    : analysis.ui_labels?.recommended_next_steps || 'Recommended Next Steps (Non-Diagnostic)'}
+                    ? analysis.ui_labels?.urgent_next_steps || t('results.urgentNextStepsFallback')
+                    : analysis.ui_labels?.recommended_next_steps || t('results.recommendedNextStepsFallback')}
                 </p>
                 <ul className="space-y-1 text-xs leading-relaxed">
                   {analysis.recommended_next_steps.map((step, idx) => (
@@ -744,93 +766,113 @@ export default function ResultsPage({ onHybridChange }) {
             )}
 
             {/* Structured Offline Clinical Reference (Causes, Doctor Diagnostic Tests, Urgent Warning Signs) */}
-            {Array.isArray(analysis.possible_causes) && analysis.possible_causes.length > 0 && (
+            {(possibleCauses.length > 0 ||
+              diagnosticMethods.length > 0 ||
+              commonBodySites ||
+              contagiousStatus ||
+              differentialDiagnoses.length > 0 ||
+              selfCarePrevention.length > 0 ||
+              urgentCareSigns.length > 0) && (
               <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5 text-xs text-slate-700">
-                <div>
-                  <p className="font-extrabold text-navy-900 mb-1">
-                    {analysis.ui_labels?.possible_causes || 'Possible Causes & Risk Factors'}
-                  </p>
-                  <ul className="space-y-1 leading-relaxed">
-                    {analysis.possible_causes.map((c, idx) => (
-                      <li key={idx} className="flex gap-2">
-                        <span className="font-bold text-medical-600 shrink-0">•</span>
-                        <span>{c}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                {Array.isArray(analysis.diagnostic_methods_used_by_doctors) &&
-                  analysis.diagnostic_methods_used_by_doctors.length > 0 && (
-                    <div className="border-t border-slate-100 pt-2">
-                      <p className="font-extrabold text-navy-900 mb-1">
-                        {analysis.ui_labels?.how_doctors_confirm || 'How Dermatologists Confirm Diagnosis In Person'}
-                      </p>
-                      <ul className="space-y-1 leading-relaxed">
-                        {analysis.diagnostic_methods_used_by_doctors.map((m, idx) => (
-                          <li key={idx} className="flex gap-2">
-                            <span className="font-bold text-navy-700 shrink-0">•</span>
-                            <span>{m}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                {(analysis.common_body_sites || analysis.contagious_status) && (
+                {possibleCauses.length > 0 && (
+                  <div>
+                    <p className="font-extrabold text-navy-900 mb-1">
+                      {analysis.ui_labels?.possible_causes || t('results.possibleCausesFallback')}
+                    </p>
+                    <ul className="space-y-1 leading-relaxed">
+                      {possibleCauses.map((c, idx) => (
+                        <li key={idx} className="flex gap-2">
+                          <span className="font-bold text-medical-600 shrink-0">•</span>
+                          <span>{c}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {diagnosticMethods.length > 0 && (
+                  <div className={possibleCauses.length > 0 ? 'border-t border-slate-100 pt-2' : ''}>
+                    <p className="font-extrabold text-navy-900 mb-1">
+                      {analysis.ui_labels?.how_doctors_confirm || t('results.howDoctorsConfirmFallback')}
+                    </p>
+                    <ul className="space-y-1 leading-relaxed">
+                      {diagnosticMethods.map((m, idx) => (
+                        <li key={idx} className="flex gap-2">
+                          <span className="font-bold text-navy-700 shrink-0">•</span>
+                          <span>{m}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {(commonBodySites || contagiousStatus) && (
                   <div className="border-t border-slate-100 pt-2 grid gap-2 sm:grid-cols-2">
-                    {analysis.common_body_sites && (
+                    {commonBodySites && (
                       <div className="rounded-lg bg-slate-50 p-2.5">
-                        <p className="font-extrabold text-navy-900 mb-0.5">Typical Body Sites</p>
-                        <p className="text-slate-600 leading-relaxed">{analysis.common_body_sites}</p>
+                        <p className="font-extrabold text-navy-900 mb-0.5">{t('results.typicalBodySites')}</p>
+                        <p className="text-slate-600 leading-relaxed">{commonBodySites}</p>
                       </div>
                     )}
-                    {analysis.contagious_status && (
+                    {contagiousStatus && (
                       <div className="rounded-lg bg-slate-50 p-2.5">
-                        <p className="font-extrabold text-navy-900 mb-0.5">Contagiousness</p>
-                        <p className="text-slate-600 leading-relaxed">{analysis.contagious_status}</p>
+                        <p className="font-extrabold text-navy-900 mb-0.5">{t('results.contagiousness')}</p>
+                        <p className="text-slate-600 leading-relaxed">{contagiousStatus}</p>
                       </div>
                     )}
                   </div>
                 )}
-                {Array.isArray(analysis.differential_diagnoses) &&
-                  analysis.differential_diagnoses.length > 0 && (
-                    <div className="border-t border-slate-100 pt-2">
-                      <p className="font-extrabold text-navy-900 mb-1">
-                        Similar Conditions Doctors Rule Out
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {analysis.differential_diagnoses.map((d, idx) => (
-                          <span
-                            key={idx}
-                            className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-navy-900"
-                          >
-                            {d}
-                          </span>
-                        ))}
-                      </div>
+                {differentialDiagnoses.length > 0 && (
+                  <div className="border-t border-slate-100 pt-2">
+                    <p className="font-extrabold text-navy-900 mb-1">
+                      {t('results.similarConditions')}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {differentialDiagnoses.map((d, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-navy-900"
+                        >
+                          {d}
+                        </span>
+                      ))}
                     </div>
-                  )}
-                {Array.isArray(analysis.when_to_seek_urgent_care) &&
-                  analysis.when_to_seek_urgent_care.length > 0 && (
-                    <div className="border-t border-slate-100 pt-2 text-red-900">
-                      <p className="font-extrabold mb-1">
-                        {analysis.ui_labels?.urgent_warning_signs || 'When to Seek Urgent Medical Care'}
-                      </p>
-                      <ul className="space-y-1 leading-relaxed">
-                        {analysis.when_to_seek_urgent_care.map((w, idx) => (
-                          <li key={idx} className="flex gap-2">
-                            <span className="font-bold text-red-600 shrink-0">•</span>
-                            <span>{w}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  </div>
+                )}
+                {selfCarePrevention.length > 0 && (
+                  <div className="border-t border-slate-100 pt-2">
+                    <p className="font-extrabold text-emerald-900 mb-1">
+                      {t('results.selfCarePrevention')}
+                    </p>
+                    <ul className="space-y-1 leading-relaxed text-emerald-950">
+                      {selfCarePrevention.map((tip, idx) => (
+                        <li key={idx} className="flex gap-2">
+                          <span className="font-bold text-emerald-600 shrink-0">•</span>
+                          <span>{tip}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {urgentCareSigns.length > 0 && (
+                  <div className="border-t border-slate-100 pt-2 text-red-900">
+                    <p className="font-extrabold mb-1">
+                      {analysis.ui_labels?.urgent_warning_signs || t('results.urgentWarningSignsFallback')}
+                    </p>
+                    <ul className="space-y-1 leading-relaxed">
+                      {urgentCareSigns.map((w, idx) => (
+                        <li key={idx} className="flex gap-2">
+                          <span className="font-bold text-red-600 shrink-0">•</span>
+                          <span>{w}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {(referenceSources.length > 0 || icd10Codes.length > 0) && (
                   <div className="border-t border-slate-100 pt-2.5 space-y-2">
                     {referenceSources.length > 0 && (
                       <div className="space-y-1.5">
-                        <p className="font-extrabold text-navy-900">Authoritative References</p>
+                        <p className="font-extrabold text-navy-900">{t('results.clinicalReferences')}</p>
                         <div className="flex flex-wrap gap-1.5">
                           {referenceSources.map((src) => (
                             <a
@@ -852,14 +894,22 @@ export default function ResultsPage({ onHybridChange }) {
                       className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-medical-700 hover:text-navy-900 dark:text-[#7ee2b8] dark:hover:text-white transition-colors"
                     >
                       <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                      Explore Full Details in Skin Disease Library
+                      {t('results.browseFullLibrary')}
                     </Link>
                   </div>
                 )}
               </div>
             )}
 
-            {!(Array.isArray(analysis.possible_causes) && analysis.possible_causes.length > 0) && (
+            {!(
+              possibleCauses.length > 0 ||
+              diagnosticMethods.length > 0 ||
+              commonBodySites ||
+              contagiousStatus ||
+              differentialDiagnoses.length > 0 ||
+              selfCarePrevention.length > 0 ||
+              urgentCareSigns.length > 0
+            ) && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {referenceSources.slice(0, 3).map((src) => (
@@ -880,7 +930,7 @@ export default function ResultsPage({ onHybridChange }) {
                   className="inline-flex items-center gap-1 text-[11.5px] font-bold text-medical-700 hover:text-navy-900 dark:text-[#7ee2b8] dark:hover:text-white"
                 >
                   <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                  Skin Disease Library
+                  {t('results.skinDiseaseLibrary')}
                 </Link>
               </div>
             )}
@@ -1100,16 +1150,16 @@ export default function ResultsPage({ onHybridChange }) {
             <div className="flex items-center gap-2 text-navy-900">
               <Stethoscope className="h-5 w-5 text-medical-600 shrink-0" />
               <div>
-                <h2 className="text-base font-bold">Clinical SBAR Visit Summary &amp; Doctor Prep</h2>
+                <h2 className="text-base font-bold">{t('results.sbarTitle')}</h2>
                 <p className="text-[11px] text-slate-500">
-                  Structured handover notes to share with a dermatologist (educational, non-diagnostic)
+                  {t('results.sbarSubtitle')}
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 no-print">
               <Link to="/history?tab=bodymap" className="btn-secondary px-3 py-1.5 text-xs">
                 <MapPin className="h-3.5 w-3.5 text-medical-600" />
-                Track on Body Map
+                {t('results.trackBodyMap')}
               </Link>
               <a
                 href="https://www.google.com/maps/search/dermatologist+near+me"
@@ -1118,7 +1168,7 @@ export default function ResultsPage({ onHybridChange }) {
                 className="btn-medical px-3 py-1.5 text-xs"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                Find Dermatologists Near Me
+                {t('results.findDermatologist')}
               </a>
             </div>
           </div>
@@ -1134,12 +1184,12 @@ export default function ResultsPage({ onHybridChange }) {
             <div className="flex flex-wrap gap-1.5 text-[11px]">
               {analysis.clinical_intake.body_region && (
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-semibold text-slate-700 capitalize">
-                  Area: {String(analysis.clinical_intake.body_region).replace(/_/g, ' ')}
+                  {t('results.areaLabel')} {String(analysis.clinical_intake.body_region).replace(/_/g, ' ')}
                 </span>
               )}
               {analysis.clinical_intake.duration && (
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-semibold text-slate-700">
-                  Duration: {analysis.clinical_intake.duration}
+                  {t('results.durationLabel')} {analysis.clinical_intake.duration}
                 </span>
               )}
               {Array.isArray(analysis.clinical_intake.symptoms) &&
@@ -1150,12 +1200,12 @@ export default function ResultsPage({ onHybridChange }) {
                 ))}
               {analysis.clinical_intake.recent_change && (
                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900 capitalize">
-                  Trend: {analysis.clinical_intake.recent_change}
+                  {t('results.trendLabel')} {analysis.clinical_intake.recent_change}
                 </span>
               )}
               {analysis.clinical_intake.fitzpatrick_type && (
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-semibold text-slate-700">
-                  Fitzpatrick {analysis.clinical_intake.fitzpatrick_type}
+                  {t('results.fitzpatrickLabel')} {analysis.clinical_intake.fitzpatrick_type}
                 </span>
               )}
               {analysis.clinical_intake.diameter_mm != null && (
@@ -1168,10 +1218,10 @@ export default function ResultsPage({ onHybridChange }) {
 
           <div className="grid gap-3 sm:grid-cols-2">
             {[
-              { code: 'S', title: 'Situation', text: analysis.sbar_summary.situation },
-              { code: 'B', title: 'Background', text: analysis.sbar_summary.background },
-              { code: 'A', title: 'Assessment', text: analysis.sbar_summary.assessment },
-              { code: 'R', title: 'Recommendation', text: analysis.sbar_summary.recommendation },
+              { code: 'S', title: t('results.sbarSituation'), text: analysis.sbar_summary.situation },
+              { code: 'B', title: t('results.sbarBackground'), text: analysis.sbar_summary.background },
+              { code: 'A', title: t('results.sbarAssessment'), text: analysis.sbar_summary.assessment },
+              { code: 'R', title: t('results.sbarRecommendation'), text: analysis.sbar_summary.recommendation },
             ].map((row) => (
               <div key={row.code} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-medical-700">
@@ -1184,7 +1234,7 @@ export default function ResultsPage({ onHybridChange }) {
 
           {Array.isArray(analysis.doctor_questions) && analysis.doctor_questions.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
-              <p className="text-xs font-bold text-navy-900">5 Questions to Ask Your Dermatologist</p>
+              <p className="text-xs font-bold text-navy-900">{t('results.doctorQuestionsTitle')}</p>
               <ol className="list-decimal ps-5 space-y-1 text-xs text-slate-700 leading-relaxed">
                 {analysis.doctor_questions.map((q, idx) => (
                   <li key={idx}>{q}</li>
@@ -1233,9 +1283,9 @@ export default function ResultsPage({ onHybridChange }) {
 
       <ConfirmModal
         open={pendingModal === 'delete'}
-        title="Delete Analysis Record"
-        message={`Permanently delete analysis #${analysis.id} and its private report from your account?`}
-        confirmLabel="Delete"
+        title={t('results.deleteModalTitle')}
+        message={t('results.deleteModalConfirm', { id: analysis.id })}
+        confirmLabel={t('results.deleteBtn')}
         danger
         busy={deleting}
         onConfirm={executeDelete}

@@ -25,9 +25,13 @@ from ml.clinical_categories import CLINICAL_MODEL_LIMITATIONS
 from ml.condition_diagnosis_profiles import get_condition_diagnosis_profile
 from ml.condition_translations import (
     apply_condition_localization,
+    get_analysis_templates,
     get_localized_condition,
+    get_localized_group_profile,
     get_localized_ui,
+    normalize_group_key,
     normalize_lang,
+    safe_format_template,
 )
 from ml.predict import (
     INSUFFICIENT_QUALITY_MESSAGE,
@@ -56,48 +60,64 @@ def build_clinical_report_guidance(
     quality_data: Dict[str, Any],
     unsuitable_flag: bool,
     mode: str = "dermoscopic",
+    lang: str = "en",
 ) -> Dict[str, List[str]]:
-    """Generate non-diagnostic, transparent educational observations, recommendations, and precautions."""
+    """Generate non-diagnostic, localized educational observations, recommendations, and precautions."""
+    lang_code = normalize_lang(lang)
+    tpl = get_analysis_templates(lang_code)
     cat_info = lookup_category_info(cat_code, mode=mode)
+    loc_cond = get_localized_condition(cat_code, lang_code) if lang_code != "en" else None
+    display_name = (loc_cond.get("simple_name") if loc_cond else None) or cat_info.get("name", cat_code)
+    mode_label = tpl.get("mode_clinical" if mode == "clinical" else "mode_dermoscopic") or mode
     conf_pct = confidence * 100.0
     runner_up = all_preds[1] if len(all_preds) > 1 else None
 
     observations = [
-        f"Top model category ({mode} mode): {cat_info.get('name', cat_code)} ({cat_code.upper()}) with {conf_pct:.2f}% calibrated softmax probability.",
+        safe_format_template(
+            str(tpl["obs_top_category"]),
+            mode=mode_label,
+            name=display_name,
+            code=cat_code.upper(),
+            pct=f"{conf_pct:.2f}",
+        ),
     ]
     if runner_up:
         margin = conf_pct - float(runner_up.get("percentage", 0.0))
         observations.append(
-            f"Second-ranked category: {runner_up['category_name']} ({runner_up['category'].upper()}) at {runner_up['percentage']:.2f}% "
-            f"(probability margin: {margin:.1f} percentage points)."
+            safe_format_template(
+                str(tpl["obs_runner_up"]),
+                name=runner_up.get("category_name", runner_up.get("category", "")),
+                code=str(runner_up.get("category", "")).upper(),
+                pct=f"{float(runner_up.get('percentage', 0.0)):.2f}",
+                margin=f"{margin:.1f}",
+            )
         )
     if unsuitable_flag or quality_data.get("status") != "good":
         observations.append(
-            f"Image quality check status is '{quality_data.get('status', 'warning').upper()}'; lighting, focus, or contrast artifacts may reduce model reliability."
+            safe_format_template(
+                str(tpl["obs_quality_warning"]),
+                status=str(quality_data.get("status", "warning")).upper(),
+            )
         )
     else:
         metrics = quality_data.get("metrics") or {}
         observations.append(
-            f"Local OpenCV quality inspection passed (resolution {metrics.get('width', '?')}x{metrics.get('height', '?')}px, "
-            f"sharpness {metrics.get('sharpness_laplacian_var', '?')}, brightness {metrics.get('brightness_mean', '?')}/255)."
+            safe_format_template(
+                str(tpl["obs_quality_good"]),
+                w=metrics.get("width", "?"),
+                h=metrics.get("height", "?"),
+                sharp=metrics.get("sharpness_laplacian_var", "?"),
+                bright=metrics.get("brightness_mean", "?"),
+            )
         )
 
-    recommendations = [
-        "Share this educational summary and the original high-resolution photograph with a qualified dermatologist if you have any concern about the lesion or rash.",
-        "Track the skin area periodically under consistent, diffused daylight with a small reference scale to monitor any change in size, border, color, or spread.",
-        "Practice daily broad-spectrum sun protection (SPF 30+), gentle fragrance-free skin care, and avoid scratching or applying unverified home remedies.",
-        "Review the Grad-CAM heatmap to verify that the AI focused on the affected skin region rather than background hair, glare, or clothing.",
-    ]
+    recommendations = list(tpl.get("educational_recommendations") or [])
 
     high_risk = cat_code in {"mel", "bcc", "scc", "akiec", "ack"}
     precautions = [
-        (
-            "Priority precaution: The top predicted category falls under a malignant or pre-malignant clinical grouping. Arrange prompt in-person dermatological evaluation."
-            if high_risk
-            else "Even when an AI outputs a benign or common inflammatory category, automated models cannot guarantee safety or rule out skin cancer or serious infection."
-        ),
-        "Watch for ABCDE warning signs (Asymmetry, Border irregularity, Color variation, Diameter > 6 mm, Evolving appearance) as well as spreading warmth, severe pain, fever, or bleeding.",
-        "Do not self-diagnose, delay professional medical care, or start prescription treatments based on an AI classification score.",
+        str(tpl["precaution_high_risk"] if high_risk else tpl["precaution_standard"]),
+        str(tpl["precaution_abcde"]),
+        str(tpl["precaution_no_self_diagnose"]),
     ]
 
     return {
@@ -154,7 +174,10 @@ def build_sbar_and_doctor_questions(
     quality_status: str,
     urgency: str,
     mode: str = "dermoscopic",
+    lang: str = "en",
 ) -> tuple[Dict[str, str], List[str]]:
+    lang_code = normalize_lang(lang)
+    tpl = get_analysis_templates(lang_code)
     intake = clinical_intake or {}
     region = str(intake.get("body_region") or "").replace("_", " ")
     duration = str(intake.get("duration") or "")
@@ -182,57 +205,70 @@ def build_sbar_and_doctor_questions(
     elif large_size:
         red_flags.append(f"estimated diameter >= 6 mm ({diameter} mm)")
 
-    red_flag_alert = (
-        "Priority Review Notice: " + "; ".join(red_flags).capitalize()
-        + ". Please arrange prompt in-person evaluation with a qualified dermatologist or physician."
-        if red_flags
-        else ""
-    )
+    if red_flags:
+        rf_text = "; ".join(red_flags).capitalize()
+        if lang_code != "en":
+            try:
+                from ml.vision_hybrid import translate_dynamic_texts_with_gemini
 
-    loc_phrase = f" on the {region}" if region else ""
-    dur_phrase = f" present for {duration}" if duration else ""
-    situation = (
-        f"Educational AI skin screening{loc_phrase}{dur_phrase} flagged as [{pred_status}] "
-        f"({cat_name}, {conf_pct:.1f}% model probability in {mode} mode)."
+                tr_rf = translate_dynamic_texts_with_gemini([rf_text], lang_code)
+                if tr_rf and tr_rf[0]:
+                    rf_text = tr_rf[0]
+            except Exception:
+                pass
+        red_flag_alert = f"{tpl['sbar_red_flag_prefix']}{rf_text}{tpl['sbar_red_flag_suffix']}"
+    else:
+        red_flag_alert = ""
+
+    status_label = (
+        str(tpl.get("status_normal") or "NORMAL")
+        if pred_status == "NORMAL"
+        else str(tpl.get("status_inconclusive") or "INCONCLUSIVE")
+        if pred_status == "INCONCLUSIVE"
+        else str(tpl.get("status_possible_lesion") or "POSSIBLE LESION")
+    )
+    mode_label = str(tpl.get("mode_clinical" if mode == "clinical" else "mode_dermoscopic") or mode)
+    loc_phrase = f" ({region})" if (region and lang_code != "en") else (f" on the {region}" if region else "")
+    dur_phrase = f" ({duration})" if (duration and lang_code != "en") else (f" present for {duration}" if duration else "")
+    situation = safe_format_template(
+        str(tpl["sbar_situation"]),
+        status=status_label,
+        name=cat_name,
+        pct=f"{conf_pct:.1f}",
+        mode=mode_label,
+        region_part=loc_phrase,
+        dur_part=dur_phrase,
     )
 
     bg_parts = []
     if symptoms:
-        bg_parts.append(f"Reported symptoms: {', '.join(symptoms)}")
+        bg_parts.append(safe_format_template(str(tpl["sbar_bg_symptoms"]), symptoms=", ".join(symptoms)))
     if recent_change:
-        bg_parts.append(f"Recent trend: {recent_change}")
+        bg_parts.append(safe_format_template(str(tpl["sbar_bg_trend"]), trend=recent_change))
     if diameter is not None:
-        bg_parts.append(f"Estimated size: ~{diameter} mm")
+        bg_parts.append(safe_format_template(str(tpl["sbar_bg_size"]), size=diameter))
     if fitz:
-        bg_parts.append(f"Fitzpatrick tone: Type {fitz}")
-    background = (
-        ". ".join(bg_parts) + "."
-        if bg_parts
-        else "No optional pre-scan symptom intake was recorded. Adding body zone, duration, and symptoms improves visit context."
-    )
+        bg_parts.append(safe_format_template(str(tpl["sbar_bg_fitz"]), fitz=fitz))
+    background = ". ".join(bg_parts) + "." if bg_parts else str(tpl["sbar_bg_none"])
 
     if pred_status == "NORMAL":
-        assessment = (
-            f"Automated screening found no obvious supported lesion pattern (image quality: {quality_status.upper()}). "
-            "Self-monitoring remains important if any symptom or visual change develops."
-        )
+        assessment = safe_format_template(str(tpl["sbar_assess_normal"]), quality=quality_status.upper())
     elif pred_status == "INCONCLUSIVE":
-        assessment = (
-            f"Screening was inconclusive (image quality: {quality_status.upper()}). "
-            "Do not treat this as reassuring — retake under bright diffused daylight or consult a clinician."
-        )
+        assessment = safe_format_template(str(tpl["sbar_assess_inconclusive"]), quality=quality_status.upper())
     else:
-        assessment = (
-            f"Visual pattern most resembles {cat_name} ({cat_code.upper()}, image quality: {quality_status.upper()}). "
-            "This score is strictly non-diagnostic and requires in-person clinical correlation."
+        assessment = safe_format_template(
+            str(tpl["sbar_assess_lesion"]),
+            name=cat_name,
+            code=cat_code.upper(),
+            quality=quality_status.upper(),
         )
 
     if red_flag_alert:
-        recommendation = "Schedule an in-person dermatology appointment promptly (seek urgent care if fever, severe pain, or spreading redness worsens). Bring this SBAR sheet and clear daylight photos."
+        recommendation = str(tpl["sbar_rec_red_flag"])
     elif pred_status == "NORMAL":
-        recommendation = "Continue routine sun protection (SPF 30+) and gentle skin care. Pin this area on your Body Map and re-check in 30 days or sooner if anything changes."
+        recommendation = str(tpl["sbar_rec_normal"])
     else:
-        recommendation = "Book a routine dermatology visit for confirmation with a dermatoscope, track changes over the next 14 days on your Body Map, and avoid unverified topical treatments."
+        recommendation = str(tpl["sbar_rec_routine"])
 
     sbar = {
         "situation": situation,
@@ -242,12 +278,11 @@ def build_sbar_and_doctor_questions(
         "red_flag_alert": red_flag_alert,
     }
 
+    q_name = cat_name if pred_status == "POSSIBLE LESION" else status_label
+    raw_questions = list(tpl.get("doctor_questions") or [])
     questions = [
-        f"Based on an in-person exam{loc_phrase}, does this look consistent with {cat_name if pred_status == 'POSSIBLE LESION' else 'healthy skin'} or another condition?",
-        "Would you recommend dermoscopy, a skin scraping (KOH test), swab, or biopsy to confirm this accurately?",
-        "Which daily skincare ingredients, cleansers, or sun protection steps are safest while this area heals or is monitored?",
-        "What specific warning signs (ABCDE changes, spreading redness, bleeding, fever, or pain) should make me return urgently?",
-        "How often should I re-check or measure this exact spot on my Body Map during follow-up?",
+        safe_format_template(str(q), name=q_name, loc_phrase=loc_phrase)
+        for q in raw_questions
     ]
     return sbar, questions
 
@@ -326,17 +361,20 @@ def _extract_stored_outcome_meta(record: AnalysisRecord) -> Dict[str, Any]:
         "ai_visual_observations": meta.get("ai_visual_observations"),
         "ai_personalized_summary": meta.get("ai_personalized_summary"),
         "ai_tailored_next_steps": meta.get("ai_tailored_next_steps"),
+        "ai_summary_lang": normalize_lang(meta.get("ai_summary_lang") or "en"),
         "gradcam_focus_summary": meta.get("gradcam_focus_summary"),
         "clinical_intake": meta.get("clinical_intake"),
         "lesion_spot_id": meta.get("lesion_spot_id"),
         "catalog_matched_code": meta.get("catalog_matched_code"),
         "icd10_codes": meta.get("icd10_codes"),
         "catalog_tier": meta.get("catalog_tier"),
+        "is_non_skin_record": is_non_skin_record,
     }
 
 
 def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[str, Any]:
     lang_code = normalize_lang(lang)
+    tpl = get_analysis_templates(lang_code)
     mode = _infer_mode_from_version(record.model_version)
     cat_code = record.predicted_category
     cat_info = lookup_category_info(cat_code, mode=mode)
@@ -347,13 +385,17 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
     for d in sorted_details:
         d_info = lookup_category_info(d.category, mode=mode)
         d_loc = get_localized_condition(d.category, lang_code) if lang_code != "en" else None
+        d_group = (d_loc.get("clinical_group") if d_loc else None)
+        if not d_group and lang_code != "en":
+            d_gkey = (d_loc.get("clinical_group_key") if d_loc else None) or normalize_group_key(d_info["clinical_group"])
+            d_group = get_localized_group_profile(d_gkey, lang_code).get("clinical_group_label")
         prob_val = float(d.probability)
         probs_list.append(prob_val)
         all_preds.append({
             "category": d.category,
             "category_name": (d_loc.get("simple_name") if d_loc else None) or d_info["name"],
             "short_name": (d_loc.get("simple_name") if d_loc else None) or d_info["short_name"],
-            "clinical_group": (d_loc.get("clinical_group") if d_loc else None) or d_info["clinical_group"],
+            "clinical_group": d_group or d_info["clinical_group"],
             "probability": round(prob_val, 6),
             "percentage": round(prob_val * 100.0, 2),
         })
@@ -363,31 +405,16 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
     quality_data = extracted["quality_data"]
     prediction_status = extracted["prediction_status"]
     warning_message = extracted["warning_message"]
+    ai_summary_lang = normalize_lang(extracted.get("ai_summary_lang") or "en")
+    is_non_skin_record = bool(extracted.get("is_non_skin_record"))
 
-    if uncertainty is not None and prediction_status == "INCONCLUSIVE":
-        uncertainty["level"] = "high"
-        uncertainty["is_uncertain"] = True
-        uncertainty["message"] = warning_message
+    # Batch-translate dynamic Gemini/live text cleanly if switching into another non-English language
+    ai_summary = extracted.get("ai_personalized_summary")
+    ai_obs = list(extracted["ai_visual_observations"]) if extracted.get("ai_visual_observations") else None
+    ai_steps = list(extracted["ai_tailored_next_steps"]) if extracted.get("ai_tailored_next_steps") else None
+    gradcam_focus = extracted.get("gradcam_focus_summary")
+    lang_mismatch = ai_summary_lang != lang_code
 
-    guidance = build_clinical_report_guidance(
-        cat_code=cat_code,
-        confidence=float(record.confidence_score),
-        all_preds=all_preds,
-        quality_data=quality_data,
-        unsuitable_flag=bool(record.unsuitable_flag),
-        mode=mode,
-    )
-    if extracted.get("gradcam_focus_summary"):
-        guidance["general_observations"].append(
-            f"Spatial Grad-CAM attention peak in this uploaded photo: {extracted['gradcam_focus_summary']}."
-        )
-    if extracted.get("ai_visual_observations"):
-        guidance["general_observations"] = list(extracted["ai_visual_observations"]) + guidance["general_observations"][:2]
-    if extracted.get("ai_tailored_next_steps"):
-        guidance["educational_recommendations"] = list(extracted["ai_tailored_next_steps"])
-
-    limitations = CLINICAL_MODEL_LIMITATIONS if mode == "clinical" else DERM_LIMITATIONS
-    conf_rounded = round(float(record.confidence_score), 6)
     diag_profile = (
         get_condition_diagnosis_profile(cat_code, cat_info)
         if prediction_status == "POSSIBLE LESION"
@@ -416,32 +443,141 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
     else:
         diag_profile.setdefault("tier", "")
 
-    ai_summary = extracted.get("ai_personalized_summary")
+    live_summary = diag_profile.get("live_update_summary")
+
+    if lang_code != "en" and (lang_mismatch or live_summary):
+        tr_slots: List[tuple[str, int]] = []
+        tr_batch: List[str] = []
+        if lang_mismatch and ai_summary:
+            tr_slots.append(("summary", len(tr_batch)))
+            tr_batch.append(str(ai_summary))
+        if lang_mismatch and ai_obs:
+            for i, item in enumerate(ai_obs):
+                tr_slots.append((f"obs:{i}", len(tr_batch)))
+                tr_batch.append(str(item))
+        if lang_mismatch and ai_steps:
+            for i, item in enumerate(ai_steps):
+                tr_slots.append((f"step:{i}", len(tr_batch)))
+                tr_batch.append(str(item))
+        if lang_mismatch and gradcam_focus:
+            tr_slots.append(("gradcam", len(tr_batch)))
+            tr_batch.append(str(gradcam_focus))
+        if live_summary:
+            tr_slots.append(("live", len(tr_batch)))
+            tr_batch.append(str(live_summary))
+
+        translated_batch = None
+        if tr_batch:
+            try:
+                from ml.vision_hybrid import translate_dynamic_texts_with_gemini
+
+                translated_batch = translate_dynamic_texts_with_gemini(tr_batch, lang_code)
+            except Exception:
+                translated_batch = None
+
+        if translated_batch and len(translated_batch) == len(tr_batch):
+            for tag, idx in tr_slots:
+                val = translated_batch[idx]
+                if tag == "summary":
+                    ai_summary = val
+                elif tag.startswith("obs:") and ai_obs is not None:
+                    ai_obs[int(tag.split(":")[1])] = val
+                elif tag.startswith("step:") and ai_steps is not None:
+                    ai_steps[int(tag.split(":")[1])] = val
+                elif tag == "gradcam":
+                    gradcam_focus = val
+                elif tag == "live":
+                    live_summary = val
+                    diag_profile["live_update_summary"] = val
+        elif lang_mismatch:
+            # Offline/unavailable fallback: never leak untranslated English AI prose!
+            ai_summary = None
+            ai_obs = None
+            ai_steps = None
+            if live_summary:
+                diag_profile["live_update_summary"] = None
+                live_summary = None
+    elif lang_code == "en" and lang_mismatch:
+        ai_summary = None
+        ai_obs = None
+        ai_steps = None
+
+    guidance = build_clinical_report_guidance(
+        cat_code=cat_code,
+        confidence=float(record.confidence_score),
+        all_preds=all_preds,
+        quality_data=quality_data,
+        unsuitable_flag=bool(record.unsuitable_flag),
+        mode=mode,
+        lang=lang_code,
+    )
+    if gradcam_focus:
+        guidance["general_observations"].append(
+            safe_format_template(str(tpl["obs_gradcam_focus"]), focus=gradcam_focus)
+        )
+    if ai_obs:
+        guidance["general_observations"] = list(ai_obs) + guidance["general_observations"][:2]
+    if ai_steps:
+        guidance["educational_recommendations"] = list(ai_steps)
+
+    limitations = CLINICAL_MODEL_LIMITATIONS if mode == "clinical" else DERM_LIMITATIONS
+    conf_rounded = round(float(record.confidence_score), 6)
+
     loc_payload = {
         "name": cat_info["name"],
         "clinical_group": cat_info["clinical_group"],
         "description": ai_summary or cat_info["description"],
         "triage_note": cat_info["triage_note"],
         "symptoms": [] if prediction_status != "POSSIBLE LESION" else list(cat_info.get("symptoms", [])),
-        "possible_causes": diag_profile["possible_causes"],
-        "diagnostic_methods_used_by_doctors": diag_profile["diagnostic_methods_used_by_doctors"],
+        "possible_causes": list(diag_profile.get("possible_causes") or []),
+        "diagnostic_methods_used_by_doctors": list(diag_profile.get("diagnostic_methods_used_by_doctors") or []),
+        "differential_diagnoses": list(diag_profile.get("differential_diagnoses") or []),
+        "common_body_sites": str(diag_profile.get("common_body_sites") or ""),
+        "contagious_status": str(diag_profile.get("contagious_status") or ""),
+        "self_care_and_prevention": list(diag_profile.get("self_care_and_prevention") or []),
         "recommended_next_steps": (
-            list(extracted["ai_tailored_next_steps"])
-            if extracted.get("ai_tailored_next_steps")
+            list(ai_steps)
+            if ai_steps
             else (
                 [cat_info.get("triage_note", "Consult a qualified dermatologist for professional evaluation.")]
                 if prediction_status != "POSSIBLE LESION"
                 else list(cat_info.get("recommended_next_steps", [cat_info.get("triage_note", "")]))
             )
         ),
-        "when_to_seek_urgent_care": diag_profile["when_to_seek_urgent_care"],
+        "when_to_seek_urgent_care": list(diag_profile.get("when_to_seek_urgent_care") or []),
     }
     if prediction_status == "POSSIBLE LESION":
         loc_payload = apply_condition_localization(cat_code, loc_payload, lang_code)
         if ai_summary:
             loc_payload["description"] = ai_summary
-        if extracted.get("ai_tailored_next_steps"):
-            loc_payload["recommended_next_steps"] = list(extracted["ai_tailored_next_steps"])
+        if ai_steps:
+            loc_payload["recommended_next_steps"] = list(ai_steps)
+        # Keep nested diagnosis_profile 100% synchronized with localized fields
+        diag_profile["possible_causes"] = list(loc_payload.get("possible_causes") or [])
+        diag_profile["diagnostic_methods_used_by_doctors"] = list(loc_payload.get("diagnostic_methods_used_by_doctors") or [])
+        diag_profile["differential_diagnoses"] = list(loc_payload.get("differential_diagnoses") or [])
+        diag_profile["common_body_sites"] = str(loc_payload.get("common_body_sites") or "")
+        diag_profile["contagious_status"] = str(loc_payload.get("contagious_status") or "")
+        diag_profile["self_care_and_prevention"] = list(loc_payload.get("self_care_and_prevention") or [])
+        diag_profile["when_to_seek_urgent_care"] = list(loc_payload.get("when_to_seek_urgent_care") or [])
+        diag_profile["clinical_assessment_summary"] = ai_summary or loc_payload.get("description") or diag_profile.get("clinical_assessment_summary", "")
+
+    # Localize warning_message cleanly across NORMAL, INCONCLUSIVE, non_skin, and mismatched POSSIBLE LESION
+    if lang_mismatch or (lang_code != "en" and not ai_summary):
+        if prediction_status == "NORMAL":
+            warning_message = ai_summary or str(tpl.get("warning_normal_skin") or warning_message)
+        elif prediction_status == "INCONCLUSIVE":
+            if is_non_skin_record:
+                warning_message = ai_summary or str(tpl.get("warning_non_skin") or warning_message)
+            else:
+                warning_message = ai_summary or str(tpl.get("warning_inconclusive") or warning_message)
+        elif lang_mismatch:
+            warning_message = ai_summary or loc_payload.get("description") or loc_payload.get("triage_note") or warning_message
+
+    if uncertainty is not None and prediction_status == "INCONCLUSIVE":
+        uncertainty["level"] = "high"
+        uncertainty["is_uncertain"] = True
+        uncertainty["message"] = warning_message
 
     sbar_summary, doctor_questions = build_sbar_and_doctor_questions(
         cat_code=cat_code,
@@ -452,6 +588,7 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         quality_status=str(record.image_quality_status or "good"),
         urgency=str(cat_info.get("urgency", "routine")),
         mode=mode,
+        lang=lang_code,
     )
     if sbar_summary.get("red_flag_alert"):
         guidance["precautions"].insert(0, sbar_summary["red_flag_alert"])
@@ -479,10 +616,10 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         "symptoms": loc_payload["symptoms"],
         "possible_causes": loc_payload["possible_causes"],
         "diagnostic_methods_used_by_doctors": loc_payload["diagnostic_methods_used_by_doctors"],
-        "differential_diagnoses": diag_profile.get("differential_diagnoses", []),
-        "common_body_sites": diag_profile.get("common_body_sites", ""),
-        "contagious_status": diag_profile.get("contagious_status", ""),
-        "self_care_and_prevention": diag_profile["self_care_and_prevention"],
+        "differential_diagnoses": loc_payload.get("differential_diagnoses", []),
+        "common_body_sites": loc_payload.get("common_body_sites", ""),
+        "contagious_status": loc_payload.get("contagious_status", ""),
+        "self_care_and_prevention": loc_payload["self_care_and_prevention"],
         "when_to_seek_urgent_care": loc_payload["when_to_seek_urgent_care"],
         "recommended_next_steps": loc_payload["recommended_next_steps"],
         "ui_labels": get_localized_ui(lang_code),
@@ -656,6 +793,46 @@ def _reconcile_vision_code_with_summary(
     )
     if v_code in {"acne", "seborrheic_dermatitis", ""} and mentions_dry and (negates_acne or not has_active_acne_signs):
         return "xerosis_dry_skin"
+
+    # Reconcile unmistakable fungal ringworm (tinea_ringworm) vs. eczema contradictions
+    mentions_ringworm = any(
+        k in text
+        for k in (
+            "ringworm",
+            "tinea",
+            "annular ring",
+            "central clearing",
+            "ring-shaped",
+            "fungal ring",
+            "raised scaly border",
+        )
+    )
+    negates_ringworm = any(
+        k in text
+        for k in (
+            "not ringworm",
+            "no ringworm",
+            "not fungal",
+            "no fungal",
+            "rather than ringworm",
+            "instead of ringworm",
+        )
+    )
+    negates_eczema = any(
+        k in text
+        for k in (
+            "not eczema",
+            "no eczema",
+            "rather than eczema",
+            "instead of eczema",
+        )
+    )
+    has_eczema_signs = _has_unnegated_term(text, ("eczema", "atopic dermatitis", "flexural", "weeping"))
+    if v_code in {"eczema", "contact_dermatitis", "dermatitis", ""} and mentions_ringworm and not negates_ringworm and (negates_eczema or not has_eczema_signs):
+        return "tinea_ringworm"
+    if v_code in {"tinea_ringworm", "tinea"} and negates_ringworm and has_eczema_signs:
+        return "eczema"
+
     return v_code
 
 
@@ -933,6 +1110,7 @@ async def process_image_analysis(
         "ai_visual_observations": ai_visual_obs,
         "ai_personalized_summary": ai_personal_summary,
         "ai_tailored_next_steps": ai_tailored_steps,
+        "ai_summary_lang": normalize_lang(lang),
         "gradcam_focus_summary": result.get("gradcam_focus_summary"),
         "clinical_intake": sanitized_intake,
         "lesion_spot_id": linked_spot_id,

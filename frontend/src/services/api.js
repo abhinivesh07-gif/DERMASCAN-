@@ -154,9 +154,10 @@ export async function fetchDiseaseDetail(code, lang = 'en', autoRefresh = true) 
   return handleResponse(res);
 }
 
-export async function refreshDiseaseLive(code) {
+export async function refreshDiseaseLive(code, lang = 'en') {
+  const effectiveLang = lang || 'en';
   const res = await fetchWithTimeout(
-    `${API_BASE}/api/diseases/${encodeURIComponent(code)}/refresh`,
+    `${API_BASE}/api/diseases/${encodeURIComponent(code)}/refresh?lang=${encodeURIComponent(effectiveLang)}`,
     {
       method: 'POST',
       headers: getHeaders(),

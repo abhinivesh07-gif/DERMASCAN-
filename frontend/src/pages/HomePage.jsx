@@ -88,7 +88,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 dark:bg-[#171d1a] dark:border-[#2a3430] px-3 py-1 text-[11px] font-semibold text-slate-700 tracking-wide">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                100 Skin Conditions • Private Screening
+                {t('home.heroBadgeScreening')}
               </span>
               <div className="max-w-full min-w-0">
                 <OfflineIndicator
@@ -129,7 +129,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
                 className="btn-secondary max-w-full px-5 py-3 text-sm sm:text-base font-semibold text-center"
               >
                 <BookOpen className="h-4 w-4 shrink-0 text-medical-700" />
-                <span className="break-words">Skin Disease Library</span>
+                <span className="break-words">{t('home.skinDiseaseLibrary')}</span>
               </Link>
               <a
                 href="#how-it-works"
@@ -175,7 +175,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4">
           <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <Globe className="h-3.5 w-3.5 text-medical-700 shrink-0" />
-            Available in 14 languages
+            {t('home.availableIn14')}
           </span>
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
             {LANGUAGE_SCRIPTS.map((langName) => (
@@ -292,15 +292,14 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
             </div>
             <div className="space-y-1.5">
               <h3 className="text-base sm:text-lg font-bold text-navy-900">
-                Skin Disease Encyclopedia
+                {t('home.bentoEncyclopediaTitle')}
               </h3>
               <p className="text-xs leading-relaxed text-slate-600">
-                Searchable library with ICD-10-CM codes, symptoms, doctor tests, differentials,
-                and live NIH / MedlinePlus clinical updates.
+                {t('home.bentoEncyclopediaDesc')}
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-medical-700">
-              Browse Encyclopedia
+              {t('home.bentoEncyclopediaCta')}
               <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
             </span>
           </Link>
@@ -705,7 +704,7 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
               className="btn-secondary px-4 py-3 text-sm font-semibold"
             >
               <BookOpen className="h-4 w-4 text-medical-700" />
-              Skin Disease Library
+              {t('home.skinDiseaseLibrary')}
             </Link>
             <Link
               to="/about"

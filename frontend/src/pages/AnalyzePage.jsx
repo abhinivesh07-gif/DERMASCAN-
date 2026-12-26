@@ -655,12 +655,12 @@ export default function AnalyzePage({ health }) {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-navy-900">
                 <BookOpen className="h-4.5 w-4.5 text-medical-600 shrink-0" />
-                <h2 className="text-sm font-bold">Skin Disease Library</h2>
+                <h2 className="text-sm font-bold">{t('analyze.libraryCtaTitle')}</h2>
               </div>
               <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-medical-600 transition-colors shrink-0 rtl:rotate-180" />
             </div>
             <p className="text-xs leading-relaxed text-slate-600">
-              Search skin conditions with ICD-10-CM codes, symptoms, doctor diagnostic tests, and live NIH/PubMed clinical updates.
+              {t('analyze.libraryCtaDesc')}
             </p>
           </Link>
         </div>

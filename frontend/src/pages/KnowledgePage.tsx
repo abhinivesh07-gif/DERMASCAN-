@@ -36,20 +36,20 @@ import MedicalDisclaimer from '../components/MedicalDisclaimer';
 const PAGE_LIMIT = 30;
 
 const GROUP_PILLS = [
-  { id: 'all', label: 'All' },
-  { id: 'inflammatory', label: 'Inflammatory' },
-  { id: 'infection', label: 'Infections' },
-  { id: 'high_risk', label: 'High Risk / Cancer' },
-  { id: 'pigment_hair', label: 'Pigment & Hair' },
-  { id: 'autoimmune', label: 'Autoimmune' },
+  { id: 'all', key: 'knowledge.groups.all' },
+  { id: 'inflammatory', key: 'knowledge.groups.inflammatory' },
+  { id: 'infection', key: 'knowledge.groups.infection' },
+  { id: 'high_risk', key: 'knowledge.groups.high_risk' },
+  { id: 'pigment_hair', key: 'knowledge.groups.pigment_hair' },
+  { id: 'autoimmune', key: 'knowledge.groups.autoimmune' },
 ] as const;
 
 const TIER_PILLS = [
-  { id: 'all', label: 'All Diseases' },
-  { id: 'clinical', label: 'Core AI Models' },
-  { id: 'dermoscopic', label: 'Dermoscopic' },
-  { id: 'reference', label: 'Reference' },
-  { id: 'catalog', label: 'Full Catalog' },
+  { id: 'all', key: 'knowledge.tiers.all' },
+  { id: 'clinical', key: 'knowledge.tiers.clinical' },
+  { id: 'dermoscopic', key: 'knowledge.tiers.dermoscopic' },
+  { id: 'reference', key: 'knowledge.tiers.reference' },
+  { id: 'catalog', key: 'knowledge.tiers.catalog' },
 ] as const;
 
 type GroupFilter = (typeof GROUP_PILLS)[number]['id'];
@@ -75,47 +75,54 @@ function formatDateTime(raw?: string | null): string {
   });
 }
 
-function formatGroupLabel(group?: string): string {
-  if (!group) return 'General';
+function formatGroupLabel(group: string | undefined, isEnglish: boolean, generalLabel: string): string {
+  if (!group) return generalLabel;
+  if (!isEnglish && /[^\x00-\x7F]/.test(String(group))) {
+    return String(group);
+  }
   return String(group)
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function getTierMeta(tierOrMode?: string): {
+function getTierMeta(tierOrMode: string | undefined, t: (key: string) => string): {
   label: string;
   className: string;
 } {
   const key = String(tierOrMode || 'catalog').toLowerCase();
   if (key === 'clinical') {
     return {
-      label: 'Core AI Model',
+      label: t('knowledge.tierBadges.clinical'),
       className:
         'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-[#2a5443] dark:bg-[#13261f] dark:text-[#7ee2b8]',
     };
   }
   if (key === 'dermoscopic') {
     return {
-      label: 'Dermoscopic AI',
+      label: t('knowledge.tierBadges.dermoscopic'),
       className:
         'border-sky-200 bg-sky-50 text-sky-800 dark:border-[#28475a] dark:bg-[#122029] dark:text-[#8fd3f4]',
     };
   }
   if (key === 'reference') {
     return {
-      label: 'Reference Guide',
+      label: t('knowledge.tierBadges.reference'),
       className:
         'border-slate-300 bg-slate-100 text-slate-800 dark:border-[#303d38] dark:bg-[#1b2320] dark:text-[#cdd8d3]',
     };
   }
   return {
-    label: 'Encyclopedia',
+    label: t('knowledge.tierBadges.catalog'),
     className:
       'border-slate-200 bg-slate-50 text-slate-700 dark:border-[#2a3631] dark:bg-[#171d1a] dark:text-[#b7c5bf]',
   };
 }
 
-function getUrgencyMeta(urgency?: string, riskLevel?: string): {
+function getUrgencyMeta(
+  urgency: string | undefined,
+  riskLevel: string | undefined,
+  t: (key: string) => string
+): {
   label: string;
   variant: 'danger' | 'warning' | 'medical' | 'outline';
   isHigh: boolean;
@@ -123,26 +130,26 @@ function getUrgencyMeta(urgency?: string, riskLevel?: string): {
   const u = String(urgency || '').toLowerCase();
   if (u === 'emergency' || u === 'high' || riskLevel === 'high') {
     return {
-      label: u === 'emergency' ? 'EMERGENCY' : 'HIGH PRIORITY',
+      label: u === 'emergency' ? t('knowledge.urgency.emergency') : t('knowledge.urgency.high'),
       variant: 'danger',
       isHigh: true,
     };
   }
   if (u === 'moderate' || u === 'soon') {
     return {
-      label: 'MODERATE',
+      label: t('knowledge.urgency.moderate'),
       variant: 'warning',
       isHigh: false,
     };
   }
   return {
-    label: u ? u.toUpperCase() : 'ROUTINE',
+    label: t('knowledge.urgency.routine'),
     variant: 'outline',
     isHigh: false,
   };
 }
 
-function formatSourceChipLabel(url: string): string {
+function formatSourceChipLabel(url: string, genericLabel = 'Source'): string {
   try {
     const host = new URL(url).hostname.replace(/^www\./, '');
     if (host.includes('medlineplus')) return 'MedlinePlus (NIH)';
@@ -152,7 +159,7 @@ function formatSourceChipLabel(url: string): string {
     if (host.includes('wikipedia.org')) return 'Wikipedia';
     return host;
   } catch {
-    return 'Source';
+    return genericLabel;
   }
 }
 
@@ -234,7 +241,7 @@ export default function KnowledgePage() {
         }
       })
       .catch((err) => {
-        if (active) setBaseError(err.message || 'Unable to load skin knowledge centre.');
+        if (active) setBaseError(err.message || t('knowledge.loadError'));
       })
       .finally(() => {
         if (active) setBaseLoading(false);
@@ -358,7 +365,7 @@ export default function KnowledgePage() {
           setCatalogOfflineFallback(true);
           setCatalogError('');
         } else {
-          setCatalogError(err?.message || 'Unable to load the skin disease encyclopedia.');
+          setCatalogError(err?.message || t('knowledge.catalogLoadError'));
           setCatalogOfflineFallback(false);
         }
       })
@@ -412,7 +419,7 @@ export default function KnowledgePage() {
         setCatalogTotal(Number(res.total));
       }
     } catch (err: any) {
-      setCatalogError(err?.message || 'Unable to load more diseases.');
+      setCatalogError(err?.message || t('knowledge.loadMoreError'));
     } finally {
       setLoadingMore(false);
     }
@@ -451,9 +458,7 @@ export default function KnowledgePage() {
       })
       .catch((err) => {
         if (reqId !== detailReqRef.current) return;
-        setDetailError(
-          err?.message || 'Showing cached local reference (live monograph fetch unavailable).'
-        );
+        setDetailError(err?.message || t('knowledge.detailFallbackError'));
       })
       .finally(() => {
         if (reqId === detailReqRef.current) {
@@ -471,7 +476,7 @@ export default function KnowledgePage() {
     setRefreshError('');
     setRefreshSuccess('');
     try {
-      const updated = await refreshDiseaseLive(code);
+      const updated = await refreshDiseaseLive(code, i18n.language || 'en');
       if (reqId !== detailReqRef.current) return;
       setSelectedCondition((prev: any) =>
         prev && prev.code === code ? { ...prev, ...updated } : prev
@@ -489,12 +494,12 @@ export default function KnowledgePage() {
       const count = Number(updated?.live_sources_count ?? updated?.live_sources?.length ?? 0);
       setRefreshSuccess(
         count > 0
-          ? `Updated with ${count} live clinical source${count === 1 ? '' : 's'}.`
-          : 'Checked live sources — monograph is up to date.'
+          ? t('knowledge.refreshSuccessCount', { count })
+          : t('knowledge.refreshSuccessUpToDate')
       );
     } catch (err: any) {
       if (reqId !== detailReqRef.current) return;
-      setRefreshError(err?.message || 'Could not refresh live clinical sources right now.');
+      setRefreshError(err?.message || t('knowledge.refreshError'));
     } finally {
       if (reqId === detailReqRef.current) {
         setRefreshingLive(false);
@@ -543,16 +548,17 @@ export default function KnowledgePage() {
   if (baseError && !data && catalogItems.length === 0 && !catalogLoading) {
     return (
       <div className="med-card border-red-200 bg-red-50 p-6 text-sm text-red-700">
-        {baseError || 'Knowledge Centre unavailable.'}
+        {baseError || t('knowledge.unavailable')}
       </div>
     );
   }
 
+  const isEnglish = !i18n.language || String(i18n.language).toLowerCase().startsWith('en');
   const selectedUrgency = selectedCondition
-    ? getUrgencyMeta(selectedCondition.urgency, selectedCondition.risk_level)
+    ? getUrgencyMeta(selectedCondition.urgency, selectedCondition.risk_level, t)
     : null;
   const selectedTier = selectedCondition
-    ? getTierMeta(selectedCondition.tier || selectedCondition.mode)
+    ? getTierMeta(selectedCondition.tier || selectedCondition.mode, t)
     : null;
   const selectedIcd10: string[] = Array.isArray(selectedCondition?.icd10_codes)
     ? selectedCondition.icd10_codes
@@ -576,12 +582,14 @@ export default function KnowledgePage() {
             <h1 className="text-2xl font-extrabold text-navy-900">{t('knowledge.title')}</h1>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-800 dark:border-[#2a5443] dark:bg-[#13261f] dark:text-[#7ee2b8]">
               <Database className="h-3 w-3 shrink-0" />
-              {headerTotal > 0 ? `${headerTotal}+ Skin Diseases` : 'Skin Disease Encyclopedia'} · NIH ICD-10-CM &amp; MedlinePlus · Auto-Updated
+              {headerTotal > 0
+                ? t('knowledge.headerBadgeCount', { count: headerTotal })
+                : t('knowledge.headerBadgeDefault')}
             </span>
             {catalogOfflineFallback && (
               <Badge variant="warning">
                 <Cloud className="h-3 w-3" />
-                Offline Local Cache
+                {t('knowledge.offlineCacheBadge')}
               </Badge>
             )}
           </div>
@@ -591,7 +599,7 @@ export default function KnowledgePage() {
                   derm: data.dermoscopic_count,
                   clin: data.clinical_count,
                 })
-              : 'Searchable dermatology encyclopedia combining DermaScan AI models with NIH ICD-10-CM, MedlinePlus, and live clinical references.'}
+              : t('knowledge.subtitleDefault')}
           </p>
         </div>
         <Link to="/analyze" className="btn-primary text-xs shrink-0">
@@ -605,7 +613,7 @@ export default function KnowledgePage() {
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>
-              {data?.ui?.offline_assess_title || 'AI Skin Condition & Symptom Quick Assessment'}
+              {data?.ui?.offline_assess_title || t('knowledge.assessTitleFallback')}
             </CardTitle>
             <Badge variant="success">
               <Cloud className="h-3 w-3" />
@@ -613,8 +621,7 @@ export default function KnowledgePage() {
             </Badge>
           </div>
           <CardDescription>
-            {data?.ui?.offline_assess_desc ||
-              'Type any skin disease name or symptom in your own language to understand its meaning, symptoms, causes, and safe next steps.'}
+            {data?.ui?.offline_assess_desc || t('knowledge.assessDescFallback')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -623,8 +630,7 @@ export default function KnowledgePage() {
               value={assessQuery}
               onChange={(e) => setAssessQuery(e.target.value)}
               placeholder={
-                data?.ui?.offline_assess_placeholder ||
-                'Type a skin condition or symptom (e.g. Psoriasis, Shingles, Ringworm, Itchy rash)...'
+                data?.ui?.offline_assess_placeholder || t('knowledge.assessPlaceholderFallback')
               }
               className="flex-1 min-w-[220px] text-xs sm:text-sm"
               disabled={assessLoading}
@@ -634,7 +640,7 @@ export default function KnowledgePage() {
               disabled={assessLoading || assessQuery.trim().length < 2}
               className="btn-primary text-xs px-4 py-2.5 shrink-0"
             >
-              {assessLoading ? '...' : data?.ui?.offline_assess_btn || 'Explain Simply'}
+              {assessLoading ? '...' : data?.ui?.offline_assess_btn || t('knowledge.assessBtnFallback')}
             </button>
           </form>
 
@@ -655,13 +661,13 @@ export default function KnowledgePage() {
                           <p className="text-[11px] font-semibold text-medical-700">{m.clinical_group}</p>
                         </div>
                         <Badge variant={m.urgency === 'emergency' || m.urgency === 'high' ? 'danger' : 'medical'}>
-                          {String(m.urgency || 'routine').toUpperCase()}
+                          {getUrgencyMeta(m.urgency, m.risk_level, t).label}
                         </Badge>
                       </div>
                       <p className="text-slate-700 leading-relaxed">{m.description}</p>
                       <div>
                         <p className="font-bold text-navy-900">
-                          {data?.ui?.common_symptoms || 'Common Symptoms'}:
+                          {data?.ui?.common_symptoms || t('knowledge.commonSymptoms')}:
                         </p>
                         <ul className="mt-0.5 space-y-0.5 text-slate-600">
                           {(m.symptoms || []).slice(0, 3).map((s: string, i: number) => (
@@ -671,7 +677,7 @@ export default function KnowledgePage() {
                       </div>
                       <div>
                         <p className="font-bold text-navy-900">
-                          {data?.ui?.possible_causes || 'Possible Causes'}:
+                          {data?.ui?.possible_causes || t('knowledge.possibleCauses')}:
                         </p>
                         <ul className="mt-0.5 space-y-0.5 text-slate-600">
                           {(m.possible_causes || []).slice(0, 2).map((c: string, i: number) => (
@@ -681,7 +687,7 @@ export default function KnowledgePage() {
                       </div>
                       <div>
                         <p className="font-bold text-navy-900">
-                          {data?.ui?.how_doctors_confirm || 'How Doctors Confirm Diagnosis'}:
+                          {data?.ui?.how_doctors_confirm || t('knowledge.howDoctorsDiagnose')}:
                         </p>
                         <ul className="mt-0.5 space-y-0.5 text-slate-600">
                           {(m.diagnostic_methods_used_by_doctors || []).slice(0, 2).map((d: string, i: number) => (
@@ -690,7 +696,7 @@ export default function KnowledgePage() {
                         </ul>
                       </div>
                       <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-2.5 text-[11px] text-amber-950">
-                        <strong>{data?.ui?.recommended_next_steps || 'Next Steps'}:</strong>{' '}
+                        <strong>{data?.ui?.recommended_next_steps || t('knowledge.nextStepsLabel')}:</strong>{' '}
                         {(m.recommended_next_steps || [])[0] || m.triage_note}
                       </div>
                       <button
@@ -699,7 +705,7 @@ export default function KnowledgePage() {
                         className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-medical-300 bg-white px-3 py-2 text-[11.5px] font-bold text-medical-700 hover:bg-medical-50 dark:border-[#2e5d4a] dark:bg-[#171f1c] dark:text-[#7ee2b8] dark:hover:bg-[#1d2b25] transition-colors"
                       >
                         <BookOpen className="h-3.5 w-3.5" />
-                        Full Monograph &amp; Live Updates
+                        {t('knowledge.fullMonographBtn')}
                       </button>
                     </div>
                   ))}
@@ -724,14 +730,14 @@ export default function KnowledgePage() {
               <Input
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search by disease name, synonym, symptom, or ICD-10-CM code (e.g. L40, pemphigus, rash)..."
+                placeholder={t('knowledge.catalogSearchPlaceholder')}
                 className="ps-9 pe-9 text-xs sm:text-sm"
               />
               {searchInput && (
                 <button
                   type="button"
                   onClick={() => setSearchInput('')}
-                  aria-label="Clear search"
+                  aria-label={t('knowledge.clearSearchAria')}
                   className="absolute end-2.5 top-2.5 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-navy-900"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -754,7 +760,7 @@ export default function KnowledgePage() {
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#2a3430] dark:bg-[#171d1a] dark:text-[#c7d2cd] dark:hover:bg-[#1f2824]'
                     }`}
                   >
-                    {pill.label}
+                    {t(pill.key)}
                   </button>
                 );
               })}
@@ -778,14 +784,14 @@ export default function KnowledgePage() {
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-[#26302c] dark:bg-[#121715] dark:text-[#b2bfb9] dark:hover:bg-[#1b221f]'
                   }`}
                 >
-                  {gf.label}
+                  {t(gf.key)}
                 </button>
               );
             })}
 
             <span className="ms-auto inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-slate-600 dark:text-[#b7c4be] tabular-nums">
               {catalogLoading && <Loader2 className="h-3 w-3 animate-spin text-medical-600" />}
-              Showing {catalogItems.length} of {catalogTotal} diseases
+              {t('knowledge.showingCount', { shown: catalogItems.length, total: catalogTotal })}
             </span>
           </div>
         </CardContent>
@@ -824,10 +830,8 @@ export default function KnowledgePage() {
         <Card>
           <CardContent className="p-8 text-center space-y-2">
             <Search className="h-6 w-6 mx-auto text-slate-400" />
-            <p className="text-sm font-bold text-navy-900">No matching skin conditions found</p>
-            <p className="text-xs text-slate-500">
-              Try a broader term, synonym, symptom, or reset the active group and scope filters.
-            </p>
+            <p className="text-sm font-bold text-navy-900">{t('knowledge.noMatchesTitle')}</p>
+            <p className="text-xs text-slate-500">{t('knowledge.noMatchesDesc')}</p>
             {(searchInput || groupFilter !== 'all' || tierFilter !== 'all') && (
               <button
                 type="button"
@@ -838,7 +842,7 @@ export default function KnowledgePage() {
                 }}
                 className="btn-secondary text-xs mt-2"
               >
-                Reset Filters
+                {t('knowledge.resetFiltersBtn')}
               </button>
             )}
           </CardContent>
@@ -856,8 +860,8 @@ export default function KnowledgePage() {
                 i18n.language !== 'en'
                   ? item.simple_name || item.name || loc.name
                   : item.name || loc.name;
-              const tierMeta = getTierMeta(item.tier || item.mode);
-              const urgencyMeta = getUrgencyMeta(item.urgency, item.risk_level);
+              const tierMeta = getTierMeta(item.tier || item.mode, t);
+              const urgencyMeta = getUrgencyMeta(item.urgency, item.risk_level, t);
               const firstIcd =
                 Array.isArray(item.icd10_codes) && item.icd10_codes.length > 0
                   ? item.icd10_codes[0]
@@ -902,14 +906,14 @@ export default function KnowledgePage() {
                       </h3>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:bg-[#1c2421] dark:text-[#b8c6c0]">
-                          {formatGroupLabel(item.clinical_group)}
+                          {formatGroupLabel(item.clinical_group, isEnglish, t('knowledge.generalGroup'))}
                         </span>
                         {firstIcd && (
                           <span
                             dir="ltr"
                             className="bidi-isolate rounded-md border border-emerald-200/80 bg-emerald-50/80 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800 dark:border-[#2a5443] dark:bg-[#13261f] dark:text-[#7ee2b8]"
                           >
-                            ICD-10-CM: {firstIcd}
+                            {t('knowledge.icd10Label')}: {firstIcd}
                           </span>
                         )}
                       </div>
@@ -917,18 +921,18 @@ export default function KnowledgePage() {
 
                     {/* Concise Description */}
                     <p className="text-xs leading-relaxed text-slate-600 dark:text-[#aebcb6] line-clamp-3">
-                      {descText || 'Clinical dermatology condition profile. Click to open full monograph and live updates.'}
+                      {descText || t('knowledge.cardDescFallback')}
                     </p>
                   </div>
 
                   {/* Card Footer */}
                   <div className="w-full pt-2.5 border-t border-slate-100 dark:border-[#222c28] flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-500 dark:text-[#8fa099] truncate">
-                      {item.source_dataset || 'DermaScan Catalog'}
+                      {item.source_dataset || t('knowledge.catalogSourceDefault')}
                     </span>
                     <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-medical-700 dark:text-[#7ee2b8] shrink-0">
                       <BookOpen className="h-3.5 w-3.5" />
-                      View Monograph
+                      {t('knowledge.viewMonograph')}
                     </span>
                   </div>
                 </button>
@@ -939,7 +943,7 @@ export default function KnowledgePage() {
           {/* Pagination Footer */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white dark:border-[#26302c] dark:bg-[#121715] px-5 py-4">
             <p className="text-xs font-semibold text-slate-600 dark:text-[#b2bfb9] tabular-nums">
-              Showing {catalogItems.length} of {catalogTotal} diseases
+              {t('knowledge.showingCount', { shown: catalogItems.length, total: catalogTotal })}
             </p>
             {hasMore ? (
               <button
@@ -951,18 +955,23 @@ export default function KnowledgePage() {
                 {loadingMore ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Loading next {Math.min(PAGE_LIMIT, catalogTotal - catalogItems.length)}...
+                    {t('knowledge.loadingNext', {
+                      next: Math.min(PAGE_LIMIT, catalogTotal - catalogItems.length),
+                    })}
                   </>
                 ) : (
                   <>
                     <ChevronDown className="h-4 w-4" />
-                    Load More ({Math.min(PAGE_LIMIT, catalogTotal - catalogItems.length)} of {catalogTotal - catalogItems.length} remaining)
+                    {t('knowledge.loadMoreBtn', {
+                      next: Math.min(PAGE_LIMIT, catalogTotal - catalogItems.length),
+                      remaining: catalogTotal - catalogItems.length,
+                    })}
                   </>
                 )}
               </button>
             ) : (
               <span className="text-xs font-semibold text-emerald-700 dark:text-[#7ee2b8]">
-                All matching diseases loaded
+                {t('knowledge.allLoaded')}
               </span>
             )}
           </div>
@@ -1072,7 +1081,7 @@ export default function KnowledgePage() {
                       </span>
                     )}
                     <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 dark:bg-[#1c2421] dark:text-[#c7d2cd]">
-                      {formatGroupLabel(selectedCondition.clinical_group)}
+                      {formatGroupLabel(selectedCondition.clinical_group, isEnglish, t('knowledge.generalGroup'))}
                     </span>
                     {selectedUrgency && (
                       <Badge variant={selectedUrgency.variant}>{selectedUrgency.label}</Badge>
@@ -1092,7 +1101,7 @@ export default function KnowledgePage() {
                   {selectedIcd10.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <span className="text-[10.5px] font-bold text-slate-500 dark:text-[#98a8a1]">
-                        ICD-10-CM:
+                        {t('knowledge.icd10Label')}:
                       </span>
                       {selectedIcd10.map((code) => (
                         <span
@@ -1109,7 +1118,7 @@ export default function KnowledgePage() {
                 <button
                   type="button"
                   onClick={() => setSelectedCondition(null)}
-                  aria-label="Close condition monograph"
+                  aria-label={t('knowledge.closeMonographAria')}
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-navy-900 dark:hover:bg-[#1d2522] dark:hover:text-white shrink-0"
                 >
                   <X className="h-5 w-5" />
@@ -1121,7 +1130,7 @@ export default function KnowledgePage() {
                 {detailLoading && (
                   <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-[11.5px] font-medium text-slate-600 dark:border-[#2a3430] dark:bg-[#171d1a] dark:text-[#b4c2bc]">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-medical-600 shrink-0" />
-                    <span>Loading full monograph &amp; checking live NIH/PubMed updates...</span>
+                    <span>{t('knowledge.detailLoading')}</span>
                   </div>
                 )}
 
@@ -1132,9 +1141,14 @@ export default function KnowledgePage() {
                 )}
 
                 {/* Overview / Description */}
-                <p className="text-sm leading-relaxed text-slate-700 dark:text-[#d5dfdb]">
-                  {selectedCondition.clinical_assessment_summary || selectedCondition.description}
-                </p>
+                <div className="space-y-1">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500 dark:text-[#98a8a1]">
+                    {t('knowledge.overviewHeading')}
+                  </p>
+                  <p className="text-sm leading-relaxed text-slate-700 dark:text-[#d5dfdb]">
+                    {selectedCondition.clinical_assessment_summary || selectedCondition.description}
+                  </p>
+                </div>
 
                 {/* Live Clinical Updates Box */}
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 dark:border-[#274b3d] dark:bg-[#11201a] p-4 space-y-3">
@@ -1142,13 +1156,13 @@ export default function KnowledgePage() {
                     <div className="space-y-0.5">
                       <p className="font-extrabold text-emerald-950 dark:text-[#b8f3da] flex items-center gap-1.5 text-xs">
                         <Globe className="h-4 w-4 text-emerald-700 dark:text-[#5ec49e] shrink-0" />
-                        Live Clinical Updates (NIH / PubMed / Wikipedia)
+                        {t('knowledge.liveUpdatesTitle')} (NIH / PubMed / Wikipedia)
                       </p>
                       <p className="text-[11px] text-slate-600 dark:text-[#98b4a8] flex items-center gap-1">
                         <Clock className="h-3 w-3 shrink-0" />
                         {selectedLastRefreshed
-                          ? `Last refreshed: ${selectedLastRefreshed}`
-                          : 'Click Refresh Live to fetch the latest open clinical references.'}
+                          ? t('knowledge.lastRefreshed', { date: selectedLastRefreshed })
+                          : t('knowledge.clickRefreshHint')}
                       </p>
                     </div>
                     <button
@@ -1158,7 +1172,7 @@ export default function KnowledgePage() {
                       className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-[11.5px] font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-60 disabled:cursor-not-allowed dark:border-[#2e6b54] dark:bg-[#172b23] dark:text-[#7ee2b8] dark:hover:bg-[#1e382e] transition-colors shrink-0"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${refreshingLive ? 'animate-spin' : ''}`} />
-                      {refreshingLive ? 'Refreshing...' : 'Refresh Live'}
+                      {refreshingLive ? t('knowledge.refreshingBtn') : t('knowledge.refreshLiveBtn')}
                     </button>
                   </div>
 
@@ -1180,14 +1194,14 @@ export default function KnowledgePage() {
                     </p>
                   ) : !detailLoading ? (
                     <p className="text-[11.5px] text-slate-600 dark:text-[#9cb3a9]">
-                      No live clinical digest cached yet for this entry. Use &ldquo;Refresh Live&rdquo; to query NIH MedlinePlus, PubMed, and Wikipedia.
+                      {t('knowledge.noLiveUpdates')}
                     </p>
                   ) : null}
 
                   {selectedLiveSources.length > 0 && (
                     <div className="space-y-1.5">
                       <p className="text-[11px] font-bold text-slate-700 dark:text-[#b7d6c8]">
-                        Live Sources ({selectedLiveSources.length})
+                        {t('knowledge.liveSourcesCount', { count: selectedLiveSources.length })}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {selectedLiveSources.map((src: any, idx: number) => {
@@ -1195,7 +1209,7 @@ export default function KnowledgePage() {
                           const label =
                             typeof src === 'object' && src.title
                               ? `${src.source ? `${src.source}: ` : ''}${src.title}`
-                              : formatSourceChipLabel(url);
+                              : formatSourceChipLabel(url, t('knowledge.sourceGeneric'));
                           return (
                             <a
                               key={`${url}-${idx}`}
@@ -1220,13 +1234,13 @@ export default function KnowledgePage() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     {selectedCondition.common_body_sites && (
                       <div className="rounded-xl border border-slate-200 bg-slate-50/80 dark:border-[#26302c] dark:bg-[#161c19] p-3.5 space-y-1">
-                        <p className="font-extrabold text-navy-900">Typical Body Sites</p>
+                        <p className="font-extrabold text-navy-900">{t('knowledge.commonBodySites')}</p>
                         <p>{selectedCondition.common_body_sites}</p>
                       </div>
                     )}
                     {selectedCondition.contagious_status && (
                       <div className="rounded-xl border border-slate-200 bg-slate-50/80 dark:border-[#26302c] dark:bg-[#161c19] p-3.5 space-y-1">
-                        <p className="font-extrabold text-navy-900">Contagious Status</p>
+                        <p className="font-extrabold text-navy-900">{t('knowledge.contagiousStatus')}</p>
                         <p>{selectedCondition.contagious_status}</p>
                       </div>
                     )}
@@ -1238,7 +1252,7 @@ export default function KnowledgePage() {
                   <div className="rounded-xl border border-slate-200 bg-slate-50/80 dark:border-[#26302c] dark:bg-[#161c19] p-4 space-y-1.5">
                     <p className="font-extrabold text-navy-900 flex items-center gap-1.5">
                       <Stethoscope className="h-4 w-4 text-medical-600" />
-                      {data?.ui?.common_symptoms || 'Common Symptoms'}
+                      {data?.ui?.common_symptoms || t('knowledge.commonSymptoms')}
                     </p>
                     <ul className="space-y-1">
                       {selectedCondition.symptoms.map((s: string, i: number) => (
@@ -1256,7 +1270,7 @@ export default function KnowledgePage() {
                   {Array.isArray(selectedCondition.possible_causes) && selectedCondition.possible_causes.length > 0 && (
                     <div className="rounded-xl border border-slate-200 bg-white dark:border-[#26302c] dark:bg-[#141917] p-4 space-y-1.5">
                       <p className="font-extrabold text-navy-900">
-                        {data?.ui?.possible_causes || 'Possible Causes & Risk Factors'}
+                        {data?.ui?.possible_causes || t('knowledge.possibleCauses')}
                       </p>
                       <ul className="space-y-1">
                         {selectedCondition.possible_causes.map((c: string, i: number) => (
@@ -1273,7 +1287,7 @@ export default function KnowledgePage() {
                     selectedCondition.diagnostic_methods_used_by_doctors.length > 0 && (
                       <div className="rounded-xl border border-slate-200 bg-white dark:border-[#26302c] dark:bg-[#141917] p-4 space-y-1.5">
                         <p className="font-extrabold text-navy-900">
-                          {data?.ui?.how_doctors_confirm || 'How Doctors Diagnose It'}
+                          {data?.ui?.how_doctors_confirm || t('knowledge.howDoctorsDiagnose')}
                         </p>
                         <ul className="space-y-1">
                           {selectedCondition.diagnostic_methods_used_by_doctors.map((d: string, i: number) => (
@@ -1292,7 +1306,7 @@ export default function KnowledgePage() {
                   selectedCondition.differential_diagnoses.length > 0 && (
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 dark:border-[#26302c] dark:bg-[#161c19] p-4 space-y-2">
                       <p className="font-extrabold text-navy-900">
-                        Similar Conditions (Differentials)
+                        {t('knowledge.similarConditions')}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {selectedCondition.differential_diagnoses.map((d: string, i: number) => (
@@ -1313,7 +1327,7 @@ export default function KnowledgePage() {
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 dark:border-[#274b3d] dark:bg-[#12211b] p-4 space-y-1.5">
                       <p className="font-extrabold text-emerald-950 dark:text-[#b8f3da] flex items-center gap-1.5">
                         <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-[#5ec49e]" />
-                        Self-Care &amp; Prevention (Non-Prescription Support)
+                        {t('knowledge.selfCarePrevention')}
                       </p>
                       <ul className="space-y-1 text-emerald-950 dark:text-[#cde8dc]">
                         {selectedCondition.self_care_and_prevention.map((tip: string, i: number) => (
@@ -1332,7 +1346,7 @@ export default function KnowledgePage() {
                     <div className="rounded-xl border border-red-200 bg-red-50 dark:border-[#6e2f38] dark:bg-[#281316] p-4 space-y-1.5 text-red-950 dark:text-[#ffccd3]">
                       <p className="font-extrabold flex items-center gap-1.5">
                         <AlertTriangle className="h-4 w-4 text-red-600 dark:text-[#ff8596]" />
-                        {data?.ui?.urgent_warning_signs || 'Urgent Red Flags — When to Seek Immediate Care'}
+                        {data?.ui?.urgent_warning_signs || t('knowledge.urgentRedFlags')}
                       </p>
                       <ul className="space-y-1">
                         {selectedCondition.when_to_seek_urgent_care.map((w: string, i: number) => (
@@ -1349,7 +1363,9 @@ export default function KnowledgePage() {
                 <div className="border-t border-slate-100 dark:border-[#222c28] pt-3 space-y-2 text-[11px] text-slate-500 dark:text-[#98a8a1]">
                   {selectedRefUrls.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-bold text-slate-600 dark:text-[#b7c5bf]">Reference links:</span>
+                      <span className="font-bold text-slate-600 dark:text-[#b7c5bf]">
+                        {t('knowledge.referenceLinks')}
+                      </span>
                       {selectedRefUrls.map((url) => (
                         <a
                           key={url}
@@ -1358,7 +1374,7 @@ export default function KnowledgePage() {
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-semibold text-medical-700 hover:border-medical-300 dark:border-[#2c3934] dark:bg-[#171f1c] dark:text-[#7ee2b8]"
                         >
-                          {formatSourceChipLabel(url)}
+                          {formatSourceChipLabel(url, t('knowledge.sourceGeneric'))}
                           <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                         </a>
                       ))}
@@ -1366,11 +1382,11 @@ export default function KnowledgePage() {
                   )}
                   <p>
                     {selectedCondition.tier === 'clinical' || selectedCondition.tier === 'dermoscopic'
-                      ? 'DermaScan AI vision-trained condition class + curated clinical reference. '
-                      : 'Clinical encyclopedia monograph (educational reference used to ground Chitti & symptom lookup, not a separate PyTorch image class). '}
-                    {selectedCondition.medical_disclaimer ||
-                      'Educational reference only — never replaces an in-person dermatologist examination.'}{' '}
-                    Source: {selectedCondition.source_dataset || 'NIH ICD-10-CM & MedlinePlus'}
+                      ? `${t('knowledge.modalDisclaimerCore')} `
+                      : `${t('knowledge.modalDisclaimerCatalog')} `}
+                    {selectedCondition.medical_disclaimer || t('knowledge.modalDisclaimerFallback')}{' '}
+                    {t('knowledge.clinicalSourceLabel')}{' '}
+                    {selectedCondition.source_dataset || 'NIH ICD-10-CM & MedlinePlus'}
                   </p>
                 </div>
               </div>
@@ -1383,7 +1399,7 @@ export default function KnowledgePage() {
                   className="btn-secondary px-4 py-2 text-xs"
                 >
                   <MessageSquare className="h-3.5 w-3.5" />
-                  Ask Chitti About This
+                  {t('knowledge.askChittiBtn')}
                 </Link>
                 <Link
                   to="/analyze"
@@ -1391,14 +1407,14 @@ export default function KnowledgePage() {
                   className="btn-primary px-4 py-2 text-xs"
                 >
                   <ScanSearch className="h-3.5 w-3.5" />
-                  Scan This Area Now
+                  {t('knowledge.scanPhotoBtn')}
                 </Link>
                 <button
                   type="button"
                   onClick={() => setSelectedCondition(null)}
                   className="btn-secondary px-4 py-2 text-xs"
                 >
-                  Close
+                  {t('knowledge.closeBtn')}
                 </button>
               </div>
             </div>
