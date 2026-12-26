@@ -928,7 +928,9 @@ export default function KnowledgePage() {
                   {/* Card Footer */}
                   <div className="w-full pt-2.5 border-t border-slate-100 dark:border-[#222c28] flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-500 dark:text-[#8fa099] truncate">
-                      {item.source_dataset || t('knowledge.catalogSourceDefault')}
+                      {!isEnglish
+                        ? t('knowledge.verifiedMedicalSource')
+                        : item.source_dataset || t('knowledge.catalogSourceDefault')}
                     </span>
                     <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-medical-700 dark:text-[#7ee2b8] shrink-0">
                       <BookOpen className="h-3.5 w-3.5" />
@@ -1386,7 +1388,9 @@ export default function KnowledgePage() {
                       : `${t('knowledge.modalDisclaimerCatalog')} `}
                     {selectedCondition.medical_disclaimer || t('knowledge.modalDisclaimerFallback')}{' '}
                     {t('knowledge.clinicalSourceLabel')}{' '}
-                    {selectedCondition.source_dataset || 'NIH ICD-10-CM & MedlinePlus'}
+                    {!isEnglish
+                      ? t('knowledge.verifiedMedicalSource')
+                      : selectedCondition.source_dataset || 'NIH ICD-10-CM & MedlinePlus'}
                   </p>
                 </div>
               </div>

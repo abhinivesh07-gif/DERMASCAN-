@@ -1,8 +1,8 @@
-// DermaScan Network-First Service Worker with Offline Fallback (v4)
+// DermaScan Network-First Service Worker with Offline Fallback (v5)
 // Satisfies PWA / Microsoft Store / WebAPK / Play TWA installability & offline checks
 // while keeping zero stale HTML, JS, or API responses.
 
-const OFFLINE_CACHE = 'dermascan-offline-v4';
+const OFFLINE_CACHE = 'dermascan-offline-v5';
 const OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', (event) => {

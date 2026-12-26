@@ -43,6 +43,7 @@ from ml.condition_diagnosis_profiles import (
 )
 from ml.condition_translations import (
     apply_condition_localization,
+    get_analysis_templates,
     get_localized_condition,
     get_localized_ui,
     normalize_lang,
@@ -494,12 +495,23 @@ def get_statistics(
             seen_codes.append(code)
 
     category_breakdown = []
+    tpl = get_analysis_templates(lang_code) if lang_code != "en" else {}
     for code in seen_codes[:12]:
         mode_guess = "clinical" if code in CLINICAL_CATEGORY_INFO else "dermoscopic"
         info = lookup_category_info(code, mode=mode_guess)
-        loc = get_localized_condition(code, lang_code) if lang_code != "en" else None
-        localized_name = (loc.get("simple_name") if loc else None) or info["name"]
-        localized_short = (loc.get("simple_name") if loc else None) or info["short_name"]
+        if lang_code != "en" and code == "normal_skin":
+            localized_short = str(tpl.get("status_normal") or info["short_name"])
+            localized_name = str(tpl.get("title_normal_skin") or localized_short)
+        elif lang_code != "en" and code == "inconclusive":
+            localized_short = str(tpl.get("status_inconclusive") or info["short_name"])
+            localized_name = str(tpl.get("title_inconclusive") or localized_short)
+        elif lang_code != "en" and code == "supported_lesion":
+            localized_short = str(tpl.get("status_possible_lesion") or info["short_name"])
+            localized_name = localized_short
+        else:
+            loc = get_localized_condition(code, lang_code) if lang_code != "en" else None
+            localized_name = (loc.get("simple_name") if loc else None) or info["name"]
+            localized_short = (loc.get("simple_name") if loc else None) or info["short_name"]
         category_breakdown.append({
             "code": code,
             "name": localized_name,

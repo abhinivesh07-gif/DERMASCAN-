@@ -496,6 +496,8 @@ DEFAULT_EN_ANALYSIS_TEMPLATES: Dict[str, Any] = {
     "status_normal": "NORMAL",
     "status_possible_lesion": "POSSIBLE LESION",
     "status_inconclusive": "INCONCLUSIVE",
+    "title_normal_skin": "Normal Skin — No Infection or Disease Detected",
+    "title_inconclusive": "Inconclusive — Cannot Be Reliably Interpreted",
 }
 
 

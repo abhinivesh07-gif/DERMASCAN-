@@ -256,7 +256,7 @@ export default function Layout({
                     className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-semibold leading-normal text-navy-900 hover:bg-slate-100"
                   >
                     <Download className="h-4 w-4 shrink-0 text-emerald-700" />
-                    <span className="truncate">Download DermaScan App</span>
+                    <span className="truncate">{t('install.bannerTitle')}</span>
                   </button>
                 )}
               </nav>
@@ -281,7 +281,7 @@ export default function Layout({
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
             <NavLink to="/privacy" className="font-semibold text-medical-700 hover:underline">
-              Privacy Policy
+              {t('nav.privacyPolicy')}
             </NavLink>
             <span>•</span>
             <p>{t('nav.footerTitle')}</p>

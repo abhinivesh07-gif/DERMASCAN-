@@ -48,7 +48,7 @@ def test_service_worker_and_offline_fallback():
     assert sw.status_code == 200
     assert "no-cache" in sw.headers.get("cache-control", "").lower()
     assert "/offline.html" in sw.text
-    assert "dermascan-offline-v4" in sw.text
+    assert "dermascan-offline-v5" in sw.text
 
     off = client.get("/offline.html")
     assert off.status_code == 200

@@ -5,7 +5,7 @@ Updates `backend/assets/condition_translations_14lang.json.gz` in-place while
 PRESERVING all existing 70 core translations, `ui` (14 strings), and
 `suggested_prompts` (6 prompts), and adding:
   1. `group_profiles` — 13 shared clinical group profiles
-  2. `analysis_templates` — 33 structured report / SBAR / warning / status templates
+  2. `analysis_templates` — 35 structured report / SBAR / warning / status templates
      with guaranteed intact `{...}` placeholders
   3. `conditions` — ALL 950 catalog codes in ALL 14 languages:
        - 70 core (preserved + `clinical_group_key` added)
@@ -180,7 +180,26 @@ ANALYSIS_TEMPLATES_EN: Dict[str, Any] = {
     "status_normal": "Normal",
     "status_possible_lesion": "Possible Lesion",
     "status_inconclusive": "Inconclusive",
+    "title_normal_skin": "Normal Skin — No Infection or Disease Detected",
+    "title_inconclusive": "Inconclusive — Cannot Be Reliably Interpreted",
 }
+
+OFFLINE_ASSESS_TITLE_EN = "Offline Skin Condition & Symptom Guide (All 950 Conditions)"
+
+_INDIC_TO_ASCII_DIGITS = str.maketrans(
+    "०१२३४५६७८९"
+    "০১২৩৪৫৬৭৮৯"
+    "૦૧૨૩૪૫૬૭૮૯"
+    "੦੧੨੩੪੫੬੭੮੯"
+    "୦୧୨୩୪୫୬୭୮୯"
+    "௦௧௨௩௪௫௬௭௮௯"
+    "౦౧౨౩౪౫౬౭౮౯"
+    "೦೧೨೩೪೫೬೭೮೯"
+    "൦൧൨൩൪൫൬൭൮൯"
+    "۰۱۲۳۴۵۶۷۸۹"
+    "٠١٢٣٤٥٦٧٨٩",
+    "0123456789" * 11,
+)
 
 REQUIRED_PLACEHOLDERS_RE = re.compile(r"\{[a-z_]+\}")
 GEMINI_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash")
@@ -793,6 +812,7 @@ def _collect_strings_for_nllb(
                     items.append(s)
         elif isinstance(v, str) and not REQUIRED_PLACEHOLDERS_RE.search(v):
             items.append(v)
+    items.append(OFFLINE_ASSESS_TITLE_EN)
     # Reference 28 conditions
     for code in sorted(ref_en.keys()):
         rc = ref_en[code]
@@ -844,7 +864,7 @@ def validate_bundle(
                     elif lang != "en" and not has_native_script(v, lang):
                         errors.append(f"[{lang}] group_profiles.{gk}.{f} no native script: {v[:40]!r}")
 
-        # 2. analysis_templates (all 33 keys + exact placeholder sets)
+        # 2. analysis_templates (all 35 keys + exact placeholder sets)
         tpls = pack.get("analysis_templates") or {}
         if set(tpls.keys()) != set(ANALYSIS_TEMPLATES_EN.keys()):
             missing = sorted(set(ANALYSIS_TEMPLATES_EN.keys()) - set(tpls.keys()))
@@ -876,6 +896,15 @@ def validate_bundle(
                     errors.append(f"[{lang}] analysis_templates.{k} placeholders {got_ph} != {en_ph}")
                 if lang != "en" and not has_native_script(v, lang):
                     errors.append(f"[{lang}] analysis_templates.{k} no native script: {v[:40]!r}")
+
+        # 2b. ui.offline_assess_title must reference 950 (not 65) and use native script
+        oat = str((pack.get("ui") or {}).get("offline_assess_title") or "")
+        if not oat.strip():
+            errors.append(f"[{lang}] ui.offline_assess_title empty")
+        elif "950" not in oat or "65" in oat or any(d in oat for d in ("৬৫", "୬୫", "६५")):
+            errors.append(f"[{lang}] ui.offline_assess_title stale count: {oat!r}")
+        elif lang != "en" and not has_native_script(oat, lang):
+            errors.append(f"[{lang}] ui.offline_assess_title no native script: {oat[:40]!r}")
 
         # 3. conditions (all 950)
         conds = pack.get("conditions") or {}
@@ -956,8 +985,10 @@ def main() -> None:
         en_conds[code] = entry
     for code, entry in catalog_compact_en.items():
         en_conds[code] = entry
+    en_ui = dict(en_existing["ui"])
+    en_ui["offline_assess_title"] = OFFLINE_ASSESS_TITLE_EN
     new_bundle["en"] = {
-        "ui": dict(en_existing["ui"]),
+        "ui": en_ui,
         "suggested_prompts": list(en_existing["suggested_prompts"]),
         "group_profiles": group_profiles_en,
         "analysis_templates": ANALYSIS_TEMPLATES_EN,
@@ -1059,8 +1090,13 @@ def main() -> None:
                 "description": tr_map[cc["description"]],
             }
 
+        lang_ui = dict(lang_existing["ui"])
+        oat_tr = tr_map[OFFLINE_ASSESS_TITLE_EN].translate(_INDIC_TO_ASCII_DIGITS).strip()
+        if "950" not in oat_tr:
+            oat_tr = f"{oat_tr} (950)"
+        lang_ui["offline_assess_title"] = oat_tr
         new_bundle[lang] = {
-            "ui": dict(lang_existing["ui"]),
+            "ui": lang_ui,
             "suggested_prompts": list(lang_existing["suggested_prompts"]),
             "group_profiles": gp_lang,
             "analysis_templates": tpl_lang,
@@ -1068,7 +1104,7 @@ def main() -> None:
         }
         elapsed_l = time.time() - lt0
         print(
-            f"[LANG {lang.upper()}] 950 conds | 13 groups | 33 templates | "
+            f"[LANG {lang.upper()}] 950 conds | 13 groups | {len(ANALYSIS_TEMPLATES_EN)} templates | "
             f"retries={retries} | phonetic_fb={phonetic_fallbacks} | gemini_polished={gemini_polished} | "
             f"time={elapsed_l:.1f}s",
             flush=True,

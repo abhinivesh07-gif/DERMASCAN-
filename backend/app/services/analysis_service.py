@@ -53,6 +53,27 @@ def _infer_mode_from_version(model_version: Optional[str]) -> str:
     return "dermoscopic"
 
 
+def _localize_pseudo_code(
+    code: str,
+    tpl: Dict[str, Any],
+    cat_info: Dict[str, Any],
+) -> Optional[Dict[str, str]]:
+    """Return localized (name, short_name, clinical_group) for screening pseudo-codes."""
+    c = (code or "").strip().lower()
+    if c == "normal_skin":
+        status_lbl = str(tpl.get("status_normal") or cat_info.get("short_name") or "NORMAL")
+        title_lbl = str(tpl.get("title_normal_skin") or status_lbl)
+        return {"name": title_lbl, "short_name": status_lbl, "clinical_group": status_lbl}
+    if c == "inconclusive":
+        status_lbl = str(tpl.get("status_inconclusive") or cat_info.get("short_name") or "INCONCLUSIVE")
+        title_lbl = str(tpl.get("title_inconclusive") or status_lbl)
+        return {"name": title_lbl, "short_name": status_lbl, "clinical_group": status_lbl}
+    if c == "supported_lesion":
+        status_lbl = str(tpl.get("status_possible_lesion") or cat_info.get("short_name") or "POSSIBLE LESION")
+        return {"name": status_lbl, "short_name": status_lbl, "clinical_group": status_lbl}
+    return None
+
+
 def build_clinical_report_guidance(
     cat_code: str,
     confidence: float,
@@ -66,8 +87,13 @@ def build_clinical_report_guidance(
     lang_code = normalize_lang(lang)
     tpl = get_analysis_templates(lang_code)
     cat_info = lookup_category_info(cat_code, mode=mode)
-    loc_cond = get_localized_condition(cat_code, lang_code) if lang_code != "en" else None
-    display_name = (loc_cond.get("simple_name") if loc_cond else None) or cat_info.get("name", cat_code)
+    pseudo_loc = _localize_pseudo_code(cat_code, tpl, cat_info) if lang_code != "en" else None
+    loc_cond = get_localized_condition(cat_code, lang_code) if (lang_code != "en" and not pseudo_loc) else None
+    display_name = (
+        (pseudo_loc["name"] if pseudo_loc else None)
+        or (loc_cond.get("simple_name") if loc_cond else None)
+        or cat_info.get("name", cat_code)
+    )
     mode_label = tpl.get("mode_clinical" if mode == "clinical" else "mode_dermoscopic") or mode
     conf_pct = confidence * 100.0
     runner_up = all_preds[1] if len(all_preds) > 1 else None
@@ -384,8 +410,9 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
     probs_list = []
     for d in sorted_details:
         d_info = lookup_category_info(d.category, mode=mode)
-        d_loc = get_localized_condition(d.category, lang_code) if lang_code != "en" else None
-        d_group = (d_loc.get("clinical_group") if d_loc else None)
+        d_pseudo = _localize_pseudo_code(d.category, tpl, d_info) if lang_code != "en" else None
+        d_loc = get_localized_condition(d.category, lang_code) if (lang_code != "en" and not d_pseudo) else None
+        d_group = (d_pseudo["clinical_group"] if d_pseudo else None) or (d_loc.get("clinical_group") if d_loc else None)
         if not d_group and lang_code != "en":
             d_gkey = (d_loc.get("clinical_group_key") if d_loc else None) or normalize_group_key(d_info["clinical_group"])
             d_group = get_localized_group_profile(d_gkey, lang_code).get("clinical_group_label")
@@ -393,8 +420,16 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         probs_list.append(prob_val)
         all_preds.append({
             "category": d.category,
-            "category_name": (d_loc.get("simple_name") if d_loc else None) or d_info["name"],
-            "short_name": (d_loc.get("simple_name") if d_loc else None) or d_info["short_name"],
+            "category_name": (
+                (d_pseudo["name"] if d_pseudo else None)
+                or (d_loc.get("simple_name") if d_loc else None)
+                or d_info["name"]
+            ),
+            "short_name": (
+                (d_pseudo["short_name"] if d_pseudo else None)
+                or (d_loc.get("simple_name") if d_loc else None)
+                or d_info["short_name"]
+            ),
             "clinical_group": d_group or d_info["clinical_group"],
             "probability": round(prob_val, 6),
             "percentage": round(prob_val * 100.0, 2),
@@ -561,6 +596,33 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         diag_profile["self_care_and_prevention"] = list(loc_payload.get("self_care_and_prevention") or [])
         diag_profile["when_to_seek_urgent_care"] = list(loc_payload.get("when_to_seek_urgent_care") or [])
         diag_profile["clinical_assessment_summary"] = ai_summary or loc_payload.get("description") or diag_profile.get("clinical_assessment_summary", "")
+    elif lang_code != "en":
+        is_normal_outcome = prediction_status == "NORMAL" or cat_code == "normal_skin"
+        title_key = "title_normal_skin" if is_normal_outcome else "title_inconclusive"
+        status_key = "status_normal" if is_normal_outcome else "status_inconclusive"
+        warn_key = (
+            "warning_normal_skin"
+            if is_normal_outcome
+            else ("warning_non_skin" if is_non_skin_record else "warning_inconclusive")
+        )
+        assess_key = "sbar_assess_normal" if is_normal_outcome else "sbar_assess_inconclusive"
+        localized_title = str(tpl.get(title_key) or loc_payload["name"])
+        localized_status = str(tpl.get(status_key) or loc_payload["name"])
+        localized_msg = str(tpl.get(warn_key) or loc_payload["description"])
+        localized_triage = str(
+            tpl.get("sbar_rec_normal") if is_normal_outcome else tpl.get(warn_key) or loc_payload["triage_note"]
+        )
+        loc_payload["name"] = localized_title
+        loc_payload["simple_name"] = localized_title
+        loc_payload["short_name"] = localized_status
+        loc_payload["clinical_group"] = localized_status
+        loc_payload["description"] = ai_summary or localized_msg
+        loc_payload["triage_note"] = localized_triage
+        loc_payload["recommended_next_steps"] = list(ai_steps) if ai_steps else [localized_triage]
+        diag_profile["clinical_assessment_summary"] = ai_summary or safe_format_template(
+            str(tpl.get(assess_key) or localized_msg),
+            quality=str(record.image_quality_status or ("good" if is_normal_outcome else "unsuitable")).upper(),
+        )
 
     # Localize warning_message cleanly across NORMAL, INCONCLUSIVE, non_skin, and mismatched POSSIBLE LESION
     if lang_mismatch or (lang_code != "en" and not ai_summary):
@@ -606,8 +668,12 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
         "warning_message": warning_message,
         "predicted_category": cat_code,
         "predicted_category_name": loc_payload["name"],
-        "predicted_short_name": loc_payload.get("simple_name") or cat_info["short_name"],
-        "simple_name": loc_payload.get("simple_name") or cat_info["name"],
+        "predicted_short_name": (
+            loc_payload.get("short_name")
+            if (lang_code != "en" and prediction_status != "POSSIBLE LESION")
+            else (loc_payload.get("simple_name") or cat_info["short_name"])
+        ),
+        "simple_name": loc_payload.get("simple_name") or loc_payload["name"],
         "clinical_group": loc_payload["clinical_group"],
         "urgency": cat_info.get("urgency", "routine"),
         "triage_note": loc_payload["triage_note"],
@@ -657,23 +723,42 @@ def serialize_analysis_record(record: AnalysisRecord, lang: str = "en") -> Dict[
 
 def serialize_history_summary(record: AnalysisRecord, lang: str = "en") -> Dict[str, Any]:
     lang_code = normalize_lang(lang)
+    tpl = get_analysis_templates(lang_code)
     mode = _infer_mode_from_version(record.model_version)
     cat_code = record.predicted_category
     cat_info = lookup_category_info(cat_code, mode=mode)
-    loc = get_localized_condition(cat_code, lang_code) if lang_code != "en" else None
+    pseudo_loc = _localize_pseudo_code(cat_code, tpl, cat_info) if lang_code != "en" else None
+    loc = get_localized_condition(cat_code, lang_code) if (lang_code != "en" and not pseudo_loc) else None
     extracted = _extract_stored_outcome_meta(record)
+    prediction_status = extracted["prediction_status"]
+    warning_message = extracted["warning_message"]
+    ai_summary_lang = normalize_lang(extracted.get("ai_summary_lang") or "en")
+    if lang_code != "en" and ai_summary_lang != lang_code:
+        if prediction_status == "NORMAL":
+            warning_message = str(tpl.get("warning_normal_skin") or warning_message)
+        elif prediction_status == "INCONCLUSIVE":
+            warn_key = "warning_non_skin" if extracted.get("is_non_skin_record") else "warning_inconclusive"
+            warning_message = str(tpl.get(warn_key) or warning_message)
     conf_rounded = round(float(record.confidence_score), 6)
-    localized_name = (loc.get("simple_name") if loc else None) or cat_info["name"]
-    localized_short = (loc.get("simple_name") if loc else None) or cat_info["short_name"]
+    localized_name = (
+        (pseudo_loc["name"] if pseudo_loc else None)
+        or (loc.get("simple_name") if loc else None)
+        or cat_info["name"]
+    )
+    localized_short = (
+        (pseudo_loc["short_name"] if pseudo_loc else None)
+        or (loc.get("simple_name") if loc else None)
+        or cat_info["short_name"]
+    )
     return {
         "id": record.id,
         "original_filename": record.original_filename,
         "image_url": _to_upload_url(record.image_path) or "",
         "gradcam_url": _to_upload_url(record.gradcam_path),
-        "prediction_status": extracted["prediction_status"],
+        "prediction_status": prediction_status,
         "predicted_class": cat_code,
         "confidence": conf_rounded,
-        "warning_message": extracted["warning_message"],
+        "warning_message": warning_message,
         "predicted_category": cat_code,
         "predicted_category_name": localized_name,
         "predicted_short_name": localized_short,

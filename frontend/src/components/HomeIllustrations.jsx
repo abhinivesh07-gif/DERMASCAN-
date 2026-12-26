@@ -17,21 +17,21 @@ export function HeroMedicalIllustration({ health }) {
       num: '01',
       title: t('home.illusStep1Title'),
       sub: t('home.illusStep1Sub'),
-      badge: 'Pass',
+      badge: t('home.illusBadgePass'),
       badgeCls: 'border-emerald-200 bg-emerald-50 text-emerald-800',
     },
     {
       num: '02',
       title: t('home.illusStep2Title'),
       sub: t('home.illusStep2Sub'),
-      badge: 'Calibrated',
+      badge: t('home.illusBadgeCalibrated'),
       badgeCls: 'border-slate-200 bg-slate-100 text-slate-700',
     },
     {
       num: '03',
       title: t('home.illusStep3Title'),
       sub: t('home.illusStep3Sub'),
-      badge: 'Private',
+      badge: t('home.illusBadgePrivate'),
       badgeCls: 'border-emerald-200 bg-emerald-50 text-emerald-800',
     },
   ];
@@ -43,7 +43,7 @@ export function HeroMedicalIllustration({ health }) {
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-[#232c28] pb-3.5">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Screening Overview
+              {t('home.illusOverviewLabel')}
             </p>
             <p className="mt-0.5 text-sm font-bold text-navy-900 truncate">
               {t('home.illusHeader')}
@@ -108,10 +108,9 @@ export function HeroMedicalIllustration({ health }) {
             <span>{t('home.illusFooter')}</span>
           </span>
           <span
-            dir="ltr"
             className="font-mono text-[10.5px] font-semibold text-slate-500 tabular-nums"
           >
-            0 MB photos stored
+            {t('home.illusZeroStored')}
           </span>
         </div>
       </div>

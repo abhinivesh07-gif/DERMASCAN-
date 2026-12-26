@@ -120,6 +120,8 @@ REQUIRED_TEMPLATE_KEYS: List[str] = [
     "status_normal",
     "status_possible_lesion",
     "status_inconclusive",
+    "title_normal_skin",
+    "title_inconclusive",
 ]
 
 SINGLE_BRACE_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
@@ -258,6 +260,19 @@ def test_bundle_950_diseases_14_languages_integrity():
                                 f"[{lc}] analysis_templates.{k} list length mismatch: expected {len(en_templates[k])}, got {len(tpls[k])}"
                             )
 
+        # Validate ui.offline_assess_title references 950 (not stale 65)
+        ui_map = pack.get("ui") or {}
+        offline_title = str(ui_map.get("offline_assess_title") or "")
+        if not offline_title.strip():
+            errors.append(f"[{lc}] ui.offline_assess_title is empty")
+        else:
+            if "950" not in offline_title:
+                errors.append(f"[{lc}] ui.offline_assess_title missing '950': {offline_title!r}")
+            if any(stale in offline_title for stale in ("65", "६५", "৬৫", "୬୫")):
+                errors.append(f"[{lc}] ui.offline_assess_title contains stale '65': {offline_title!r}")
+            if lc != "en" and not _has_native_script(offline_title, lc):
+                errors.append(f"[{lc}] ui.offline_assess_title missing {lc} script: {offline_title!r}")
+
         # Validate all 950 conditions (simple_name + description)
         lc_cond_errors = 0
         for code in sorted(catalog_codes):
@@ -294,8 +309,22 @@ def test_frontend_14_locale_json_parity():
     en_flat = _flatten_json(json.loads(en_path.read_text(encoding="utf-8")))
     en_keys = set(en_flat.keys())
 
+    required_sweep_keys = (
+        "home.statClinicalGuides",
+        "home.bentoDualTitle",
+        "home.bentoChittiDesc",
+        "install.bannerTitle",
+        "nav.privacyPolicy",
+        "knowledge.verifiedMedicalSource",
+        "assistant.liveWebActive",
+    )
+
     errors: List[str] = []
-    for lc in NON_EN_LANGS:
+    missing_req_en = [k for k in required_sweep_keys if k not in en_keys]
+    if missing_req_en:
+        errors.append(f"[en] missing required sweep keys: {missing_req_en}")
+
+    for lc in ALL_14_LANGS:
         p = LOCALES_DIR / f"{lc}.json"
         if not p.exists():
             errors.append(f"[{lc}] missing locale file {p.name}")
@@ -303,6 +332,23 @@ def test_frontend_14_locale_json_parity():
         data = json.loads(p.read_text(encoding="utf-8"))
         lc_flat = _flatten_json(data)
         lc_keys = set(lc_flat.keys())
+
+        missing_req = [k for k in required_sweep_keys if k not in lc_keys]
+        if missing_req:
+            errors.append(f"[{lc}] missing required sweep keys: {missing_req}")
+
+        # Stale count & mixed-English leak checks across all 14 locales
+        for stale_key in ("home.heroBadgeScreening", "home.bentoChittiDesc"):
+            sval = str(lc_flat.get(stale_key) or "")
+            if re.search(r"(?<!\d)100(?!\d)", sval):
+                errors.append(f"[{lc}] {stale_key} contains stale '100': {sval!r}")
+
+        if lc == "en":
+            continue
+
+        view_mono = str(lc_flat.get("knowledge.viewMonograph") or "")
+        if "monograph" in view_mono.lower():
+            errors.append(f"[{lc}] knowledge.viewMonograph leaks English 'Monograph': {view_mono!r}")
 
         missing = sorted(en_keys - lc_keys)
         extra = sorted(lc_keys - en_keys)
@@ -449,6 +495,115 @@ def test_serialize_analysis_record_all_14_languages(code: str, runner_up: str):
     assert not errors, (
         f"14-language serialization leaks for {code} ({len(errors)}):\n" + "\n".join(errors[:35])
     )
+
+
+@pytest.mark.parametrize(
+    "code,status,is_non_skin",
+    [
+        ("normal_skin", "NORMAL", False),
+        ("inconclusive", "INCONCLUSIVE", False),
+        ("inconclusive", "INCONCLUSIVE", True),
+    ],
+)
+def test_serialize_analysis_record_status_titles_all_14_languages(
+    code: str, status: str, is_non_skin: bool
+):
+    if hasattr(condition_translations, "reload_translations_bundle"):
+        condition_translations.reload_translations_bundle()
+
+    meta = {
+        "prediction_status": status,
+        "warning_message": "",
+        "ai_summary_lang": "en",
+        "clinical_intake": {},
+        "quality_assessment": {
+            "status": "good",
+            "warnings": [],
+            "metrics": {"width": 640, "height": 640, "sharpness_laplacian_var": 180.5, "brightness_mean": 135.2},
+        },
+        "screening_assessment": {
+            "status": status,
+            "normal_probability": 0.91 if status == "NORMAL" else 0.12,
+            "lesion_probability": 0.05 if status == "NORMAL" else 0.25,
+            "unrelated_probability": 0.04 if status == "NORMAL" else (0.93 if is_non_skin else 0.15),
+        },
+        "ood_assessment": {"is_unrelated_non_skin": is_non_skin, "ood_score": 0.93 if is_non_skin else 0.15},
+    }
+    rec = AnalysisRecord(
+        id=99902,
+        user_id=1,
+        image_path="",
+        gradcam_path=None,
+        original_filename=f"{code}.jpg",
+        predicted_category=code,
+        confidence_score=0.91 if status == "NORMAL" else 0.45,
+        analysis_date=datetime.now(timezone.utc),
+        model_version="efficientnet_b0_clinical_50plus_v2.0",
+        image_quality_status="good",
+        quality_details_json=json.dumps(meta),
+        unsuitable_flag=1 if is_non_skin else 0,
+    )
+    rec.prediction_details = [
+        PredictionDetail(analysis_id=99902, category=code, probability=0.91 if status == "NORMAL" else 0.45),
+    ]
+
+    errors: List[str] = []
+    for lc in ALL_14_LANGS:
+        payload = serialize_analysis_record(rec, lang=lc)
+        cat_name = str(payload.get("predicted_category_name") or "")
+        if not cat_name.strip():
+            errors.append(f"[{code}/{status}/nonskin={is_non_skin}][{lc}] predicted_category_name is empty")
+        elif lc != "en" and not _has_native_script(cat_name, lc):
+            errors.append(
+                f"[{code}/{status}/nonskin={is_non_skin}][{lc}] predicted_category_name missing {lc} script: {cat_name!r}"
+            )
+
+    assert not errors, (
+        f"Status title localization leaks for {code}/{status} ({len(errors)}):\n" + "\n".join(errors)
+    )
+
+
+def _strip_js_comments(source: str) -> str:
+    # Strip JSX block comments {/* ... */}, multi-line /* ... */, and single-line // ...
+    no_block = re.sub(r"\{/\*[\s\S]*?\*/\}", "", source)
+    no_block = re.sub(r"/\*[\s\S]*?\*/", "", no_block)
+    no_line = re.sub(r"(?<!:)//.*$", "", no_block, flags=re.MULTILINE)
+    return no_line
+
+
+def test_frontend_no_hardcoded_english_and_sw_v5():
+    frontend_dir = PROJECT_ROOT / "frontend"
+    files_to_check = [
+        frontend_dir / "src" / "pages" / "HomePage.jsx",
+        frontend_dir / "src" / "components" / "HomeIllustrations.jsx",
+        frontend_dir / "src" / "components" / "AppInstallBanner.jsx",
+        frontend_dir / "src" / "components" / "Layout.jsx",
+        frontend_dir / "src" / "pages" / "KnowledgePage.tsx",
+    ]
+    forbidden_strings = (
+        "Clinical Guides",
+        "Designed for clear, private skin checks",
+        "Download DermaScan App",
+        "Privacy Policy",
+        "Cultural-Marking Guard Active",
+        "Stored Raw Photos",
+        "Screening Overview",
+    )
+
+    errors: List[str] = []
+    for path in files_to_check:
+        assert path.exists(), f"Missing frontend file: {path}"
+        cleaned = _strip_js_comments(path.read_text(encoding="utf-8"))
+        for needle in forbidden_strings:
+            if needle in cleaned:
+                errors.append(f"{path.name} still contains hardcoded string {needle!r}")
+
+    sw_path = frontend_dir / "public" / "sw.js"
+    assert sw_path.exists(), f"Missing service worker: {sw_path}"
+    sw_text = sw_path.read_text(encoding="utf-8")
+    assert "dermascan-offline-v5" in sw_text, "frontend/public/sw.js must use 'dermascan-offline-v5'"
+
+    assert not errors, "Frontend hardcoded English leaks:\n" + "\n".join(errors)
 
 
 # ---------------------------------------------------------------------------

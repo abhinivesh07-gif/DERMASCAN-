@@ -143,10 +143,10 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
             {/* Static Clinical Scale Strip */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
               {[
-                { val: '100', lbl: 'Clinical Guides' },
-                { val: '14', lbl: 'Native Languages' },
-                { val: '0', lbl: 'Photos Stored' },
-                { val: '82.0%', lbl: 'HAM10000 Verified' },
+                { val: '950+', lbl: t('home.statClinicalGuides') },
+                { val: '14', lbl: t('home.statNativeLanguages') },
+                { val: '0', lbl: t('home.statPhotosStored') },
+                { val: '82.0%', lbl: t('home.statHamVerified') },
               ].map((m) => (
                 <div
                   key={m.lbl}
@@ -202,15 +202,15 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1.5 max-w-2xl">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 dark:bg-[#171d1a] dark:border-[#2a3430] px-3 py-1 text-xs font-semibold text-slate-700">
-              Clinical Screening &amp; Tracking
+              {t('home.bentoBadge')}
             </span>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-navy-900">
-              Designed for clear, private skin checks
+              {t('home.bentoHeading')}
             </h2>
           </div>
           <Link to="/analyze" className="btn-primary text-xs px-4 py-2.5">
             <ScanSearch className="h-4 w-4" />
-            Try Live Screening
+            {t('home.bentoTryLive')}
           </Link>
         </div>
 
@@ -225,21 +225,19 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
                 <ShieldCheck className="h-5 w-5 text-medical-700" />
               </div>
               <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-semibold text-emerald-900">
-                Cultural-Marking Guard Active
+                {t('home.bentoGuardBadge')}
               </span>
             </div>
             <div className="space-y-2">
               <h3 className="text-lg sm:text-xl font-bold tracking-tight text-navy-900">
-                Dual-Mode Skin Screening With False-Alert Protection
+                {t('home.bentoDualTitle')}
               </h3>
               <p className="text-xs sm:text-sm leading-relaxed text-slate-600 max-w-2xl">
-                Combines 65 Clinical + 7 HAM10000 EfficientNet-B0 checkpoints, Stage-1 Normal-Skin consensus,
-                and vision verification — automatically recognizing harmless cultural/surface markings
-                (chandanam, tilak, vibhuti, kumkum, haldi) so healthy skin never triggers alarming alerts.
+                {t('home.bentoDualDesc')}
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-medical-700">
-              Start a 6 mm Guided Scan
+              {t('home.bentoDualCta')}
               <ArrowRight className="h-4 w-4 rtl:rotate-180" />
             </span>
           </Link>
@@ -255,34 +253,33 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
               </div>
               <div className="space-y-2">
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
-                  Zero-Retention Privacy
+                  {t('home.bentoPrivacyBadge')}
                 </span>
                 <h3 className="text-lg font-bold tracking-tight text-navy-900">
-                  Interactive Body Map &amp; Evolution Tracker
+                  {t('home.bentoBodyMapTitle')}
                 </h3>
                 <p className="text-xs sm:text-sm leading-relaxed text-slate-600">
-                  Pin front or back body coordinates, track ABCDE flags, diameter (mm), and 14-day recheck
-                  reminders over time — with zero raw skin photos ever stored on any server.
+                  {t('home.bentoBodyMapDesc')}
                 </p>
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 dark:bg-[#171d1a] dark:border-[#26302c] p-3.5 space-y-2 text-[11px] font-medium text-navy-900">
               <div className="flex items-center justify-between">
-                <span className="text-slate-600">Stored Raw Photos</span>
+                <span className="text-slate-600">{t('home.bentoStoredPhotos')}</span>
                 <span className="font-bold text-emerald-700 tabular-nums">0 MB</span>
               </div>
               <div className="flex items-center justify-between border-t border-slate-200/70 pt-2">
-                <span className="text-slate-600">ABCDE Pin Tracking</span>
-                <span className="font-bold text-navy-900">Front &amp; Back</span>
+                <span className="text-slate-600">{t('home.bentoAbcdeTracking')}</span>
+                <span className="font-bold text-navy-900">{t('home.bentoFrontBack')}</span>
               </div>
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-medical-700">
-              Open Body Map
+              {t('home.bentoOpenBodyMap')}
               <ArrowRight className="h-4 w-4 rtl:rotate-180" />
             </span>
           </Link>
 
-          {/* Card 3: 100-Condition Clinical Encyclopedia */}
+          {/* Card 3: 950+ Condition Clinical Encyclopedia */}
           <Link
             to="/knowledge"
             className="bento-spotlight med-card md:col-span-2 p-6 flex flex-col justify-between gap-4"
@@ -314,15 +311,14 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
             </div>
             <div className="space-y-1.5">
               <h3 className="text-base sm:text-lg font-bold text-navy-900">
-                DermaScan Chitti — Voice &amp; Document Assistant
+                {t('home.bentoChittiTitle')}
               </h3>
               <p className="text-xs leading-relaxed text-slate-600">
-                Speak, type, or upload photos, PDFs &amp; documents in English + 13 Indian languages with
-                read-aloud replies grounded in all 100 clinical profiles.
+                {t('home.bentoChittiDesc')}
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-medical-700">
-              Ask DermaScan Chitti
+              {t('home.bentoChittiCta')}
               <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
             </span>
           </Link>
@@ -338,16 +334,15 @@ export default function HomePage({ health, isBrowserOnline, pendingSyncCount = 0
               </div>
               <div className="space-y-1">
                 <h3 className="text-base sm:text-lg font-bold text-navy-900">
-                  Doctor-Ready SBAR Visit Summaries &amp; Multilingual PDF Reports
+                  {t('home.bentoSbarTitle')}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600">
-                  Every scan generates a structured S·B·A·R brief, 5 questions for your dermatologist,
-                  differential diagnoses, and a clean paginated PDF in 14 languages.
+                  {t('home.bentoSbarDesc')}
                 </p>
               </div>
             </div>
             <span className="btn-secondary shrink-0 text-xs font-semibold">
-              Open Dashboard
+              {t('home.bentoOpenDashboard')}
               <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
             </span>
           </Link>

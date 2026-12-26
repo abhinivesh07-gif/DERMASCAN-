@@ -1035,9 +1035,9 @@ export default function AssistantPage() {
             <Cpu className="h-3.5 w-3.5" />
           )}
           {engineMode === 'llm_api_web'
-            ? 'Live Web AI Active'
+            ? t('assistant.liveWebActive')
             : engineMode === 'web_search_fallback'
-              ? 'Live Web Results'
+              ? t('assistant.liveWebResults')
               : engineMode === 'llm_api'
                 ? t('assistant.badgeOnline')
                 : engineMode === 'local_personal_llm'
@@ -1055,10 +1055,10 @@ export default function AssistantPage() {
                 <div className="flex items-center gap-2 text-navy-900 min-w-0">
                   <MessageSquare className="h-4.5 w-4.5 text-medical-600 shrink-0" />
                   <div className="min-w-0">
-                    <h2 className="text-sm font-bold truncate">Saved Chats</h2>
+                    <h2 className="text-sm font-bold truncate">{t('assistant.savedChats')}</h2>
                     {accountName && (
                       <p className="text-[10.5px] text-slate-500 truncate">
-                        Account: <span className="font-semibold text-navy-800">{accountName}</span>
+                        {t('assistant.accountLabel')} <span className="font-semibold text-navy-800">{accountName}</span>
                       </p>
                     )}
                   </div>
@@ -1072,13 +1072,13 @@ export default function AssistantPage() {
                   className="shrink-0 px-2.5 py-1.5 text-xs"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  New Chat
+                  {t('assistant.newChat')}
                 </Button>
               </div>
 
               {conversations.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-3 text-center text-[11.5px] text-slate-500">
-                  Every message you send is automatically saved to your account here — just like ChatGPT.
+                  {t('assistant.savedChatsEmpty')}
                 </p>
               ) : (
                 <div className="space-y-1.5 max-h-[220px] overflow-y-auto pe-0.5">
@@ -1246,7 +1246,7 @@ export default function AssistantPage() {
               <div className="flex items-center justify-between gap-2 text-navy-900">
                 <div className="flex items-center gap-2">
                   <Brain className="h-4.5 w-4.5 text-medical-600 shrink-0" />
-                  <h2 className="text-sm font-bold">Teach My Personal Bot</h2>
+                  <h2 className="text-sm font-bold">{t('assistant.teachBotTitle')}</h2>
                 </div>
                 {botStatus?.local_llm_trained && (
                   <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
@@ -1255,14 +1255,14 @@ export default function AssistantPage() {
                 )}
               </div>
               <p className="text-[11.5px] text-slate-500 leading-relaxed">
-                Add personal facts, preferences, or custom Q&amp;As. Your bot remembers them immediately in every chat — relevant or off-topic.
+                {t('assistant.teachBotDesc')}
               </p>
               <form onSubmit={handleTeachBot} className="space-y-2">
                 <Input
                   type="text"
                   value={memTopic}
                   onChange={(e) => setMemTopic(e.target.value)}
-                  placeholder="Topic (e.g. My Name, Tone, Routine)"
+                  placeholder={t('assistant.teachTopicPlaceholder')}
                   className="text-xs"
                   disabled={savingMem}
                 />
@@ -1270,7 +1270,7 @@ export default function AssistantPage() {
                   type="text"
                   value={memInstruction}
                   onChange={(e) => setMemInstruction(e.target.value)}
-                  placeholder="What should your bot remember?"
+                  placeholder={t('assistant.teachInstructionPlaceholder')}
                   className="text-xs"
                   disabled={savingMem}
                 />
@@ -1282,7 +1282,7 @@ export default function AssistantPage() {
                   disabled={savingMem || !memTopic.trim() || !memInstruction.trim()}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  {savingMem ? 'Saving...' : 'Teach Bot'}
+                  {savingMem ? t('assistant.saving') : t('assistant.teachBotBtn')}
                 </Button>
               </form>
               {botMemories.length > 0 && (
@@ -1341,8 +1341,8 @@ export default function AssistantPage() {
           {isDragging && (
             <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-navy-950/75 text-white backdrop-blur-sm">
               <Upload className="h-8 w-8 text-cyan-300" />
-              <p className="text-sm font-extrabold">Drop photo, PDF, Word, or text file for DermaScan Chitti</p>
-              <p className="text-xs text-cyan-100">Read in memory only — never stored</p>
+              <p className="text-sm font-extrabold">{t('assistant.dropFileTitle')}</p>
+              <p className="text-xs text-cyan-100">{t('assistant.dropFileSubtitle')}</p>
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-navy-900 px-4 sm:px-5 py-3 text-white">
@@ -1362,7 +1362,7 @@ export default function AssistantPage() {
             </div>
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200">
               <BookmarkCheck className="h-3 w-3" />
-              {activeConversationId ? 'Saved' : 'Auto-Save On'}
+              {activeConversationId ? t('assistant.statusSaved') : t('assistant.statusAutoSave')}
             </span>
           </div>
 
@@ -1419,7 +1419,7 @@ export default function AssistantPage() {
                         <div className="mt-2.5 pt-2 border-t border-slate-200/80 space-y-1.5">
                           <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-medical-700">
                             <Globe className="h-3 w-3 shrink-0" />
-                            <span>Live Web Sources ({msg.sources.length})</span>
+                            <span>{t('assistant.liveWebSources', { count: msg.sources.length })}</span>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
                             {msg.sources.slice(0, 6).map((src, sIdx) => (
@@ -1456,12 +1456,12 @@ export default function AssistantPage() {
                             {speakingIdx === idx ? (
                               <>
                                 <VolumeX className="h-3 w-3" />
-                                Stop
+                                {t('assistant.stopBtn')}
                               </>
                             ) : (
                               <>
                                 <Volume2 className="h-3 w-3" />
-                                Listen
+                                {t('assistant.listenBtn')}
                               </>
                             )}
                           </button>
@@ -1482,7 +1482,7 @@ export default function AssistantPage() {
                   {webSearchEnabled ? <Globe className="h-3.5 w-3.5 text-medical-600 animate-spin" /> : null}
                   <span>
                     {webSearchEnabled
-                      ? 'Searching the live web & preparing answer…'
+                      ? t('assistant.searchingWeb')
                       : t('assistant.preparing')}
                   </span>
                 </div>
@@ -1598,11 +1598,11 @@ export default function AssistantPage() {
               onClick={() => setWebSearchEnabled((v) => !v)}
               disabled={sending}
               aria-pressed={webSearchEnabled}
-              aria-label={webSearchEnabled ? 'Disable live web search' : 'Enable live web search'}
+              aria-label={webSearchEnabled ? t('assistant.disableWebSearch') : t('assistant.enableWebSearch')}
               title={
                 webSearchEnabled
-                  ? 'Live Web Search ON — answers include up-to-date web & medical sources'
-                  : 'Live Web Search OFF — click to enable live web search'
+                  ? t('assistant.webSearchOnTitle')
+                  : t('assistant.webSearchOffTitle')
               }
               className={`inline-flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
                 webSearchEnabled
@@ -1611,7 +1611,7 @@ export default function AssistantPage() {
               }`}
             >
               <Globe className="h-4 w-4 shrink-0" />
-              <span className="hidden md:inline">Web</span>
+              <span className="hidden md:inline">{t('assistant.webToggleLabel')}</span>
             </button>
             <Input
               type="text"
